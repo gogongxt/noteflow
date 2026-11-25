@@ -40,7 +40,7 @@ interface Entry {
  *  every public note. 404 and the feed are not pages; private notes are
  *  physically absent from `ctx.pages`. */
 function entries(ctx: SiteCtx): Entry[] {
-  const notes = ctx.pages.filter((p) => p.kind === 'note');
+  const notes = ctx.pages;
   const tags = [...collectTags(ctx.pages).values()];
   const newestNote = newest(notes);
   const list: Entry[] = [

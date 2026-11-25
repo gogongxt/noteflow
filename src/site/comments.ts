@@ -23,7 +23,7 @@ export function discussionTerm(site: SiteConfig, p: Page): string {
 export function giscusComments(ctx: SiteCtx, page: Page): string {
   const cfg = ctx.site.giscus;
   if (!cfg || !cfg.repo || !cfg.repoId) return '';
-  if (page.kind !== 'note' || !page.comments) return '';
+  if (!page.comments) return '';
   const term = discussionTerm(ctx.site, page);
   const canonical = absUrl(ctx.site, page.href);
   const attr = ` data-giscus data-repo="${esc(cfg.repo)}" data-repo-id="${esc(cfg.repoId)}"` +

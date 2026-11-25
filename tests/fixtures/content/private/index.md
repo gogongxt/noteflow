@@ -1,4 +1,5 @@
 ---
+public: false
 title: Private notes
 abbrlink: "33ee67f2"
 ---

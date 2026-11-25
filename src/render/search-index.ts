@@ -12,7 +12,6 @@ export interface SearchDoc {
   p: string[];
   g: string[];
   d: string;
-  k: 'note' | 'index';
   x: string;
 }
 
@@ -160,7 +159,6 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): Search
       p: dirs,
       g: page.tags.filter(Boolean).map(String),
       d: datePart(page.date) ?? '',
-      k: page.kind === 'index' ? 'index' : 'note',
     };
 
     const sections = splitSections(page.html || '');

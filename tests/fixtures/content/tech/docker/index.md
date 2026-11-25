@@ -6,5 +6,5 @@ abbrlink: "796542b0"
 tags: [docker, K8s]
 ---
 
-Container practice notes. See [networking](./docker/network.md) and
-[storage](./docker/storage.md).
+Container practice notes. See [networking](./network.md) and
+[storage](./storage.md).

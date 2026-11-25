@@ -165,7 +165,10 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx): void {
   const relDir = relDirOf(ctx.pageRelPath);
 
   if (/\.(md|markdown)$/i.test(pathPart)) {
-    const targetRel = resolveIn(relDir, pathPart.replace(/\.(md|markdown)$/i, ''));
+    // `x/index.md` (any case: the scanner accepts `Index.md` too) names node `x`;
+    // a leaf link `x.md` names node `x`.
+    const asPage = pathPart.replace(/(^|\/)index\.md$/i, '');
+    const targetRel = resolveIn(relDir, asPage.replace(/\.(md|markdown)$/i, ''));
     if (targetRel == null) {
       broken(ctx, `link escapes the content root: ${pathPart}`, node);
       return;

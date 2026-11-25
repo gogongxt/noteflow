@@ -16,7 +16,7 @@ export interface SiteCtx {
   ancestorsOf: Map<string, SidebarItem[]>;
   prevNext: Map<string, PrevNext>;
   home: Page[];
-  counts: { published: number; indexes: number };
+  counts: { published: number };
   /** tagKey (`tagKey()`) → URL path segment, shared by links and emitted dirs. */
   tagSlugs: Map<string, string>;
   themeInitSrc: string;

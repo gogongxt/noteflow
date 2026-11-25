@@ -7,8 +7,8 @@
 </p>
 
 A static site generator for a personal knowledge base. Write Markdown in your own
-git repository and publish only what you mark public — the directory tree becomes
-the sidebar, and everything else stays private by construction.
+git repository; the directory tree becomes the sidebar, and a `public: false`
+keeps the drafts out — everything else publishes.
 
 <!-- The screenshots below are generated from the docs site. -->
 
@@ -60,8 +60,8 @@ It builds the mounted notes on every start and serves them at
 You keep everything — drafts, private notes, published posts — in one Markdown
 tree under version control. NoteFlow turns that tree into a fast static site:
 
-- **Directory tree = sidebar.** `x.md` beside an `x/` directory is the standard page-with-children form; `_index.md` customizes a directory's landing page; `sort.txt` pins ordering.
-- **Privacy by physical exclusion.** Only notes with `public: true` are built; everything else (and its attachments) never enters `dist/`. Private content cannot leak through search, feeds, or archives because it is simply not there.
+- **Directory tree = sidebar.** An article is a loose `<name>.md`; a directory's own article is its `index.md`; `sort.txt` pins ordering.
+- **Privacy by physical exclusion.** Everything publishes by default; `public: false` on an `index.md` seals that directory and everything below it (on a leaf `.md` it keeps just that article private). Whatever is not published (with its attachments) never enters `dist/`. Private content cannot leak through search, feeds, or archives because it is simply not there.
 - **Stable URLs.** Every note gets a CRC32-based `abbrlink` written into its frontmatter on its first build; the URL `/posts/<abbrlink>` then survives renames and reorganization.
 - **The site can follow the notes repository.** A `sync` block in the config turns the serving host into a git mirror: clone on first start, poll the remote, rebuild when the branch tip moves, and push new notes' `abbrlink`s back. Edit anywhere, `git push`, the site catches up.
 - **pandoc-powered Markdown.** A long-lived `pandoc server` converts content; the Node side does link rewriting, sanitizing, and template rendering. On top of standard Markdown come callouts, GFM alerts, link cards, build-time mermaid SVG, tabs, columns, native media, and a `w-` component layer — all from plain Markdown.
@@ -98,11 +98,13 @@ link carry `/noteflow`), so the same output serves a GitHub Pages project site.
 ```
 notes/                    # your content — a separate private git repository
 ├── tech/                 # top-level sections become sidebar roots
-│   ├── _index.md         # optional landing page for the directory
-│   ├── sort.txt          # optional pinned ordering of siblings
-│   ├── Docker.md         # a note (public: true to publish)
-│   └── Docker/           # its child pages
-└── private/              # no public: true anywhere → the whole subtree stays private
+│   ├── index.md          # the section's own article; add `public: false` to seal the whole tree
+│   ├── sort.txt          # optional pinned ordering of children
+│   ├── docker.md         # a leaf article (published by default)
+│   └── Docker/
+│       ├── index.md      # an article that also has child pages
+│       └── network.md
+└── private/              # `index.md` with `public: false` seals the whole subtree
 ```
 
 Frontmatter:
@@ -111,7 +113,7 @@ Frontmatter:
 ---
 title: My note
 date: 2026-11-16
-public: true        # omit (or false) to keep the note private
+public: false       # optional: seals this dir and everything under it (default: published)
 abbrlink: "2fc9e7c4"  # written into the note automatically on its first build
 tags: [docker, ops]
 ---

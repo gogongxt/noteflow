@@ -29,7 +29,7 @@ export function card(page: Page, heading = 'h2'): string {
   const fallback = page.description || (page.html ? firstParagraph(page.html, 90) : '');
   const desc = fallback ? `<p class="card-desc">${esc(fallback)}</p>` : '';
   return (
-    `<li class="card" data-page-kind="${esc(page.kind)}">\n` +
+    '<li class="card">\n' +
     `<${heading} class="card-title"><a href="${esc(page.href)}">${esc(titleOf(page))}</a></${heading}>\n` +
     (date ? `<p class="card-meta">${date}</p>\n` : '') +
     desc + '\n' +
@@ -67,7 +67,6 @@ function postMeta(page: Page, ctx: SiteCtx): string {
   const u = datePart(page.updated);
   if (d) parts.push(`<span class="meta-date"><time datetime="${esc(d)}">${esc(d)}</time></span>`);
   if (u && u !== d) parts.push(`<span class="meta-updated">Updated <time datetime="${esc(u)}">${esc(u)}</time></span>`);
-  if (page.kind === 'index') parts.push('<span class="meta-kind">Directory</span>');
   const meta = parts.length ? `<p class="post-meta">${parts.join('<span class="sep" aria-hidden="true">·</span>')}</p>` : '';
   const tags = Array.isArray(page.tags) ? page.tags.filter(Boolean) : [];
   const tagHtml = tagListHtml(ctx, tags);
@@ -81,8 +80,7 @@ const ICON_PENCIL =
   '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
 function articleTitle(ctx: SiteCtx, page: Page): string {
-  const src = sourceRelOf(page);
-  const edit = src ? editUrlOf(ctx.site, src) : null;
+  const edit = editUrlOf(ctx.site, sourceRelOf(page));
   const btn = edit
     ? `<a class="post-edit" href="${esc(edit)}" target="_blank" rel="noopener noreferrer" aria-label="Edit this page" title="Edit this page">${ICON_PENCIL}</a>`
     : '';
@@ -141,9 +139,8 @@ function crumbsFor(ctx: SiteCtx, page: Page): string {
 export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
   const pn = ctx.prevNext.get(String(page.href)) ?? { prev: null, next: null };
   const toc = tocNav(page.toc);
-  const isIndex = page.kind === 'index';
-  const kind: PageKind = isIndex ? 'index' : 'post';
-  const comments = isIndex ? '' : giscusComments(ctx, page);
+  const kind: PageKind = 'post';
+  const comments = giscusComments(ctx, page);
   const rail = tocRail(toc, tocMinimap(page.toc), !!comments);
   const main =
     `<article class="${pageClass(kind)}">\n` +

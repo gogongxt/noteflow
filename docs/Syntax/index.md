@@ -12,9 +12,9 @@ how it was written.
 
 The reference is split in two:
 
-- **[Standard Markdown](./Syntax/Standard%20Markdown.md)** — the everyday syntax:
+- **[Standard Markdown](./Standard%20Markdown.md)** — the everyday syntax:
   inline formatting, headings, lists, tables, code, math, links, footnotes.
-- **[NoteFlow features](./Syntax/Features.md)** — what the builder adds on top:
+- **[NoteFlow features](./Features.md)** — what the builder adds on top:
   callouts, link cards, mermaid diagrams, media, tabs and columns, components
   and per-note widgets.
 

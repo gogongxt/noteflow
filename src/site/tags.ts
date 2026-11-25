@@ -49,7 +49,6 @@ export interface TagGroup {
 export function collectTags(pages: Page[]): Map<string, TagGroup> {
   const map = new Map<string, TagGroup>();
   for (const p of pages) {
-    if (p.kind === 'index') continue;
     const seen = new Set<string>();
     for (const raw of p.tags) {
       if (raw == null) continue;

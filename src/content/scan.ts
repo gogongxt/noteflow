@@ -3,24 +3,46 @@ import path from 'node:path';
 import { BuildError, log, toPosix } from '../core/util.ts';
 
 export const SORT_FILE = 'sort.txt';
-export const INDEX_FILE = '_index.md';
+/** Inside a directory, `index.md` is that directory's own page. */
+export const PAGE_FILE = 'index.md';
 
 export interface ParsedNode {
   name: string;
   relPath: string;
-  mdPath: string | null;
+  /** The node's page file: `<dir>/index.md` for a directory, `<name>.md` for a leaf. */
+  pagePath: string | null;
+  /** The directory behind the node; null for a leaf page. */
   dirPath: string | null;
-  indexPath: string | null;
   children: ParsedNode[];
+}
+
+/** Where a node's page file sits, relative to the content root. The on-disk name
+ *  wins, so an `Index.md` written on a case-sensitive volume reports itself. */
+export function pageRelOf(node: Pick<ParsedNode, 'relPath' | 'dirPath' | 'pagePath'>): string {
+  if (!node.dirPath) return `${node.relPath}.md`;
+  return `${node.relPath}/${node.pagePath ? path.basename(node.pagePath) : PAGE_FILE}`;
 }
 
 interface NodeShape {
   dir: boolean;
   md: boolean;
-  /** The on-disk names. Keys are NFC for comparison and URLs; a macOS (NFD)
+  /** On-disk names. Keys are NFC for comparison and URLs; a macOS (NFD)
    *  volume needs the original bytes to open the file. */
   dirName?: string;
   mdName?: string;
+}
+
+/** The directory's own page on disk, in whatever case it was written, or null.
+ *  Two files that fold to `index.md` (only possible on a case-sensitive volume)
+ *  are ambiguous and refused. */
+export function pageFileOf(absDir: string): string | null {
+  const hits = fs
+    .readdirSync(absDir, { withFileTypes: true })
+    .filter((e) => e.isFile() && !e.isSymbolicLink() && e.name.normalize('NFC').toLowerCase() === PAGE_FILE);
+  if (hits.length > 1) {
+    throw new BuildError(`${toPosix(absDir)}: several files differ only by case but all name the directory's page (${hits.map((e) => e.name).join(', ')})`);
+  }
+  return hits.length ? path.join(absDir, hits[0].name.normalize('NFC')) : null;
 }
 
 const COLLATOR = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
@@ -36,6 +58,8 @@ function readSortList(dir: string): string[] {
     .map((l) => l.normalize('NFC'));
 }
 
+/** Child nodes of `dir`: every visible subdirectory, plus every visible `<name>.md`
+ *  as a leaf page. `index.md` is the directory's own page, not a child. */
 export function collectNodes(dir: string, relDir = ''): Map<string, NodeShape> {
   const nodes = new Map<string, NodeShape>();
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -46,13 +70,15 @@ export function collectNodes(dir: string, relDir = ''): Map<string, NodeShape> {
     }
     if (e.isDirectory()) {
       const cur = nodes.get(name) ?? { dir: false, md: false };
-      // Two on-disk names that normalize to one key would silently drop one.
       if (cur.dir && cur.dirName !== e.name) normalizeCollision(relDir, cur.dirName!, e.name);
       cur.dir = true;
       cur.dirName = e.name;
       nodes.set(name, cur);
     } else if (e.isFile()) {
-      if (!name.endsWith('.md')) continue; // sort.txt / attachments etc.
+      // The directory's own page is recognised whatever its case: on a
+      // case-insensitive volume `Index.md` IS `index.md`, and the two must not
+      // become a leaf and a page of the same directory.
+      if (!name.endsWith('.md') || name.toLowerCase() === PAGE_FILE) continue; // sort.txt, attachments
       const base = name.slice(0, -3);
       if (!base) continue; // a file literally named ".md"
       const cur = nodes.get(base) ?? { dir: false, md: false };
@@ -73,7 +99,7 @@ function normalizeCollision(relDir: string, a: string, b: string): never {
   );
 }
 
-export function assertNoCaseCollision(nodes: Map<string, NodeShape>, relDir: string): void {
+export function assertNoCaseCollision(nodes: Map<string, unknown>, relDir: string): void {
   const seen = new Map<string, string>();
   for (const name of nodes.keys()) {
     const key = name.toLowerCase();
@@ -86,15 +112,20 @@ export function assertNoCaseCollision(nodes: Map<string, NodeShape>, relDir: str
   }
 }
 
-function sortChildren(nodes: Map<string, NodeShape>, declared: string[], relDir: string): string[] {
+function sortChildren(nodes: Map<string, unknown>, declared: string[], relDir: string): string[] {
   const names = new Set(nodes.keys());
-  const declaredSet = new Set(declared);
   const ordered: string[] = [];
-  for (const name of declared) {
+  const declaredSet = new Set<string>();
+  for (const raw of declared) {
+    // A node is named without its extension, but `x.md` is a natural way to
+    // write a leaf's line; accept it unless a directory is called `x.md`.
+    const bare = raw.replace(/\.md$/i, '');
+    const name = names.has(raw) ? raw : names.has(bare) ? bare : raw;
     if (names.has(name)) {
+      declaredSet.add(name);
       if (!ordered.includes(name)) ordered.push(name);
     } else {
-      log.warn(`[sort] ${toPosix(relDir) || '.'}/sort.txt declares a node that does not exist: ${name}`);
+      log.warn(`[sort] ${toPosix(relDir) || '.'}/sort.txt declares a node that does not exist: ${raw}`);
     }
   }
   const rest = [...names].filter((n) => !declaredSet.has(n)).sort(COLLATOR.compare);
@@ -108,14 +139,7 @@ interface ScanResult {
 
 export function scanTree(contentRoot: string): ScanResult {
   const realRoot = fs.realpathSync(contentRoot);
-  const root: ParsedNode = {
-    name: '',
-    relPath: '',
-    mdPath: null,
-    dirPath: realRoot,
-    indexPath: null,
-    children: [],
-  };
+  const root: ParsedNode = { name: '', relPath: '', pagePath: null, dirPath: realRoot, children: [] };
   buildNode(root, realRoot, '');
   return { root, realRoot };
 }
@@ -125,29 +149,35 @@ function buildNode(node: ParsedNode, absDir: string, relDir: string): void {
   assertNoCaseCollision(nodes, relDir);
   const declared = readSortList(absDir);
   for (const name of sortChildren(nodes, declared, relDir)) {
-    const info = nodes.get(name)!;
-    const childRel = toPosix(path.join(relDir, name));
-    const dirPath = info.dir ? path.join(absDir, info.dirName ?? name) : null;
-    const indexPath = dirPath && fs.existsSync(path.join(dirPath, INDEX_FILE)) ? path.join(dirPath, INDEX_FILE) : null;
+    const shape = nodes.get(name)!;
+    const rel = toPosix(path.join(relDir, name));
+    if (shape.dir && shape.md) {
+      throw new BuildError(`${rel}: both ${name}.md and ${name}/ exist — a page and a directory cannot share a name. Move the page to ${rel}/index.md`);
+    }
+    if (!shape.dir) {
+      node.children.push({ name, relPath: rel, pagePath: path.join(absDir, shape.mdName!), dirPath: null, children: [] });
+      continue;
+    }
+    const dirPath = fs.realpathSync(path.join(absDir, shape.dirName!));
     const child: ParsedNode = {
       name,
-      relPath: childRel,
-      mdPath: info.md ? path.join(absDir, info.mdName ?? `${name}.md`) : null,
-      dirPath: dirPath ? fs.realpathSync(dirPath) : null,
-      indexPath,
+      relPath: rel,
+      pagePath: pageFileOf(dirPath),
+      dirPath,
       children: [],
     };
     node.children.push(child);
-    if (child.dirPath) buildNode(child, child.dirPath, childRel);
+    buildNode(child, dirPath, rel);
   }
 }
 
-const RESERVED_ROOT = new Set(['archives', 'tags', 'feed.xml', 'sitemap.xml', '404.html', 'robots.txt']);
+export const RESERVED_ROOT = new Set(['archives', 'tags', 'feed.xml', 'sitemap.xml', '404.html', 'robots.txt']);
 
 export function assertReserved(root: ParsedNode): void {
   for (const child of root.children) {
-    const key = child.name.toLowerCase();
-    if (RESERVED_ROOT.has(key) || RESERVED_ROOT.has(`${key}.md`)) {
+    // A leaf is keyed by its extension-stripped name, so `archives.md` and an
+    // `archives/` directory both collide here.
+    if (RESERVED_ROOT.has(child.name.toLowerCase())) {
       throw new BuildError(`root-level node name collides with a builder fixed route: ${child.name}`);
     }
   }

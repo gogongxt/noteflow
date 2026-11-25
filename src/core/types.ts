@@ -1,4 +1,4 @@
-import type { ParsedNode } from '../content/scan.ts';
+import { pageRelOf, type ParsedNode } from '../content/scan.ts';
 export type { ParsedNode };
 
 export interface Frontmatter {
@@ -14,9 +14,9 @@ export interface Frontmatter {
   [unknownField: string]: unknown;
 }
 
+/** What the node's page file (`index.md` or `<name>.md`) says, before visibility
+ *  is resolved. */
 export interface NodeState {
-  own: boolean;
-  public: boolean;
   title: string;
   date: string | null;
   tags: string[];
@@ -27,14 +27,11 @@ export interface NodeState {
   content: string;
   raw: string;
   data: Frontmatter;
-  hasIndex: boolean;
-  indexData: Frontmatter | null;
-  indexContent: string;
 }
 
 export interface TreeNode extends ParsedNode {
   state: NodeState;
-  needsIndex: boolean;
+  isPublic: boolean;
   hasPublicContent: boolean;
   children: TreeNode[];
 }
@@ -58,29 +55,16 @@ interface PageBase {
   childPages: Page[];
 }
 
-export interface NotePage extends PageBase {
-  kind: 'note';
+export interface Page extends PageBase {
   node: TreeNode;
   content: string;
   raw: string;
   data: Frontmatter;
 }
 
-export interface IndexPage extends PageBase {
-  kind: 'index';
-  node: TreeNode;
-  content: string;
-  raw: string;
-  data: Frontmatter;
-}
-
-export type Page = NotePage | IndexPage;
-
-/** The page's Markdown file, relative to the content root; null for a
- *  generated directory listing, which has no file of its own. */
-export function sourceRelOf(page: Page): string | null {
-  if (page.kind === 'note') return `${page.relPath}.md`;
-  return page.node.indexPath ? `${page.relPath}/_index.md` : null;
+/** The page's Markdown file, relative to the content root. */
+export function sourceRelOf(page: Page): string {
+  return pageRelOf(page.node);
 }
 
 export interface TocItem {
@@ -100,8 +84,9 @@ export interface SidebarItem {
 }
 
 export interface PrivateItem {
-  /** `dir` is a directory switched private by `_index.md`; it guards the whole prefix. */
-  kind: 'page' | 'file' | 'dir';
+  /** `page` is a sealed article (a leaf `.md` or a directory's `index.md`); `dir`
+   *  is a bare directory sealed from above, guarding the whole prefix. */
+  kind: 'page' | 'dir';
   absPath: string;
   relPath: string;
   title: string;

@@ -4,12 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { injectAbbrlink, parseNote, readAbbrlink, splitSource } from '../src/content/frontmatter.ts';
-import { computeAbbrlink, computeIndexAbbrlink, rawDateString } from '../src/content/abbrlink.ts';
+import { computeAbbrlink, rawDateString } from '../src/content/abbrlink.ts';
 import { boolArg, crc32Hex, datePart } from '../src/core/util.ts';
 import { sanitize } from '../src/render/sanitize.ts';
 import { postprocess } from '../src/render/postprocess.ts';
 import { scanTree, assertReserved, collectNodes, assertNoCaseCollision } from '../src/content/scan.ts';
-import { resolveTree } from '../src/content/visibility.ts';
+import { pageAt, resolveTree, rootHasIndex } from '../src/content/visibility.ts';
+import { sourceRelOf } from '../src/core/types.ts';
 import { makeAssetNamer, resolveAsset } from '../src/render/attachments.ts';
 import { extractMermaid, figureHtml, mergeDiagramCss, sourceFigure } from '../src/render/mermaid.ts';
 import type { RenderedDiagram } from '../src/render/mermaid.ts';
@@ -35,11 +36,6 @@ test('abbrlink uses the date part only; empty when absent', () => {
   assert.equal(computeAbbrlink('t', '2026-11-12T10:30:00+08:00'), crc32Hex('t|2026-11-12'));
   assert.equal(computeAbbrlink('t', null), crc32Hex('t|'));
   assert.equal(datePart('2026-11-12T10:00:00+08:00'), '2026-11-12');
-});
-
-test('index-page abbrlink carries the index| prefix to avoid colliding with notes', () => {
-  assert.notEqual(computeIndexAbbrlink('a'), computeAbbrlink('index|a', null));
-  assert.equal(computeIndexAbbrlink('a'), crc32Hex('index|a'));
 });
 
 test('raw date string comes from frontmatter, not body', () => {
@@ -438,11 +434,11 @@ test('sanitize: widget channel keeps src-only relative scripts and stylesheet li
   assert.ok(!/onload|async|media=/.test(out), out);
 });
 
-test('sanitize: a widget src that is external, escaping, dotfile or a wrong extension degrades to a span', () => {
+test('sanitize: a widget src that is external, absolute, dotfile or a wrong extension degrades to a span', () => {
   const out = sanitize(
     '<script src="https://evil.example.org/x.js"></script>' +
       '<script src="//evil.example.org/x.js"></script>' +
-      '<script src="../outside.js"></script>' +
+      '<script src="/abs/x.js"></script>' +
       '<script src=".hidden.js"></script>' +
       '<script src="./widgets/clock.css"></script>' +
       '<script src="javascript:alert(1).js"></script>' +
@@ -452,6 +448,13 @@ test('sanitize: a widget src that is external, escaping, dotfile or a wrong exte
   );
   // No sanctioned src/link survives; each bad one degrades to a plain span.
   assert.ok(!out.includes('<script') && !out.includes('<link'), out);
+});
+
+test('sanitize: a widget may climb out of its own page directory with ../', () => {
+  // x/index.md referencing a sidecar beside x/ is the ordinary shape now.
+  const out = sanitize('<script src="../widgets/clock.js" defer></script><link rel="stylesheet" href="../widgets/clock.css">');
+  assert.ok(out.includes('<script src="../widgets/clock.js" defer></script>'), out);
+  assert.ok(/<link rel="stylesheet" href="\.\.\/widgets\/clock\.css"/.test(out), out);
 });
 
 test('sanitize: an inline script body is channel-2 code, kept verbatim (not degraded)', () => {
@@ -847,95 +850,226 @@ test('caution and danger map to the same danger semantics, distinct from warning
   assert.ok(html.includes('data-note="Danger"'), html);
 });
 
-test('design.md boundary tree: hidden and _-prefixed items are excluded from nodes', () => {
+test('scan: nodes are directories and loose .md leaves; hidden entries are skipped', () => {
   const root = tmpDir();
-  writeFile(root, 'a.md', 'x');
-  writeFile(root, '.draft.md', 'x');
-  writeFile(root, '_index.md', 'x');
-  writeFile(root, '.cache/secret.md', 'x');
-  writeFile(root, '_meta/x.md', 'x');
+  writeFile(root, 'a.md', '---\ntitle: a\n---\n');
+  writeFile(root, 'index.md', '---\ntitle: own\n---\n');
   fs.mkdirSync(path.join(root, 'b'));
+  fs.mkdirSync(path.join(root, '.cache'));
+  fs.mkdirSync(path.join(root, '_meta'));
+  writeFile(root, '_draft.md', '---\ntitle: draft\n---\n');
+  writeFile(root, 'sort.txt', 'b\n');
   const nodes = collectNodes(root);
-  assert.deepEqual([...nodes.keys()].sort(), ['a', 'b']);
+  assert.deepEqual([...nodes.keys()].sort(), ['a', 'b'], 'index.md is the directory own page, not a child node');
+});
+
+test('sort.txt accepts a leaf written as x.md as well as x', () => {
+  const root = tmpDir();
+  writeFile(root, 'z.md', '---\ntitle: z\nabbrlink: "zzzz"\n---\n');
+  writeFile(root, 'a.md', '---\ntitle: a\nabbrlink: "aaaa"\n---\n');
+  writeFile(root, 'sort.txt', 'z.md\n');
+  const { pages } = resolveTree(scanTree(root).root);
+  assert.deepEqual(pages.map((p) => p.relPath), ['z', 'a'], 'z is pinned first, a sorts after');
+});
+
+test('scan: a loose x.md is a leaf page; index.md belongs to its directory', () => {
+  const root = tmpDir();
+  writeFile(root, 'a.md', '---\ntitle: a\n---\n');
+  fs.mkdirSync(path.join(root, 'b'));
+  writeFile(root, 'b/index.md', '---\ntitle: b\n---\n');
+  writeFile(root, 'b/c.md', '---\ntitle: c\n---\n');
+  const { root: tree } = scanTree(root);
+  const a = tree.children.find((n) => n.name === 'a')!;
+  assert.equal(a.pagePath, path.join(root, 'a.md'), 'a leaf is its own page file');
+  assert.equal(a.dirPath, null, 'a leaf has no directory');
+  assert.deepEqual(a.children, []);
+  const b = tree.children.find((n) => n.name === 'b')!;
+  assert.equal(b.pagePath, path.join(root, 'b/index.md'), "a directory's page is its index.md");
+  assert.equal(b.children.find((n) => n.name === 'c')!.pagePath, path.join(root, 'b/c.md'));
+});
+
+test("scan: a directory's own page is index.md in any case", () => {
+  const root = tmpDir();
+  fs.mkdirSync(path.join(root, 'b'));
+  writeFile(root, 'b/Index.md', '---\ntitle: b\nabbrlink: "bbbb"\n---\n');
+  const { pages } = resolveTree(scanTree(root).root);
+  assert.deepEqual(pages.map((p) => p.relPath), ['b'], 'Index.md is b own page, not a leaf b/Index');
+  assert.equal(sourceRelOf(pages[0]), 'b/Index.md', 'the edit link names the file as written');
+});
+
+test("scan: two files that both fold to index.md are refused", () => {
+  const root = tmpDir();
+  fs.mkdirSync(path.join(root, 'b'));
+  writeFile(root, 'b/index.md', '---\ntitle: b\n---\n');
+  writeFile(root, 'b/INDEX.MD', '---\ntitle: c\n---\n');
+  assert.throws(() => scanTree(root), /all name the directory's page/);
+});
+
+test('scan: a name shared by x.md and x/ is refused', () => {
+  const root = tmpDir();
+  writeFile(root, 'x.md', '---\n---\n');
+  fs.mkdirSync(path.join(root, 'x'));
+  assert.throws(() => scanTree(root), /both x\.md and x\/ exist/);
+});
+
+test('scan: _-prefixed entries are hidden', () => {
+  const hidden = tmpDir();
+  fs.mkdirSync(path.join(hidden, '_meta'));
+  writeFile(hidden, 'x/_draft.md', '---\ntitle: draft\n---\n');
+  writeFile(hidden, '_notes.md', '---\ntitle: notes\n---\n');
+  const { root: tree } = scanTree(hidden);
+  const x = tree.children.find((c) => c.name === 'x');
+  assert.ok(x, 'the directory is still a node');
+  assert.deepEqual(x!.children, [], 'a hidden file inside a directory is not a node');
+  assert.deepEqual(tree.children.map((c) => c.name), ['x'], 'a hidden file or directory at the root is skipped');
 });
 
 test('reserved root-name collision raises', () => {
   const root = tmpDir();
-  writeFile(root, 'archives.md', '---\npublic: true\n---\n');
+  fs.mkdirSync(path.join(root, 'archives'));
   const { root: tree } = scanTree(root);
   assert.throws(() => assertReserved(tree), /fixed route/);
 });
 
 test('case-folding collision check (independent of filesystem case behavior)', () => {
-  // Exercise the check directly: case-insensitive filesystems cannot hold
-  // both Posts.md and posts.md.
   const nodes = new Map([
-    ['Posts', { dir: false, md: true }],
-    ['posts', { dir: false, md: true }],
+    ['Posts', 'Posts'],
+    ['posts', 'posts'],
   ]);
   assert.throws(() => assertNoCaseCollision(nodes, ''), /differing only by case/);
 });
 
 test('symbolic links always raise', () => {
   const root = tmpDir();
-  writeFile(root, 'a.md', 'x');
-  fs.symlinkSync(path.join(root, 'a.md'), path.join(root, 'link.md'));
+  fs.mkdirSync(path.join(root, 'a'));
+  fs.symlinkSync(path.join(root, 'a'), path.join(root, 'link'));
   assert.throws(() => scanTree(root), /symbolic link/);
 });
 
-test('public must be a boolean: the string "true" raises', () => {
+test('public accepts a bare quoted boolean, rejects anything else', () => {
   const root = tmpDir();
-  writeFile(root, 'a.md', '---\npublic: "true"\n---\n');
-  const { root: tree } = scanTree(root);
-  assert.throws(() => resolveTree(tree), /YAML boolean/);
+  writeFile(root, 'a/index.md', '---\npublic: "true"\n---\n');
+  writeFile(root, 'b/index.md', '---\npublic: "FALSE"\n---\n');
+  writeFile(root, 'c/index.md', '---\ntitle: c\n---\n');
+  const { pages } = resolveTree(scanTree(root).root);
+  // Default is public, so `c` (no field) and `a` publish; `b` is sealed.
+  assert.deepEqual(pages.map((p) => p.relPath).sort(), ['a', 'c']);
 });
 
-test('fail-closed: a private parent keeps children private even with public set', () => {
+test('public rejects non-boolean spellings the parser did not coerce', () => {
   const root = tmpDir();
-  writeFile(root, '私人.md', '---\ntitle: p\n---\n');
-  writeFile(root, '私人/子.md', '---\ntitle: c\npublic: true\n---\n');
-  const { root: tree } = scanTree(root);
-  const { pages, privateItems } = resolveTree(tree);
+  writeFile(root, 'a/index.md', '---\npublic: "yes"\n---\n');
+  assert.throws(() => resolveTree(scanTree(root).root), /YAML boolean/);
+});
+
+test('fail-closed: a sealed directory keeps children private, even one that says public: true', () => {
+  const root = tmpDir();
+  writeFile(root, '私人/index.md', '---\ntitle: p\npublic: false\n---\n');
+  writeFile(root, '私人/子/index.md', '---\ntitle: c\npublic: true\n---\n');
+  const { pages, privateItems } = resolveTree(scanTree(root).root);
   assert.equal(pages.length, 0);
   assert.equal(privateItems.length, 2);
 });
 
-test('a directory switched private by _index.md also guards its attachments', () => {
+test('published by default: a page with no public field is public', () => {
   const root = tmpDir();
-  writeFile(root, '机密/_index.md', '---\ntitle: 机密目录\npublic: false\n---\n');
-  writeFile(root, '机密/笔记.md', '---\ntitle: 笔记\n---\n');
+  writeFile(root, 'a/index.md', '---\ntitle: a\n---\n');
+  writeFile(root, 'a/b/index.md', '---\ntitle: b\n---\n');
+  const { pages, privateItems } = resolveTree(scanTree(root).root);
+  assert.deepEqual(pages.map((p) => p.relPath), ['a', 'a/b']);
+  assert.deepEqual(privateItems, []);
+});
+
+test('a sealed directory also guards its attachments', () => {
+  const root = tmpDir();
+  writeFile(root, '机密/index.md', '---\ntitle: 机密目录\npublic: false\n---\n');
+  writeFile(root, '机密/笔记/index.md', '---\ntitle: 笔记\n---\n');
   writeFile(root, '机密/img/secret.png', PNG);
-  const { root: tree } = scanTree(root);
-  const { privateItems } = resolveTree(tree);
-  const dirs = privateItems.filter((i) => i.kind === 'dir').map((i) => i.relPath);
-  assert.ok(dirs.includes('机密'), 'the private directory must be recorded so attachments are refused');
+  const { privateItems } = resolveTree(scanTree(root).root);
+  const blocked = new Set(privateItems.flatMap((i) => [i.relPath, ...privateItems.map((j) => j.relPath + '/')]));
+  assert.ok(blocked.has('机密') && blocked.has('机密/'), 'the seal is recorded at the node that starts it');
+  assert.ok([...blocked].some((p) => '机密/img/secret.png'.startsWith(p)), 'an attachment below it falls under the record');
 });
 
-test("_index.md's public flag does not affect visibility; bare directories get index pages", () => {
+test('default public: only a public: false (own or above) keeps a page private', () => {
+  // [the ancestor index.md's public, the page's own public, published?]
+  const cells: [string | null, string | null, boolean][] = [
+    [null, 'true', true],
+    [null, null, true],
+    [null, 'false', false],
+    ['true', 'true', true],
+    ['true', null, true],
+    ['true', 'false', false],
+    ['false', 'true', false],
+    ['false', null, false],
+    ['false', 'false', false],
+  ];
+  for (const [ancestor, own, expected] of cells) {
+    const root = tmpDir();
+    if (ancestor) writeFile(root, 'd/index.md', `---\npublic: ${ancestor}\n---\n`);
+    writeFile(root, 'd/n/index.md', own ? `---\npublic: ${own}\n---\n` : '---\ntitle: n\n---\n');
+    const { pages } = resolveTree(scanTree(root).root);
+    assert.equal(pages.some((p) => p.relPath === 'd/n'), expected, `ancestor: ${ancestor}, page: ${own}`);
+  }
+});
+
+test('a public: false seals its branch for good; a nested page cannot reopen it', () => {
   const root = tmpDir();
-  writeFile(root, '分组/_index.md', '---\ntitle: 分组\npublic: true\n---\n');
-  writeFile(root, '分组/a.md', '---\npublic: true\n---\n');
-  writeFile(root, '私有组/_index.md', '---\ntitle: x\n---\n');
-  writeFile(root, '私有组/b.md', '---\npublic: true\n---\n');
-  writeFile(root, 'c/_index.md', '---\ntitle: c\n---\n');
-  writeFile(root, 'c/x.md', '---\ntitle: x\n---\n');
-  const { root: tree } = scanTree(root);
-  const { pages } = resolveTree(tree);
-  const idx = pages.filter((p) => p.kind === 'index').map((p) => p.relPath);
-  assert.ok(!idx.includes('c'), 'a fully private directory should not get an index page');
-  assert.ok(idx.includes('分组'));
-  // fail-closed applies to private .md parents, not to directories.
-  assert.ok(pages.some((p) => p.relPath === '私有组/b'));
-  assert.ok(pages.find((p) => p.kind === 'index')?.title === '分组');
+  writeFile(root, 'ai/index.md', '---\ntitle: ai\n---\n');
+  writeFile(root, 'ai/a/index.md', '---\ntitle: a\n---\n');
+  writeFile(root, 'ai/b/c/index.md', '---\ntitle: c\n---\n');
+  writeFile(root, 'ai/closed/index.md', '---\npublic: false\n---\n');
+  writeFile(root, 'ai/closed/x/index.md', '---\ntitle: x\n---\n');
+  writeFile(root, 'ai/closed/reopen/index.md', '---\npublic: true\n---\n');
+  writeFile(root, 'ai/closed/reopen/y/index.md', '---\ntitle: y\n---\n');
+  const { pages, privateItems } = resolveTree(scanTree(root).root);
+  // Unmarked pages publish by default; everything under the seal stays out.
+  assert.deepEqual(pages.map((p) => p.relPath), ['ai', 'ai/a', 'ai/b/c']);
+  assert.deepEqual(privateItems.filter((i) => i.kind === 'page').map((i) => i.relPath).sort(), ['ai/closed', 'ai/closed/reopen', 'ai/closed/reopen/y', 'ai/closed/x']);
+  assert.deepEqual(privateItems.filter((i) => i.kind === 'dir'), [], 'every node here has an index.md of its own');
 });
 
-test('asset-only directories do not get index pages', () => {
+test('an unrecognized public spelling fails the build even where it would have no effect', () => {
+  const root = tmpDir();
+  writeFile(root, 'd/index.md', '---\npublic: false\n---\n');
+  writeFile(root, 'd/n/index.md', '---\npublic: "maybe"\n---\n');
+  assert.throws(() => resolveTree(scanTree(root).root), /d\/n\/index\.md: frontmatter field public must be a YAML boolean/);
+});
+
+test('pageAt: what the build would do with a page, before it exists', () => {
+  const root = tmpDir();
+  writeFile(root, 'ai/index.md', '---\npublic: true\n---\n');
+  writeFile(root, 'ai/closed/index.md', '---\npublic: false\n---\n');
+  const at = (rel: string, own?: boolean) => pageAt(root, path.join(root, rel), own);
+  assert.deepEqual(at('n'), { isPublic: true, sealed: false, scope: { gate: true } }, 'unmarked is published by default');
+  assert.deepEqual(at('ai/deep/not yet'), { isPublic: true, sealed: false, scope: { gate: true } });
+  assert.deepEqual(at('ai/closed/x'), { isPublic: false, sealed: true, scope: { gate: false } });
+  assert.equal(pageAt(root, tmpDir()).isPublic, true, 'outside the content root nothing is sealed');
+});
+
+test("a page's own public: false seals it and everything below it", () => {
+  const root = tmpDir();
+  writeFile(root, 'p/index.md', '---\npublic: false\n---\n');
+  writeFile(root, 'p/child/index.md', '---\ntitle: c\n---\n');
+  const { pages } = resolveTree(scanTree(root).root);
+  assert.deepEqual(pages.map((p) => p.relPath), []);
+});
+
+test('the content root has no page: a root-level index.md is reported, never read', () => {
+  const root = tmpDir();
+  assert.equal(rootHasIndex(root), false);
+  writeFile(root, 'index.md', '---\npublic: false\n---\n');
+  assert.equal(rootHasIndex(root), true);
+  writeFile(root, 'a/index.md', '---\ntitle: a\n---\n');
+  assert.deepEqual(resolveTree(scanTree(root).root).pages.map((p) => p.relPath), ['a'], 'the root index.md is not a node');
+});
+
+test('a directory without index.md is a bare grouping node with no page', () => {
   const root = tmpDir();
   writeFile(root, '图/img/a.png', PNG);
-  writeFile(root, 't.md', '---\npublic: true\n---\n');
-  const { root: tree } = scanTree(root);
-  const { pages } = resolveTree(tree);
-  assert.equal(pages.filter((p) => p.kind === 'index').length, 0);
+  writeFile(root, 't/index.md', '---\ntitle: t\n---\n');
+  const { pages } = resolveTree(scanTree(root).root);
+  assert.deepEqual(pages.map((p) => p.relPath), ['t']);
 });
 
 test('assets: escaping the root and symlink escapes are refused', () => {
@@ -1301,7 +1435,7 @@ test('datePart: single-digit month/day are padded; a non-existent date is null',
 
 test('date: an unparseable frontmatter date fails the build instead of vanishing from archives', () => {
   const root = tmpDir();
-  writeFile(root, 'a.md', '---\ntitle: T\npublic: true\ndate: 2026-02-30\n---\nbody');
+  writeFile(root, 'a/index.md', '---\ntitle: T\npublic: true\ndate: 2026-02-30\n---\nbody');
   const { root: tree } = scanTree(root);
   assert.throws(() => resolveTree(tree), /date is not a valid YYYY-MM-DD date/);
 });
@@ -1309,7 +1443,7 @@ test('date: an unparseable frontmatter date fails the build instead of vanishing
 test('updated: the raw frontmatter text wins, so a +08:00 timestamp keeps its calendar day', () => {
   const root = tmpDir();
   // 07:00 +08:00 is the previous day in UTC; toISOString would show the 29th.
-  writeFile(root, 'a.md', '---\ntitle: T\npublic: true\nupdated: 2026-01-30 07:00:00 +08:00\n---\nbody');
+  writeFile(root, 'a/index.md', '---\ntitle: T\npublic: true\nupdated: 2026-01-30 07:00:00 +08:00\n---\nbody');
   const { pages } = resolveTree(scanTree(root).root);
   assert.equal(pages[0].updated, '2026-01-30');
 });
@@ -1775,11 +1909,11 @@ test('scan: an NFD-named note (a macOS volume) opens through its on-disk name', 
   // "é" decomposed: e + U+0301. A Mac volume reports exactly these bytes, and
   // the NFC form it normalizes to is a different path that does not exist here.
   const nfd = 'é';
-  writeFile(root, `${nfd}.md`, '---\ntitle: NFD\npublic: true\n---\nbody\n');
+  writeFile(root, `${nfd}/index.md`, '---\ntitle: NFD\npublic: true\n---\nbody\n');
   const { root: tree } = scanTree(root);
   const note = tree.children.find((c) => c.name === nfd.normalize('NFC'));
   assert.ok(note, 'the node key is NFC');
-  assert.ok(note!.mdPath && fs.existsSync(note!.mdPath), 'the recorded path is the real, on-disk one');
+  assert.ok(note!.pagePath && fs.existsSync(note!.pagePath), 'the recorded path is the real, on-disk one');
 });
 
 test('realInside/isInside: the filesystem root has no trailing-separator blind spot', async () => {
@@ -1804,7 +1938,7 @@ test('scan: two names that differ only by normalization fail loudly instead of m
   const nfc: string = '\u00e9';          // precomposed
   const nfd: string = 'e\u0301';         // e + combining acute
   if (nfc.normalize('NFC') !== nfd.normalize('NFC') || (nfc as string) === nfd) return; // platform folded them
-  writeFile(root, nfc + '.md', '---\ntitle: A\n---\n');
-  writeFile(root, nfd + '.md', '---\ntitle: B\n---\n');
+  fs.mkdirSync(path.join(root, nfc));
+  fs.mkdirSync(path.join(root, nfd));
   assert.throws(() => scanTree(root), /differing only by Unicode normalization/);
 });

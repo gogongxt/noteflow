@@ -7,11 +7,10 @@ import { card, pageShell } from './page.ts';
 import { collectTags } from './tags.ts';
 
 function homeStats(ctx: SiteCtx): string {
-  const notes = ctx.pages.filter((p) => p.kind === 'note');
+  const notes = ctx.pages;
   const tagCount = collectTags(ctx.pages).size;
   const items = [
     notes.length && `<li><strong>${notes.length}</strong><span>notes</span></li>`,
-    ctx.counts.indexes && `<li><strong>${ctx.counts.indexes}</strong><span>directories</span></li>`,
     tagCount && `<li><strong>${tagCount}</strong><span>tags</span></li>`,
   ].filter(Boolean);
   return items.length ? `<ul class="home-stats">\n${items.join('\n')}\n</ul>` : '';

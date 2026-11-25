@@ -6,7 +6,6 @@ export interface SearchDoc {
   p: string[];
   g: string[];
   d: string;
-  k: "note" | "index";
   x: string;
 }
 

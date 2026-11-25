@@ -838,9 +838,9 @@ Move the pointer over the field — particles near it light up and accelerate.
 
 The rules of the file form:
 
-- `<script src="…">` must point at a **relative** `.js` file and carry **no
+- `<script src="./…">` must point at a **relative** `.js` file and carry **no
   body**; `defer` is optional (and recommended). `<link rel="stylesheet"
-  href="…">` must point at a relative `.css` file.
+  href="./…">` must point at a relative `.css` file.
 - External URLs (a `src`/`href` that leaves the site) are dropped. An inline
   body on a `src` script is ignored. A missing file fails the build, exactly
   like a broken image link.

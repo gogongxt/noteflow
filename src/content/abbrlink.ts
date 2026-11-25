@@ -1,5 +1,5 @@
 // abbrlink: the CRC32 URL slug in frontmatter, `crc32Hex(title + "|" + date)`
-// with the date cut to YYYY-MM-DD. A note without one gets its slug written
+// with the date cut to YYYY-MM-DD. A page without one gets its slug written
 // into its frontmatter by the first build that meets it — commit the change
 // like any other edit. `--check` stays read-only and computes on the fly.
 import fs from 'node:fs';
@@ -9,14 +9,9 @@ import { injectAbbrlink, parseNote } from './frontmatter.ts';
 
 export { crc32Hex };
 
-/** URL slug for a note; `title` and `date` are exactly what the source says. */
+/** URL slug for a page; `title` and `date` are exactly what the source says. */
 export function computeAbbrlink(title: string, dateRaw: string | null): string {
   return crc32Hex(`${title}|${datePart(dateRaw) ?? ''}`);
-}
-
-/** URL slug for a directory index page; the prefix keeps it clear of note slugs. */
-export function computeIndexAbbrlink(relDir: string): string {
-  return crc32Hex(`index|${relDir}`);
 }
 
 /** The date as written in frontmatter — a timezone-dependent toISOString would
@@ -72,7 +67,6 @@ export function writeAbbrlinks(writes: { path: string; text: string }[]): number
 export function assignAbbrlinks(
   root: TreeNode,
   pageByNode: Map<TreeNode, Page>,
-  pages: Page[],
   fix: boolean,
 ): { labels: string[]; files: string[] } {
   const seen = new Map<string, string>();
@@ -86,25 +80,24 @@ export function assignAbbrlinks(
   })(root);
 
   for (const node of nodes) {
-    if (!node.mdPath) continue;
+    if (!node.pagePath) continue;
     const page = pageByNode.get(node);
     const st = node.state;
     if (page) {
       if (!page.abbrlink) {
         page.abbrlink = computeAbbrlink(page.title, page.date);
         st.abbrlink = page.abbrlink;
-        writes.push({ path: node.mdPath, raw: st.raw, abbrlink: page.abbrlink, label: node.relPath });
+        writes.push({ path: node.pagePath, raw: st.raw, abbrlink: page.abbrlink, label: node.relPath });
       }
       assertUnique(seen, { abbrlink: page.abbrlink, label: node.relPath });
     } else if (!st.abbrlink) {
       st.abbrlink = computeAbbrlink(st.title, st.date);
-      writes.push({ path: node.mdPath, raw: st.raw, abbrlink: st.abbrlink, label: node.relPath });
+      writes.push({ path: node.pagePath, raw: st.raw, abbrlink: st.abbrlink, label: node.relPath });
       assertUnique(seen, { abbrlink: st.abbrlink, label: node.relPath });
     } else {
       assertUnique(seen, { abbrlink: st.abbrlink, label: node.relPath });
     }
   }
-  for (const p of pages) if (p.kind === 'index') assertUnique(seen, { abbrlink: p.abbrlink, label: p.relPath + '/_index' });
 
   const assigned = { labels: writes.map((w) => w.label), files: writes.map((w) => w.path) };
   if (!writes.length || !fix) return assigned;

@@ -251,8 +251,7 @@
     max-width: none;
   }
 
-  .post-body,
-  article.page-index .post-body {
+  .post-body {
     line-height: 1.78;
   }
 

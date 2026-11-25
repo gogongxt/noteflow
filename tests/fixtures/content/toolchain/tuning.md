@@ -6,4 +6,4 @@ abbrlink: "b7bddba4"
 
 An end-to-end latency tuning write-up.
 
-![before/after](img/perf-v2.png)
+![before/after](./img/perf-v2.png)

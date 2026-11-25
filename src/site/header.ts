@@ -35,7 +35,7 @@ function tocToggle(): string {
 
 /** A page's identity: `article.page-<kind>` alone selects page CSS and lights
  *  the matching nav entry — never the <body>, which every page shares. */
-export type PageKind = 'home' | 'post' | 'index' | 'archives' | 'tags' | 'tag' | '404';
+export type PageKind = 'home' | 'post' | 'archives' | 'tags' | 'tag' | '404';
 
 export function pageClass(kind: PageKind): string {
   return `page-${kind}`;

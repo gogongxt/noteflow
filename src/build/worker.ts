@@ -35,7 +35,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
   while (cursor.next < pages.length) {
     if (pandocDead) throw new BuildError(pandocDead);
     const page = pages[cursor.next++];
-    const sourceRel = sourceRelOf(page) ?? `${page.relPath}/_index.md`;
+    const sourceRel = sourceRelOf(page);
 
     const cached = w.cache.get(page);
     w.cache.note(!!cached);

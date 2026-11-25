@@ -7,7 +7,7 @@ import { loadConfig, siteHostOf, basePathOf, ROOT, type AppConfig, type SiteConf
 import { BuildError, argPath, boolArg, esc, log, nfc, realPath, toPosix, underPath, type CliArgs } from '../core/util.ts';
 import { assertReserved, scanTree } from '../content/scan.ts';
 import { buildCsp, CSP_META_TAG } from '../core/csp.ts';
-import { buildSidebar, collectChildPages, resolveTree } from '../content/visibility.ts';
+import { buildSidebar, collectChildPages, resolveTree, rootHasIndex } from '../content/visibility.ts';
 import { assignAbbrlinks } from '../content/abbrlink.ts';
 import { PandocServer } from '../render/pandoc.ts';
 import type { BrokenLink } from '../render/postprocess-types.ts';
@@ -58,12 +58,15 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   // ---- scan + visibility, then abbrlink fill-in --------------------------
   const { root: tree, realRoot } = scanTree(content);
   assertReserved(tree);
+  if (rootHasIndex(realRoot)) {
+    log.warn('[visibility] index.md at the content root is not read: a top-level article is <name>.md; seal a directory with its own index.md');
+  }
   const { pages, privateItems } = resolveTree(tree);
   const treeRoot = tree as TreeNode;
   const pageByNode = new Map<TreeNode, Page>(pages.map((p) => [p.node, p]));
   const pageByRel = new Map(pages.map((p) => [p.relPath, p]));
 
-  const assigned = assignAbbrlinks(treeRoot, pageByNode, pages, fix);
+  const assigned = assignAbbrlinks(treeRoot, pageByNode, fix);
 
   const urlMap = new Map<string, string>();
   for (const p of pages) {
@@ -197,8 +200,8 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     sidebar,
     ancestorsOf,
     prevNext,
-    home: globalOrder.filter((p) => p.kind === 'note').slice(0, site.pageSize.home),
-    counts: { published: pages.filter((p) => p.kind !== 'index').length, indexes: pages.filter((p) => p.kind === 'index').length },
+    home: globalOrder.slice(0, site.pageSize.home),
+    counts: { published: pages.length },
     tagSlugs: buildTagSlugs(pages),
     themeInitSrc,
     uiBootSrc,
@@ -265,7 +268,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   );
   log.info(`✓ Output: ${written.written} written, ${written.removed} removed, ${written.total} total (unchanged files skipped)`);
   log.info(
-    `✓ Build complete: ${finished.counts.published} public + ${finished.counts.indexes} index pages, ` +
+    `✓ Build complete: ${finished.counts.published} public pages, ` +
       `${finished.counts.private} private, ${finished.counts.assets} attachments, in ${Date.now() - t0}ms`,
   );
   if (warnings.length) {

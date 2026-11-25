@@ -18,7 +18,7 @@ export function renderFeed(ctx: SiteCtx): string {
   const site = ctx.site;
   // Newest first: ctx.pages is in directory-walk order.
   const items = ctx.pages
-    .filter((p) => p.kind === 'note' && datePart(p.date))
+    .filter((p) => datePart(p.date))
     .sort(byRecency)
     .slice(0, site.pageSize.feed);
   const lastBuild = ctx.builtAt.toUTCString();

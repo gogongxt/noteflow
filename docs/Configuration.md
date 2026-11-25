@@ -119,7 +119,7 @@ edit: {
 },
 ```
 
-The built URL is `{repoUrl}/_edit/{branch}/{path}` for Gitea — `/edit/…` on GitHub, `/-/edit/…` on GitLab. Files are addressed as they sit in the content tree (`Notes/foo.md`; a directory page links its `_index.md`, and a generated listing without one gets no pencil).
+The built URL is `{repoUrl}/_edit/{branch}/{path}` for Gitea — `/edit/…` on GitHub, `/-/edit/…` on GitLab. Files are addressed as they sit in the content tree: a leaf article is `Notes/foo.md`, a directory's own article is `Notes/foo/index.md`.
 
 # Git mirroring (`sync`)
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parse } from 'parse5';
 import { BITMAP_DATA_MIMES, decodeEntities, decodeURIComponentSafe, toPosix, walkFiles } from '../core/util.ts';
 import { allowsFrame } from '../core/csp.ts';
-import { hasAncestor, SKIP, walk, type P5Any } from '../core/dom.ts';
+import { getAttr, hasAncestor, SKIP, textOf, walk, type P5Any } from '../core/dom.ts';
 import { HANDLER_ATTR, INERT_SCRIPT_TYPE } from '../render/sanitize.ts';
 import { cssValueUnsafe } from '../render/css-safety.ts';
 import { ATTACHMENT_PATH, isOffsiteHref, newTabRel } from '../render/links.ts';
@@ -54,7 +54,7 @@ export function runAuditDetailed(input: AuditInput): AuditResult {
   for (const f of files) {
     const rel = toPosix(path.relative(input.dist, f));
     const base = path.posix.basename(rel);
-    if (base.endsWith('.md') || base === 'sort.txt' || base === '_index.md' ||
+    if (base.endsWith('.md') || base === 'sort.txt' ||
         base === '.env' || rel.split('/').includes('.git') || rel.split('/').some((s) => s.startsWith('.'))) {
       findings.push({ file: rel, msg: 'file that must not be published found in output' });
     }
@@ -64,13 +64,27 @@ export function runAuditDetailed(input: AuditInput): AuditResult {
     if (fs.lstatSync(f).isSymbolicLink()) findings.push({ file: toPosix(path.relative(input.dist, f)), msg: 'symbolic link found in output' });
   }
 
-  const probes = buildPrivateProbes(input.privateItems);
+  const titles = privateTitleProbes(input.privateItems);
+  const paths = privatePathProbes(input.privateItems);
   const probeFiles = files.filter((f) => f.endsWith('.html') || f.endsWith('.xml') || f.endsWith('.json'));
   for (const f of probeFiles) {
     const raw = fs.readFileSync(f, 'utf8');
+    const rel = toPosix(path.relative(input.dist, f));
     const decoded = decodeEntities(decodeJsonEscapes(raw).normalize('NFC'));
-    for (const p of probes) {
-      if (decoded.includes(p)) findings.push({ file: toPosix(path.relative(input.dist, f)), msg: 'private content probe (title or path) found in output' });
+    for (const p of paths) {
+      if (decoded.includes(p)) findings.push({ file: rel, msg: 'private content probe (path) found in output' });
+    }
+    let fields: string | null = null;
+    for (const t of titles) {
+      if (!decoded.includes(t)) continue;
+      // A title is only a leak where it names the page: a heading, a document
+      // title, a card or a feed item. The same word in a code sample or in
+      // another note's prose is an accidental homograph, not exposure.
+      fields ??= f.endsWith('.html') ? structuredText(raw) : f.endsWith('.json') ? structuredJson(raw) : structuredXml(raw);
+      // structuredText collapses runs of whitespace, so a title with a double
+      // space or a tab compares against its collapsed form too; structuredJson/
+      // structuredXml keep the bytes, so both spellings are checked.
+      if (fields.includes(t) || fields.includes(t.replace(/\s+/g, ' '))) findings.push({ file: rel, msg: 'private content probe (title) found in output' });
     }
   }
 
@@ -209,17 +223,26 @@ export function runAuditDetailed(input: AuditInput): AuditResult {
   return { findings: dedupe(findings), inlineStyles: [...inlineStyles], inlineScripts: [...inlineScripts], inlineHandlers: [...inlineHandlers] };
 }
 
-function buildPrivateProbes(items: PrivateItem[]): string[] {
+/** Titles of private pages. Probed against structured text only. */
+function privateTitleProbes(items: PrivateItem[]): string[] {
   const out = new Set<string>();
   for (const it of items) {
     const title = it.title.normalize('NFC').trim();
-    // Short generic titles ("CSS") and common dir names ("drafts") appear in
-    // public text; probing them would abort builds on false positives.
+    // Short generic titles ("CSS", "plugins") collide with ordinary prose; the
+    // path probes still cover those pages.
     if (it.kind === 'page' && title.length >= 6) out.add(title);
+  }
+  return [...out];
+}
+
+/** Paths a private page or its attachments could leak under; any occurrence is a leak. */
+function privatePathProbes(items: PrivateItem[]): string[] {
+  const out = new Set<string>();
+  for (const it of items) {
     out.add('/' + it.relPath + '.html');
     out.add('/' + it.relPath + '/');
     if (it.abbrlink) {
-      // Probe both URL shapes: the old site used .html, the new one is directory-style with no extension.
+      // Both URL shapes: the old site used .html, the new one is directory-style with no extension.
       out.add(`/posts/${it.abbrlink}.html`);
       out.add(`/posts/${it.abbrlink}`);
       out.add(`/posts/${it.abbrlink}/`);
@@ -229,8 +252,61 @@ function buildPrivateProbes(items: PrivateItem[]): string[] {
   return [...out];
 }
 
+/** Every structural place a page title appears: the document title, its
+ *  headings, meta content (description, og:title) and the title links the site
+ *  builds. Anchors and summary labels count too, so a card built from a stale
+ *  template is still caught; only `summary` (which wraps every card and
+ *  details block) is skipped. */
+const TITLE_HOLDERS = new Set(['title', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'meta', 'a']);
+const TITLE_CLASSES = new Set(['post-title', 'tree-link', 'tree-label', 'crumb-label', 'crumb-item-link', 'card-title', 'archive-title', 'e404-dir-name']);
+const TITLE_SKIP = new Set(['summary']);
+
+function structuredText(html: string): string {
+  const parts: string[] = [];
+  walk(parse(html) as unknown as P5Any, (node) => {
+    if (TITLE_SKIP.has(node.nodeName)) return SKIP;
+    if (!TITLE_HOLDERS.has(node.nodeName) && !hasTitleClass(node)) return;
+    for (const a of node.attrs ?? []) if (a.name === 'content' || a.name === 'alt') parts.push(a.value);
+    parts.push(textOf(node));
+  });
+  return decodeEntities(parts.join('\n').normalize('NFC').replace(/\s+/g, ' '));
+}
+
+function hasTitleClass(node: P5Any): boolean {
+  const cls = getAttr(node, 'class');
+  return !!cls && cls.split(/\s+/).some((c) => TITLE_CLASSES.has(c));
+}
+
+/** The search index's `x` field is the page's prose; titles, headings and
+ *  directory names are the naming fields. Returns plain text, so a title with a
+ *  quote or an entity compares directly against the probe. */
+function structuredJson(raw: string): string {
+  try {
+    const values: string[] = [];
+    JSON.parse(raw, (key, value) => {
+      if (key !== 'x' && typeof value === 'string') values.push(decodeEntities(value));
+      return value;
+    });
+    return values.join('\n');
+  } catch {
+    return decodeEntities(raw); // not JSON after all: fall back to the whole text
+  }
+}
+
+/** The feed's naming fields: item and channel titles, entity-decoded. A
+ *  description (the page's first paragraph) may legitimately repeat a word. */
+function structuredXml(raw: string): string {
+  return decodeEntities([...raw.matchAll(/<title>([\s\S]*?)<\/title>/g)].map((m) => m[1]).join('\n'));
+}
+
+/** Every JSON string escape a title can carry; `\uXXXX` plus the punctuation
+ *  and control escapes. Without the latter, a probe gate on the raw text would
+ *  miss a title that contains a quote or a backslash. */
+const JSON_ESCAPE: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 function decodeJsonEscapes(s: string): string {
-  return s.replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+  return s.replace(/\\(u[0-9a-f]{4}|[^u])/gi, (m, esc: string) =>
+    esc.length === 1 ? (JSON_ESCAPE[esc] ?? m) : String.fromCharCode(parseInt(esc.slice(1), 16)),
+  );
 }
 
 /** True when the node sits inside <pre>/<code>, where syntax is quoted, not live. */

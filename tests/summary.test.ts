@@ -68,8 +68,10 @@ test('summary: a date-like value and a long unbroken token are handled', () => {
   const content = tmpDir('s-summary2-');
   const out = tmpDir('d-summary2-');
   const url = 'https://example.com/' + 'a'.repeat(120);
-  fs.writeFileSync(path.join(content, '日期.md'), '---\ntitle: 日期\npublic: true\nabbrlink: "ab12cd34"\nsummary: 2026-11-14\n---\n正文\n');
-  fs.writeFileSync(path.join(content, '长词.md'), `---\ntitle: 长词\npublic: true\nabbrlink: "cd34ef56"\nsummary: 链接 ${url}\n---\n正文\n`);
+  fs.mkdirSync(path.join(content, '日期'));
+  fs.mkdirSync(path.join(content, '长词'));
+  fs.writeFileSync(path.join(content, '日期/index.md'), '---\ntitle: 日期\npublic: true\nabbrlink: "ab12cd34"\nsummary: 2026-11-14\n---\n正文\n');
+  fs.writeFileSync(path.join(content, '长词/index.md'), `---\ntitle: 长词\npublic: true\nabbrlink: "cd34ef56"\nsummary: 链接 ${url}\n---\n正文\n`);
   const r = build(content, out);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(fs.readFileSync(path.join(out, 'posts/ab12cd34/index.html'), 'utf8'), /<p>2026-11-14<\/p>/, 'an unquoted date renders as text');
@@ -82,11 +84,12 @@ test('summary: a date-like value and a long unbroken token are handled', () => {
   for (const d of [content, out]) fs.rmSync(d, { recursive: true, force: true });
 });
 
-test('summary: an open <details> card above the body, escaped plain text, _index.md included', () => {
+test('summary: an open <details> card above the body, escaped plain text, a directory page included', () => {
   const content = tmpDir('s-summary-');
   const out = tmpDir('d-summary-');
+  fs.mkdirSync(path.join(content, '摘要测试'));
   fs.writeFileSync(
-    path.join(content, '摘要测试.md'),
+    path.join(content, '摘要测试/index.md'),
     '---\ntitle: 摘要测试\npublic: true\nabbrlink: "aa11bb22"\n' +
       'summary: |\n' +
       '  第一段 **不是加粗** 与 <script>alert(1)</script> 按纯文本显示。\n\n' +
@@ -94,10 +97,11 @@ test('summary: an open <details> card above the body, escaped plain text, _index
       '  - 要点二 & 符号\n' +
       '---\n正文\n',
   );
-  // A corpus page exercises the _index.md path: its summary must not vanish.
-  fs.mkdirSync(path.join(content, '索引摘要'));
-  fs.writeFileSync(path.join(content, '索引摘要/_index.md'), '---\ntitle: 索引摘要\nsummary: 目录页也有摘要。\n---\n');
-  fs.writeFileSync(path.join(content, '索引摘要/子页.md'), '---\ntitle: 子页\npublic: true\nabbrlink: "ee55ff66"\n---\n正文\n');
+  // A directory's own page (index.md beside child pages): its summary must not vanish.
+  fs.mkdirSync(path.join(content, '索引摘要'), { recursive: true });
+  fs.writeFileSync(path.join(content, '索引摘要/index.md'), '---\ntitle: 索引摘要\npublic: true\nsummary: 目录页也有摘要。\n---\n');
+  fs.mkdirSync(path.join(content, '索引摘要/子页'));
+  fs.writeFileSync(path.join(content, '索引摘要/子页/index.md'), '---\ntitle: 子页\npublic: true\nabbrlink: "ee55ff66"\n---\n正文\n');
 
   const r = build(content, out);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -119,14 +123,14 @@ test('summary: an open <details> card above the body, escaped plain text, _index
   assert.ok(card[1].includes('<ul>') && card[1].includes('要点二 &amp; 符号'), 'blank-line paragraphs and bullets are laid out');
 
   const indexHtml = findPageByTitle(out, '索引摘要');
-  assert.match(indexHtml, /<details class="summary-card" open>[\s\S]*目录页也有摘要。/, 'an _index.md summary must render');
+  assert.match(indexHtml, /<details class="summary-card" open>[\s\S]*目录页也有摘要。/, 'a directory page summary must render');
 
   // A page without the field in the same build renders no card.
   const plain = fs.readFileSync(path.join(out, 'posts/ee55ff66/index.html'), 'utf8');
   assert.ok(!plain.includes('summary-card'), 'a page without a summary must render no card');
 
   // A structured value fails closed instead of rendering "[object Object]".
-  fs.writeFileSync(path.join(content, '摘要测试.md'), '---\ntitle: 摘要测试\npublic: true\nabbrlink: "aa11bb22"\nsummary: [a, b]\n---\n正文\n');
+  fs.writeFileSync(path.join(content, '摘要测试/index.md'), '---\ntitle: 摘要测试\npublic: true\nabbrlink: "aa11bb22"\nsummary: [a, b]\n---\n正文\n');
   const badOut = tmpDir('d-badsummary-');
   const bad = build(content, badOut);
   assert.notEqual(bad.status, 0, 'a non-string summary must fail the build');

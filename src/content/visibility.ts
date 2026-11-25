@@ -1,17 +1,202 @@
-// Fail-closed: only a literal boolean `true` is public, and a private parent
-// makes the whole subtree private. Private content never enters Page[].
+// Visibility: published by default. A directory's `index.md` may carry
+// `public: false` to seal that directory and everything below it; a page with
+// no `public` publishes. `public: true` is allowed and redundant. A directory
+// without `index.md` is a bare grouping node: it has no page and does not switch.
 import fs from 'node:fs';
-import { BuildError, datePart, nfc } from '../core/util.ts';
+import path from 'node:path';
+import { BuildError, datePart, nfc, toPosix } from '../core/util.ts';
+import { PAGE_FILE, pageFileOf, pageRelOf } from './scan.ts';
 import { parseNote, readAbbrlink, splitSource } from './frontmatter.ts';
-import { rawDateString, computeIndexAbbrlink } from './abbrlink.ts';
-import type { Frontmatter, IndexPage, NodeState, NotePage, Page, ParsedNode, PrivateItem, SidebarItem, TreeNode } from '../core/types.ts';
+import { rawDateString } from './abbrlink.ts';
+import type { Frontmatter, NodeState, Page, ParsedNode, PrivateItem, SidebarItem, TreeNode } from '../core/types.ts';
 
-function strictBool(value: unknown, field: string, label: string): boolean {
-  if (value === undefined) return false;
-  if (typeof value !== 'boolean') {
-    throw new BuildError(`${label}: frontmatter field ${field} must be a YAML boolean (true/false), got ${JSON.stringify(value)}`);
+/** What a node hands its children: `gate` off means a `public: false` above
+ *  has sealed this branch. */
+export interface Scope {
+  gate: boolean;
+}
+
+const ROOT_SCOPE: Scope = { gate: true };
+
+/** A YAML boolean or its bare quoted spelling (`"true"`, `"FALSE"`). */
+function boolOf(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const s = value.trim().toLowerCase();
+    if (s === 'true') return true;
+    if (s === 'false') return false;
   }
-  return value;
+  return undefined;
+}
+
+/** The flag a frontmatter field declares: undefined when absent. A misspelling
+ *  (`yes`, `1`, …) fails the build rather than being guessed at. */
+function declared(value: unknown, field: string, label: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  const flag = boolOf(value);
+  if (flag === undefined) throw new BuildError(`${label}: frontmatter field ${field} must be a YAML boolean (true/false), got ${JSON.stringify(value)}`);
+  return flag;
+}
+
+function readNote(file: string, label: string): { data: Frontmatter; content: string } {
+  const parsed = parseNote(fs.readFileSync(file, 'utf8'));
+  if (parsed.error) throw new BuildError(`${label}: ${parsed.error}`);
+  return { data: parsed.data ?? {}, content: parsed.content };
+}
+
+/** One node's visibility, and the scope it hands down. Everything publishes
+ *  unless a `public: false` (on this node or an ancestor) seals it. A bare
+ *  directory passes the scope through untouched. */
+function step(scope: Scope, own: boolean | undefined): { isPublic: boolean; sealed: boolean; scope: Scope } {
+  const sealed = !scope.gate || own === false;
+  const isPublic = !sealed;
+  return { isPublic, sealed, scope: { gate: isPublic } };
+}
+
+interface ResolveResult {
+  root: TreeNode;
+  pages: Page[];
+  privateItems: PrivateItem[];
+}
+
+export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
+  const privateItems: PrivateItem[] = [];
+  const root = parsedRoot as TreeNode;
+  root.state = emptyState();
+  root.isPublic = true;
+  for (const child of root.children) visit(child as TreeNode, ROOT_SCOPE);
+  root.hasPublicContent = root.children.some((c) => (c as TreeNode).hasPublicContent);
+
+  const pages: Page[] = [];
+  for (const child of root.children) collect(child as TreeNode, pages);
+  return { root, pages, privateItems };
+
+  function visit(node: TreeNode, scope: Scope): void {
+    const label = pageRelOf(node);
+
+    let data: Frontmatter = {};
+    let raw = '';
+    let content = '';
+    let title = node.name;
+    let abbrlink: string | null = null;
+    let date: string | null = null;
+    let updated: string | null = null;
+    let own: boolean | undefined;
+
+    if (node.pagePath) {
+      raw = fs.readFileSync(node.pagePath, 'utf8');
+      const parsed = parseNote(raw);
+      if (parsed.error) throw new BuildError(`${label}: ${parsed.error}`);
+      data = parsed.data ?? {};
+      content = parsed.content;
+      if (data.title != null) title = nfc(String(data.title));
+      abbrlink = readAbbrlink(data);
+      const src = splitSource(raw);
+      date = checkDate(rawDateString(src.yaml, data), label);
+      updated = normalizeUpdated(rawDateString(src.yaml, data, 'updated'), data, label);
+      own = declared(data.public, 'public', label);
+    }
+
+    const { isPublic, scope: below } = step(scope, own);
+
+    node.state = {
+      title,
+      date,
+      tags: normalizeTags(data.tags),
+      description: data.description == null ? null : String(data.description),
+      summary: normalizeSummary(data.summary, label),
+      updated,
+      abbrlink,
+      content,
+      raw,
+      data,
+    };
+    node.isPublic = isPublic;
+
+    // The directory that seals the branch is recorded once; its relPath already
+    // prefixes every private child, attachments included.
+    if (!isPublic && (node.pagePath || scope.gate /* the seal starts here */)) {
+      privateItems.push({ kind: node.pagePath ? 'page' : 'dir', absPath: node.pagePath ?? node.dirPath!, relPath: node.relPath, title, abbrlink });
+    }
+
+    for (const child of node.children) visit(child as TreeNode, below);
+
+    node.hasPublicContent = (!!node.pagePath && isPublic) || node.children.some((c) => c.hasPublicContent);
+  }
+}
+
+function collect(node: TreeNode, out: Page[]): void {
+  if (!node.hasPublicContent) return;
+  const st = node.state;
+  if (node.pagePath && node.isPublic) {
+    out.push({
+      node,
+      relPath: node.relPath,
+      title: st.title,
+      date: st.date,
+      updated: st.updated,
+      tags: st.tags,
+      description: st.description,
+      summary: st.summary,
+      abbrlink: st.abbrlink ?? '',
+      href: '',
+      html: '',
+      toc: [],
+      // Absent field means enabled; a wrong type fails the build rather than silently loosening.
+      comments: st.data.comments == null || declared(st.data.comments, 'comments', pageRelOf(node)) === true,
+      childPages: [],
+      content: st.content,
+      raw: st.raw,
+      data: st.data,
+    });
+  }
+  for (const c of node.children) collect(c as TreeNode, out);
+}
+
+/** Immediate public children only; grandchildren are not pulled up. */
+export function collectChildPages(node: TreeNode, pageByNode: Map<TreeNode, Page>): Page[] {
+  const out: Page[] = [];
+  for (const c of node.children) {
+    if (!c.hasPublicContent) continue;
+    const cp = pageByNode.get(c);
+    if (cp) out.push(cp);
+  }
+  return out;
+}
+
+/** A file's `public` flag. */
+function flagAt(file: string, label: string): boolean | undefined {
+  return fs.existsSync(file) ? declared(readNote(file, label).data.public, 'public', label) : undefined;
+}
+
+/** What a node created in `absDir` would inherit. Only ancestors that exist
+ *  count. */
+function scopeAt(contentRoot: string, absDir: string): Scope {
+  const rel = toPosix(path.relative(contentRoot, absDir));
+  if (rel.startsWith('..')) return ROOT_SCOPE;
+  let scope = ROOT_SCOPE;
+  let dir = contentRoot;
+  for (const name of rel.split('/')) {
+    if (!name) break;
+    dir = path.join(dir, name);
+    if (!fs.existsSync(dir)) break;
+    const page = pageFileOf(dir);
+    const label = `${toPosix(path.relative(contentRoot, dir))}/${page ? path.basename(page) : PAGE_FILE}`;
+    scope = step(scope, page ? flagAt(page, label) : undefined).scope;
+  }
+  return scope;
+}
+
+/** What the build would do with a page placed in `absDir` carrying `own`. */
+export function pageAt(contentRoot: string, absDir: string, own?: boolean): { isPublic: boolean; sealed: boolean; scope: Scope } {
+  return step(scopeAt(contentRoot, absDir), own);
+}
+
+/** The content root has no page of its own, so a root-level `index.md` is
+ *  ignored whatever it says — a top-level article is `<name>.md`, a sealed
+ *  directory has its own `index.md`. */
+export function rootHasIndex(contentRoot: string): boolean {
+  return pageFileOf(contentRoot) !== null;
 }
 
 function normalizeTags(tags: unknown): string[] {
@@ -57,189 +242,8 @@ function normalizeUpdated(raw: string | null, data: Frontmatter, label: string):
   throw new BuildError(`${label}: frontmatter field updated is not a valid YYYY-MM-DD date: ${JSON.stringify(String(value).trim())}`);
 }
 
-interface ResolveResult {
-  root: TreeNode;
-  pages: Page[];
-  privateItems: PrivateItem[];
-}
-
-export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
-  const privateItems: PrivateItem[] = [];
-
-  const root = parsedRoot as TreeNode;
-  root.state = emptyState();
-  for (const child of root.children) visit(child as TreeNode, true);
-
-  const pages: Page[] = [];
-  for (const child of root.children) collect(child as TreeNode, pages);
-  return { root, pages, privateItems };
-
-  function visit(node: TreeNode, parentPublic: boolean): void {
-    let content = '';
-    let data: Frontmatter = {};
-    let raw = '';
-    let title = node.name;
-    let abbrlink: string | null = null;
-    let date: string | null = null;
-    let updated: string | null = null;
-
-    if (node.mdPath) {
-      raw = fs.readFileSync(node.mdPath, 'utf8');
-      const src = splitSource(raw);
-      const parsed = parseNote(raw);
-      if (parsed.error) throw new BuildError(`${node.relPath}.md: ${parsed.error}`);
-      data = parsed.data ?? {};
-      content = parsed.content;
-      if (data.title != null) title = nfc(String(data.title));
-      abbrlink = readAbbrlink(data);
-      const rawDate = rawDateString(src.yaml, data);
-      const rawUpdated = rawDateString(src.yaml, data, 'updated');
-      date = checkDate(rawDate, node.relPath);
-      updated = normalizeUpdated(rawUpdated, data, node.relPath);
-    }
-
-    let isPublic = node.mdPath ? parentPublic && strictBool(data.public, 'public', node.relPath) : parentPublic;
-
-    let indexData: Frontmatter | null = null;
-    let indexContent = '';
-    if (node.indexPath) {
-      const idx = parseNote(fs.readFileSync(node.indexPath, 'utf8'));
-      if (idx.error) throw new BuildError(`${node.relPath}/_index.md: ${idx.error}`);
-      // `public` in _index.md is a directory-level switch: it makes the whole
-      // subtree private. The note page's own frontmatter (if any) still has to
-      // allow publishing too — both must be true.
-      if (idx.data?.public !== undefined) {
-        const idxPublic = strictBool(idx.data.public, 'public', `${node.relPath}/_index.md`);
-        isPublic = isPublic && idxPublic;
-      }
-      indexData = idx.data;
-      indexContent = idx.content;
-      if (!node.mdPath && idx.data?.title != null) title = nfc(String(idx.data.title));
-    }
-
-    node.state = {
-      own: !!node.mdPath,
-      public: isPublic,
-      title,
-      date,
-      tags: normalizeTags(data.tags),
-      description: data.description == null ? null : String(data.description),
-      summary: normalizeSummary(data.summary, node.relPath),
-      updated,
-      abbrlink,
-      content,
-      raw,
-      data,
-      hasIndex: !!node.indexPath,
-      indexData,
-      indexContent,
-    };
-
-    if (node.mdPath && !isPublic) {
-      privateItems.push({ kind: 'page', absPath: node.mdPath, relPath: node.relPath, title, abbrlink });
-    }
-
-    // Only the node where privacy starts needs a record: its relPath already
-    // prefixes every private child's, attachments included.
-    if (node.dirPath && !node.mdPath && parentPublic && !isPublic) {
-      privateItems.push({ kind: 'dir', absPath: node.dirPath, relPath: node.relPath, title, abbrlink });
-    }
-
-    for (const child of node.children) visit(child as TreeNode, isPublic);
-
-    const hasPublicNotesInSubtree = childrenHavePublicNote(node);
-    node.needsIndex = isPublic && !node.mdPath && hasPublicNotesInSubtree;
-    node.hasPublicContent = (isPublic && !!node.mdPath) || node.needsIndex || node.children.some((c) => c.hasPublicContent);
-  }
-
-  function childrenHavePublicNote(node: TreeNode): boolean {
-    if (node.mdPath && node.state.public) return true;
-    return node.children.some(childrenHavePublicNote);
-  }
-
-  function collect(node: TreeNode, out: Page[]): void {
-    if (!node.hasPublicContent) return;
-    const st = node.state;
-    if (node.mdPath && st.public) {
-      const page: NotePage = {
-        kind: 'note',
-        node,
-        relPath: node.relPath,
-        title: st.title,
-        date: st.date,
-        updated: st.updated,
-        tags: st.tags,
-        description: st.description,
-        summary: st.summary,
-        abbrlink: st.abbrlink ?? '',
-        href: '',
-        html: '',
-        toc: [],
-        // Absent field means enabled; a wrong type fails the build rather than silently loosening.
-        comments: st.data.comments == null ? true : strictBool(st.data.comments, 'comments', node.relPath),
-        childPages: [],
-        content: st.content,
-        raw: st.raw,
-        data: st.data,
-      };
-      out.push(page);
-    } else if (node.needsIndex) {
-      const page: IndexPage = {
-        kind: 'index',
-        node,
-        relPath: node.relPath,
-        title: st.indexData?.title != null ? nfc(String(st.indexData.title)) : node.name,
-        date: null,
-        updated: null,
-        tags: [],
-        description: st.indexData?.description == null ? null : String(st.indexData.description),
-        summary: normalizeSummary(st.indexData?.summary, `${node.relPath}/_index.md`),
-        abbrlink: computeIndexAbbrlink(node.relPath),
-        href: '',
-        html: '',
-        toc: [],
-        // Index pages are auto-generated listings and have no discussion thread of their own.
-        comments: false,
-        content: st.indexContent,
-        raw: '',
-        data: st.indexData ?? {},
-        childPages: [],
-      };
-      out.push(page);
-    }
-    for (const c of node.children) collect(c as TreeNode, out);
-  }
-}
-
-/** Immediate public children only; grandchildren are not pulled up. */
-export function collectChildPages(node: TreeNode, pageByNode: Map<TreeNode, Page>): Page[] {
-  const out: Page[] = [];
-  for (const c of node.children) {
-    if (!c.hasPublicContent) continue;
-    const cp = pageByNode.get(c);
-    if (cp) out.push(cp);
-  }
-  return out;
-}
-
 function emptyState(): NodeState {
-  return {
-    own: false,
-    public: true,
-    title: '',
-    date: null,
-    tags: [],
-    description: null,
-    summary: null,
-    updated: null,
-    abbrlink: null,
-    content: '',
-    raw: '',
-    data: {},
-    hasIndex: false,
-    indexData: null,
-    indexContent: '',
-  };
+  return { title: '', date: null, tags: [], description: null, summary: null, updated: null, abbrlink: null, content: '', raw: '', data: {} };
 }
 
 export function buildSidebar(root: TreeNode, pageByRelPath: Map<string, Page>): SidebarItem[] {

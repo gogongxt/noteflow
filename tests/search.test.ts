@@ -7,7 +7,6 @@ import type { Page } from '../src/core/types.ts';
 
 function note(over: Partial<Page> & { relPath: string; title: string }): Page {
   return {
-    kind: 'note',
     node: { children: [] } as never,
     abbrlink: 'abcd1234',
     href: '/posts/abcd1234',
@@ -165,7 +164,7 @@ test('a heading with no text is not a section boundary', () => {
 });
 
 function sdoc(over: Partial<SearchDoc>): SearchDoc {
-  return { u: '', t: '', f: '', h: '', p: [], g: [], d: '', k: 'note', x: '', ...over };
+  return { u: '', t: '', f: '', h: '', p: [], g: [], d: '', x: '', ...over };
 }
 
 test('ranking tiers: title > section heading > tag > body-only', () => {

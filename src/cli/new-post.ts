@@ -1,11 +1,13 @@
-// Scaffold one note: frontmatter with a fresh date and abbrlink, saved into the
-// content tree. The file it writes parses through the same frontmatter reader
-// the build uses.
+// Scaffold one page: a loose <name>.md leaf carrying a fresh date and abbrlink.
+// The file it writes parses through the same frontmatter reader the build uses,
+// and its visibility is reported by the build's own resolver.
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseArgs, BuildError, argPath, runCli } from '../core/util.ts';
+import { parseArgs, BuildError, argPath, runCli, toPosix } from '../core/util.ts';
 import { computeAbbrlink } from '../content/abbrlink.ts';
 import { parseNote } from '../content/frontmatter.ts';
+import { PAGE_FILE, RESERVED_ROOT, SORT_FILE } from '../content/scan.ts';
+import { pageAt } from '../content/visibility.ts';
 import { loadConfig, repoPath, ROOT } from '../core/config.ts';
 
 runCli(async () => {
@@ -24,36 +26,64 @@ runCli(async () => {
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const date = typeof args.date === 'string' ? args.date : today;
 
-  const dir = path.resolve(contentRoot, subDir);
-  if (!dir.startsWith(path.resolve(contentRoot) + path.sep) && dir !== path.resolve(contentRoot)) {
+  const parent = path.resolve(contentRoot, subDir);
+  if (!parent.startsWith(path.resolve(contentRoot) + path.sep) && parent !== path.resolve(contentRoot)) {
     throw new BuildError(`Directory escapes the content root: ${subDir}`);
   }
-  fs.mkdirSync(dir, { recursive: true });
-
+  for (const seg of toPosix(path.relative(contentRoot, parent)).split('/').filter(Boolean)) {
+    if (seg.startsWith('.') || seg.startsWith('_')) {
+      throw new BuildError(`--dir names a hidden directory the build skips: ${seg}`);
+    }
+  }
+  // A directory there would collide with an existing leaf `<name>.md`.
+  if (subDir && fs.existsSync(`${parent}.md`)) {
+    throw new BuildError(`${subDir}.md already exists; a page and a directory cannot share a name`);
+  }
   const safeName = String(title).replace(/[\\/:*?"<>|#]/g, '_').trim();
   if (!safeName) throw new BuildError(`Title has no usable characters for a filename: ${JSON.stringify(String(title))}`);
-  let file = path.join(dir, `${safeName}.md`);
+  // A name the build would skip (hidden) or refuse (a reserved route at the root).
+  if (safeName.startsWith('.') || safeName.startsWith('_')) {
+    throw new BuildError(`A name starting with '.' or '_' is hidden from the build: ${JSON.stringify(safeName)}`);
+  }
+  if (safeName === SORT_FILE) throw new BuildError(`"${SORT_FILE}" is the ordering file, not a page name`);
+  // `index.md` is the directory's own page, and on a case-insensitive volume
+  // `Index.md` is the same file: refuse to overwrite it.
+  if (`${safeName}.md`.toLowerCase() === PAGE_FILE) {
+    throw new BuildError(`"${safeName}.md" would be the directory's own page; pick another title`);
+  }
+  if (!subDir && RESERVED_ROOT.has(safeName.toLowerCase())) {
+    throw new BuildError(`"${safeName}" collides with a builder route; pick another title`);
+  }
+  // A leaf file and a same-named directory share the name, and a case-insensitive
+  // volume merges `Note.md` with `note.md`; compare folded names against both.
+  const taken = new Set(fs.existsSync(parent) ? fs.readdirSync(parent).map((e) => e.normalize('NFC').toLowerCase()) : []);
+  let name = safeName;
   let n = 2;
-  while (fs.existsSync(file)) file = path.join(dir, `${safeName}-${n++}.md`);
+  while (taken.has(name.toLowerCase()) || taken.has(`${name}.md`.toLowerCase())) name = `${safeName}-${n++}`;
+  const file = path.join(parent, `${name}.md`);
+  const rel = toPosix(path.relative(contentRoot, file));
 
+  // What the build will do with the page, before it exists.
+  const page = pageAt(contentRoot, parent, isPublic ? true : undefined);
+  if (isPublic && page.sealed) {
+    throw new BuildError(`Cannot create a public page at ${rel}: a public: false above it seals this directory.`);
+  }
+  fs.mkdirSync(parent, { recursive: true });
+
+  // Published by default: nothing to write. A sealed directory gets an explicit
+  // `public: false` so the page is honestly marked private.
+  const publicLine = page.sealed ? 'public: false' : null;
   const abbrlink = computeAbbrlink(String(title), date);
-  const fm = [
-    '---',
-    `title: ${JSON.stringify(String(title))}`,
-    `date: ${date}`,
-    isPublic ? 'public: true' : '# public: true  # flip on when ready to publish',
-    `abbrlink: "${abbrlink}"`,
-    '---',
-    '',
-    '',
-  ].join('\n');
+  const fm = ['---', `title: ${JSON.stringify(String(title))}`, `date: ${date}`, ...(publicLine ? [publicLine] : []), `abbrlink: "${abbrlink}"`, '---', '', ''].join('\n');
   fs.writeFileSync(file, fm);
 
-  const rel = path.relative(contentRoot, file).split(path.sep).join('/');
   console.log(`✓ Created ${rel}`);
-  console.log(`  URL: /posts/${abbrlink} ${isPublic ? '' : '(private for now; set public: true to publish)'}`);
-  console.log(`  To pin its sort order, add the node below to ${path.relative(contentRoot, path.join(dir, 'sort.txt')) || 'sort.txt'}`);
-  console.log(`  ${safeName}`);
+  console.log(`  URL: /posts/${abbrlink}`);
+  if (page.sealed) console.log('  Private: a public: false above it seals this directory');
+  else console.log('  Published by default (add public: false to keep it private)');
+  const sort = toPosix(path.relative(contentRoot, path.join(parent, SORT_FILE))) || SORT_FILE;
+  console.log(`  To pin its sort order, add "${name}" to ${sort}`);
+  console.log(`  ${name}`);
 
   const parsed = parseNote(fs.readFileSync(file, 'utf8'));
   if (parsed.error || String(parsed.data?.abbrlink) !== abbrlink) throw new BuildError('Generated file failed to parse');

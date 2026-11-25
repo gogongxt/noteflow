@@ -14,7 +14,7 @@ export interface ManifestInput {
   privateItems: PrivateItem[];
   cfg: AppConfig;
   skipAudit: boolean;
-  counts: { published: number; indexes: number; assets: number; searchDocs: number };
+  counts: { published: number; assets: number; searchDocs: number };
   buildTime: Date;
   pandocVersion: string | undefined;
   /** The CSP the pages shipped with. The audit re-derives hashes from the
@@ -27,7 +27,7 @@ export interface ManifestInput {
 }
 
 export interface FinishedBuild {
-  counts: { published: number; indexes: number; private: number; assets: number; searchDocs: number };
+  counts: { published: number; private: number; assets: number; searchDocs: number };
 }
 
 export function finishBuild(input: ManifestInput, manifestFile: string): FinishedBuild {

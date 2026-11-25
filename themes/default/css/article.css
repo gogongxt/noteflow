@@ -1,8 +1,7 @@
 /* The article: page header, prose, headings, lists, tables, callouts, tabs,
    footnotes and the in-page anchor flash. */
 
-article.page-post,
-article.page-index {
+article.page-post {
   min-width: 0;
 }
 
@@ -105,13 +104,6 @@ article.page-index {
   color: var(--fg-faint);
 }
 
-.post-meta .meta-kind {
-  padding: 0.05rem 0.5rem;
-  color: var(--fg-muted);
-  background: var(--bg-subtle);
-  border-radius: 999px;
-}
-
 /* Summary: a collapsible card between the header and the body. Kept visually
    quieter than note bodies (own surface, no accent border) so it reads as
    metadata, not as part of the article. */
@@ -198,23 +190,19 @@ article.page-index {
   color: var(--list-marker);
 }
 
-.prose,
-article.page-index .post-body {
+.prose {
   max-width: var(--measure);
 }
 
-.post-body > *:first-child,
-article.page-index > .post-header > *:first-child {
+.post-body > *:first-child {
   margin-top: 0;
 }
 
-.post-body p,
-article.page-index .post-body p {
+.post-body p {
   margin: 0 0 1.2em;
 }
 
-.post-body,
-article.page-index .post-body {
+.post-body {
   font-size: 1rem;
   line-height: 1.7;
   color: var(--fg);
@@ -251,8 +239,7 @@ article.page-index .post-body {
   letter-spacing: -0.01em;
 }
 
-.post-body h4,
-article.page-index .post-body h4 {
+.post-body h4 {
   margin: 1.35rem 0 0.35rem;
   font-size: 1rem;
   font-weight: 600;

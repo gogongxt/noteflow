@@ -1,4 +1,5 @@
 ---
+public: false
 title: Account secrets
 abbrlink: "3e812dcb"
 ---

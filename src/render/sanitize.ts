@@ -84,15 +84,18 @@ const WIDGET_CLASS = /^w-[a-z0-9-]+$/;
 // forms pass — a src-only <script> with a relative .js path, and
 // <link rel="stylesheet"> with a relative .css path. postprocess rewrites them
 // to hashed same-origin /assets/ URLs, which CSP already allows.
+// A relative path, optionally climbing with `../`: a directory page
+// (`x/index.md`) may keep its sidecars one level up, a leaf (`x.md`) beside
+// itself. postprocess resolves the path against the page and aborts the build if
+// it climbs above the content root, so the escape is caught there, not here.
 const WIDGET_SRC = /^[a-z0-9][a-z0-9._\/ -]*\.(js|css)$/i;
 const widgetRefOk = (value: string | undefined, ext: 'js' | 'css'): boolean => {
-  if (!value) return false;
-  // `./` prefixes are the house style (./media/demo.webm); strip them, then
-  // any surviving dot-starting segment is a `../` escape or a dotfile.
-  const bare = value.replace(/^(\.\/)+/, '');
-  if (!bare.toLowerCase().endsWith('.' + ext)) return false;
-  if (!WIDGET_SRC.test(bare)) return false;
-  return !bare.split('/').some((seg) => seg.startsWith('.'));
+  if (!value || /^[a-z][a-z0-9+.-]*:/i.test(value) || /^\/|\\/.test(value)) return false;
+  if (!value.toLowerCase().endsWith('.' + ext)) return false;
+  // Leading `./` and `../` are ordinary relative steps; any dot-starting
+  // segment after them is a dotfile.
+  const body = value.replace(/^(\.\.?\/)+/, '');
+  return WIDGET_SRC.test(body) && !body.split('/').some((seg) => seg.startsWith('.'));
 };
 
 // A <script> type the browser does not execute as script: inert data blocks

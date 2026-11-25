@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { cleanupTmpDirs, tmpDir, PNG } from './helpers.ts';
+import { cleanupTmpDirs, tmpDir, PNG, writeFile } from './helpers.ts';
 import { computeAbbrlink } from '../src/content/abbrlink.ts';
+import { resolveTree } from '../src/content/visibility.ts';
+import { scanTree } from '../src/content/scan.ts';
 import { CSS_LAYERS, themeCss } from '../src/build/static-assets.ts';
 
 // Top-level tests run serially, so every test that only reads dist/ shares one
@@ -24,8 +26,9 @@ function makeContentCopy(): string {
 
 function brokenLinkTree(): string {
   const dest = tmpDir('blog-badlink-');
+  fs.mkdirSync(path.join(dest, 'a'));
   fs.writeFileSync(
-    path.join(dest, 'a.md'),
+    path.join(dest, 'a/index.md'),
     '---\ntitle: 坏链接\npublic: true\n---\n\n[intro](./不存在.md)\n\n# 组件源码\n\n[第一处](./missing-one.md)\n\n# 部署步骤\n\n## 子小节\n\n[第二处](./missing-two.md)\n',
   );
   return dest;
@@ -33,7 +36,8 @@ function brokenLinkTree(): string {
 
 function badPublicTree(): string {
   const dest = tmpDir('blog-badpublic-');
-  fs.writeFileSync(path.join(dest, 'a.md'), '---\ntitle: 类型错误\npublic: "true"\n---\n');
+  fs.mkdirSync(path.join(dest, 'a'));
+  fs.writeFileSync(path.join(dest, 'a/index.md'), '---\ntitle: 类型错误\npublic: "yes"\n---\n');
   return dest;
 }
 
@@ -254,17 +258,19 @@ test('widgets: an external src is dropped and an inline body is hashed, not esca
   const fm = (body: string) => `---\ntitle: 小玩具\npublic: true\nabbrlink: "widget001"\n---\n\n${body}\n`;
   // A missing widget file aborts like any broken reference.
   const copy = tmpDir();
-  fs.writeFileSync(path.join(copy, 'a.md'), fm('<div class="w-x"></div>\n<script src="./gone.js" defer></script>\n'));
+  fs.mkdirSync(path.join(copy, 'a'));
+  fs.writeFileSync(path.join(copy, 'a/index.md'), fm('<div class="w-x"></div>\n<script src="../gone.js" defer></script>\n'));
   const bad = await runBuild([], { content: copy, out: tmpDir() });
   assert.notEqual(bad.status, 0);
-  assert.match(bad.stderr + bad.stdout, /a\.md .*widget|attachment not found: .*gone\.js/);
+  assert.match(bad.stderr + bad.stdout, /index\.md .*widget|attachment not found: .*gone\.js/);
 
   // Without it, the build passes: the external src is dropped, the inline body
   // ships as channel-2 code (its hash rides in the CSP), the widget src ships.
   const okCopy = tmpDir();
+  fs.mkdirSync(path.join(okCopy, 'a'));
   fs.writeFileSync(
-    path.join(okCopy, 'a.md'),
-    fm('<script src="https://evil.example.org/x.js"></script>\n\n<script>window.__viz = 1</script>\n\n<script src="./viz.js" defer>ignored body</script>\n'),
+    path.join(okCopy, 'a/index.md'),
+    fm('<script src="https://evil.example.org/x.js"></script>\n\n<script>window.__viz = 1</script>\n\n<script src="../viz.js" defer>ignored body</script>\n'),
   );
   fs.writeFileSync(path.join(okCopy, 'viz.js'), '// ok\n');
   const outDir = tmpDir();
@@ -317,7 +323,8 @@ test('link cards: no cached metadata degrades to the plain link and never fails 
 
 test('link cards: cached metadata renders a card; inline links and unknown urls stay plain', async () => {
   const copy = tmpDir('blog-cards-');
-  fs.writeFileSync(path.join(copy, 'a.md'),
+  fs.mkdirSync(path.join(copy, 'a'));
+  fs.writeFileSync(path.join(copy, 'a/index.md'),
     '---\ntitle: 卡片\npublic: true\nabbrlink: "card0001"\n---\n\n' +
       '[兜底甲](https://good.example.org/x){.link-preview}\n\n' +
       '行内 [不升级](https://good.example.org/x){.link-preview} 出现在文字中间\n\n' +
@@ -454,7 +461,8 @@ test('outDir overlapping the content, the source, or the theme is refused before
 
 test('--skip-audit waives only the style-hash claim, never a link or private-content finding', async () => {
   const copy = tmpDir('blog-skipaudit-');
-  fs.writeFileSync(path.join(copy, 'pub.md'), '---\ntitle: Public Doc\npublic: true\n---\n\n[leak](/secret)\n');
+  fs.mkdirSync(path.join(copy, 'pub'));
+  fs.writeFileSync(path.join(copy, 'pub/index.md'), '---\ntitle: Public Doc\npublic: true\n---\n\n[leak](/secret)\n');
   const out = tmpDir('blog-skipaudit-out-');
   const r = await runBuild(['--out', out, '--content', copy, '--skip-audit'], { content: copy, out });
   assert.notEqual(r.status, 0, '--skip-audit must not let a nonexistent internal link ship');
@@ -583,7 +591,7 @@ test('page identity lives on <article>, never in a class on <body> (a shared cla
     );
     kinds.add(kind);
   }
-  for (const k of ['home', 'post', 'index', 'archives', 'tags', 'tag', '404']) {
+  for (const k of ['home', 'post', 'archives', 'tags', 'tag', '404']) {
     assert.ok(kinds.has(k), `no page of kind ${k} was rendered, so its CSS is untested`);
   }
 });
@@ -675,18 +683,19 @@ test('giscus: comments render only when configured; the container carries config
   assert.ok(!/<iframe/i.test(html), 'the server must not render an iframe (no third party on first paint)');
   assert.ok(html.includes('data-scroll-comments'), 'the TOC rail should have a jump-to-comments entry');
 
-  // Index pages get no comments: an auto-generated listing has no discussion of its own.
-  const indexHtml = fs.readFileSync(path.join(out, 'posts/a39aca86/index.html'), 'utf8');
-  assert.ok(indexHtml.includes('class="page-index"'), 'this page should be an index page');
-  assert.ok(!indexHtml.includes('data-giscus'), 'index pages should not render comments');
+  // A directory page is an ordinary page: it renders comments like any other.
+  const dirHtml = fs.readFileSync(path.join(out, 'posts/d401ce38/index.html'), 'utf8');
+  assert.ok(dirHtml.includes('class="page-post"'), 'a directory page renders as a post');
+  assert.ok(dirHtml.includes('data-giscus'), 'a directory page may carry comments');
 });
 
 suite('build variants', { concurrency: 6 }, () => {
   test('giscus: comments: false disables comments; an unknown value fails the build', async () => {
-    const file = 'tech/no-comments.md';
-    const { out, result: r } = await buildCopy((copy) =>
-      fs.writeFileSync(path.join(copy, file), '---\ntitle: No comments\npublic: true\nabbrlink: "abcdef01"\ncomments: false\n---\nbody text\n'),
-    );
+    const file = 'tech/no-comments/index.md';
+    const { out, result: r } = await buildCopy((copy) => {
+      fs.mkdirSync(path.join(copy, 'tech/no-comments'), { recursive: true });
+      fs.writeFileSync(path.join(copy, file), '---\ntitle: No comments\npublic: true\nabbrlink: "abcdef01"\ncomments: false\n---\nbody text\n');
+    });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const html = fs.readFileSync(path.join(out, 'posts/abcdef01/index.html'), 'utf8');
     assert.ok(!html.includes('data-giscus'), 'comments: false should not render comments');
@@ -694,15 +703,117 @@ suite('build variants', { concurrency: 6 }, () => {
 
     // A second build from the same copy: comments: "no" must fail closed.
     const copy2 = makeContentCopy();
+    fs.mkdirSync(path.join(copy2, 'tech/no-comments'), { recursive: true });
     fs.writeFileSync(path.join(copy2, file), '---\ntitle: No comments\npublic: true\nabbrlink: "abcdef01"\ncomments: "no"\n---\nbody text\n');
     const bad = await runBuild(['--out', tmpDir('d-bad-'), '--content', copy2]);
     assert.notEqual(bad.status, 0, 'a non-boolean comments value must fail the build');
     assert.match(bad.stderr + bad.stdout, /must be a YAML boolean/);
   });
 
+  test('unmarked pages publish by default; a page opts out with public: false', async () => {
+    const { out, result: r } = await buildCopy((copy) => {
+      writeFile(copy, 'blog/index.md', '---\ntitle: Opened directory\n---\n');
+      writeFile(copy, 'blog/first/index.md', '---\ntitle: Inherits the default\ndate: 2026-11-01\n---\n\n[opted out](../secret/index.md)\n\n![logo](../img/logo.png)\n');
+      writeFile(copy, 'blog/img/logo.png', PNG);
+      writeFile(copy, 'blog/nested/second/index.md', '---\ntitle: Nested and unmarked too\n---\n');
+      writeFile(copy, 'blog/secret/index.md', '---\ntitle: Secret notes that stay private\npublic: false\n---\n');
+    });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const first = findPageByTitle(out, 'Inherits the default');
+    assert.ok(first.includes('(page not public)'), 'a link to the opted-out note is downgraded to text');
+    assert.match(first, /\/assets\/[0-9a-f]{8}\/logo\.[0-9a-f]{8}\.png/, 'an inherited note publishes its attachments like any other');
+    assert.ok(findPageByTitle(out, 'Nested and unmarked too'), 'the default reaches nested directories');
+    assert.ok(findPageByTitle(out, 'Opened directory').includes('Inherits the default'), 'the directory page lists what it published');
+    assert.throws(() => findPageByTitle(out, 'Secret notes that stay private'), 'an opted-out note must not be built');
+  });
+
+  test("closing a directory takes its pages back out of the output, whatever the notes' own flags say", async () => {
+    const copy = makeContentCopy();
+    const w = (rel: string, body: string) => writeFile(copy, rel, body);
+    w('blog/flagged/index.md', '---\ntitle: Flagged by itself\npublic: true\nabbrlink: "b1090001"\n---\n');
+    w('blog/unmarked/index.md', '---\ntitle: Unmarked and dated\ndate: 2026-11-01\nabbrlink: "b1090002"\n---\n');
+    const build = async (dirFlag: string | null): Promise<{ out: string }> => {
+      if (dirFlag) w('blog/index.md', `---\ntitle: Blog\npublic: ${dirFlag}\n---\n`);
+      else fs.rmSync(path.join(copy, 'blog/index.md'), { force: true });
+      const out = tmpDir('blog-out-');
+      const r = await runBuild(['--out', out, '--content', copy]);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      return { out };
+    };
+    const built = (out: string, abbr: string): boolean => fs.existsSync(path.join(out, 'posts', abbr, 'index.html'));
+    const leaked = (out: string): string[] =>
+      listFiles(out)
+        .filter((x) => /\.(html|xml|json)$/.test(x))
+        .filter((f) => /Unmarked and dated/.test(fs.readFileSync(f, 'utf8')));
+
+    const open = await build(null);
+    assert.deepEqual([built(open.out, 'b1090001'), built(open.out, 'b1090002')], [true, true], 'both publish by default');
+    const sealed = await build('false');
+    assert.deepEqual([built(sealed.out, 'b1090001'), built(sealed.out, 'b1090002')], [false, false], 'a public: false unpublishes every page below it');
+    assert.deepEqual(leaked(sealed.out), [], 'a sealed page is nowhere in the output, its title included');
+    const reopened = await build('true');
+    assert.deepEqual([built(reopened.out, 'b1090001'), built(reopened.out, 'b1090002')], [true, true]);
+  });
+
+  test('a root-level index.md is not a page; the build says so and seals nothing', async () => {
+    const { out, result: r } = await buildCopy((copy) => fs.writeFileSync(path.join(copy, 'index.md'), '---\npublic: false\n---\n'));
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stderr + r.stdout, /index\.md at the content root is not read/);
+    assert.ok(findPageByTitle(out, 'Post 1: from notes to blog'), 'the root switch must not seal anything');
+  });
+
+  test('new-post writes the frontmatter its directory calls for', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const root = tmpDir('blog-new-');
+    writeFile(root, 'closed/index.md', '---\npublic: false\n---\n');
+    const create = (args: string[]) => spawnSync(process.execPath, ['src/cli/new-post.ts', ...args, '--content', root], { cwd: REPO, encoding: 'utf8' });
+    const created = (rel: string): string => fs.readFileSync(path.join(root, `${rel}.md`), 'utf8');
+
+    // Published by default: no public line is written.
+    const plain = create(['Plain note']);
+    assert.equal(plain.status, 0, plain.stderr);
+    assert.ok(!created('Plain note').includes('public:'), 'a page with no flag is published; nothing is written');
+    assert.match(plain.stdout, /Published by default/);
+
+    const explicit = create(['Explicit note', '--public']);
+    assert.equal(explicit.status, 0, explicit.stderr);
+    assert.ok(!created('Explicit note').includes('public:'), '--public is the default, so nothing is written either');
+
+    const refused = create(['Refused note', '--dir', 'closed', '--public']);
+    assert.notEqual(refused.status, 0, '--public under a sealed directory must be refused');
+    assert.match(refused.stderr, /Cannot create a public page at closed\/Refused note\.md: a public: false above it seals this directory/);
+    assert.ok(!fs.existsSync(path.join(root, 'closed/Refused note.md')), 'a refused page is not written');
+
+    // What the CLI claimed is what the build does: both new pages publish by default.
+    const pages = resolveTree(scanTree(root).root).pages.map((p) => p.relPath);
+    assert.deepEqual(pages.sort(), ['Explicit note', 'Plain note'], 'both publish by default; closed stays sealed');
+
+    // Names the build would skip or refuse are rejected up front, not silently accepted.
+    for (const [name, re] of [
+      ['.hidden note', /hidden from the build/],
+      ['_draft', /hidden from the build/],
+      ['sort.txt', /ordering file/],
+      ['archives', /collides with a builder route/],
+      ['Index', /would be the directory's own page/],
+      ['INDEX', /would be the directory's own page/],
+    ] as const) {
+      const r = create([name]);
+      assert.notEqual(r.status, 0, `new-post must refuse ${JSON.stringify(name)}`);
+      assert.match(r.stderr, re, `new-post ${JSON.stringify(name)}`);
+    }
+
+    // A case-insensitive volume would merge these; the CLI must not collide.
+    writeFile(root, 'readme.md', '---\ntitle: readme\n---\n');
+    const clash = create(['README']);
+    assert.equal(clash.status, 0, clash.stderr);
+    assert.ok(fs.existsSync(path.join(root, 'README-2.md')), 'the new leaf must not merge with readme.md');
+  });
+
   test('--check mode: computes missing abbrlinks on the fly and writes nothing back', async () => {
     const copy = makeContentCopy();
-    const extra = path.join(copy, '新笔记没有链接.md');
+    const dir = path.join(copy, '新笔记没有链接');
+    fs.mkdirSync(dir, { recursive: true });
+    const extra = path.join(dir, 'index.md');
     fs.writeFileSync(extra, '---\ntitle: 新笔记\ndate: 2026-11-01\npublic: true\n---\nbody text\n');
     const before = fs.readFileSync(extra, 'utf8');
     const out = tmpDir('check-fly-');
@@ -716,8 +827,9 @@ suite('build variants', { concurrency: 6 }, () => {
 
   test('--check never fetches link metadata: a card with no cache degrades, offline', async () => {
     const copy = tmpDir('check-offline-');
+    fs.mkdirSync(path.join(copy, 'a'));
     fs.writeFileSync(
-      path.join(copy, 'a.md'),
+      path.join(copy, 'a/index.md'),
       '---\ntitle: Card\npublic: true\nabbrlink: "c0ffee01"\n---\n\n[某站](https://unreachable.example.org/x){.link-preview}\n',
     );
     const out = tmpDir('check-offline-out-');
@@ -738,7 +850,9 @@ suite('build variants', { concurrency: 6 }, () => {
   test('the build writes back missing abbrlinks and leaves unknown fields untouched', async () => {
     const original = '---\ntitle: 新笔记\ndate: 2026-11-01\npublic: true\ncustom: keep-me\n---\nbody text\n';
     const copy = makeContentCopy();
-    const extra = path.join(copy, '新笔记没有链接.md');
+    const dir = path.join(copy, '新笔记没有链接');
+    fs.mkdirSync(dir, { recursive: true });
+    const extra = path.join(dir, 'index.md');
     fs.writeFileSync(extra, original);
     const out = tmpDir('writeback-');
     const r = await runBuild(['--out', out], { content: copy, out });
@@ -756,13 +870,13 @@ suite('build variants', { concurrency: 6 }, () => {
     const r = await runBuild([], { content: copy });
     assert.notEqual(r.status, 0);
     const out = r.stderr + r.stdout;
-    assert.match(out, /a\.md/);
+    assert.match(out, /a\/index\.md/);
     assert.match(out, /link target does not exist/);
-    assert.match(out, /a\.md › 「组件源码」: link target does not exist: \.\/missing-one\.md/);
+    assert.match(out, /a\/index\.md › 「组件源码」: link target does not exist: \.\/missing-one\.md/);
     // The nested heading is the nearest section: "部署步骤" wraps "子小节".
-    assert.match(out, /a\.md › 「子小节」: link target does not exist: \.\/missing-two\.md/);
+    assert.match(out, /a\/index\.md › 「子小节」: link target does not exist: \.\/missing-two\.md/);
     // A reference above the first heading has no section to name.
-    assert.match(out, /a\.md: link target does not exist: \.\/不存在\.md/);
+    assert.match(out, /a\/index\.md: link target does not exist: \.\/不存在\.md/);
   });
 
   test('the render cache reuses unchanged pages, re-converts only the edited one, and never changes the output', async () => {
@@ -869,7 +983,8 @@ suite('build variants', { concurrency: 6 }, () => {
 
   test('a crafted abbrlink fails the build before any cache file is written', async () => {
     const copy = tmpDir('blog-badabbr-');
-    fs.writeFileSync(path.join(copy, 'a.md'), '---\ntitle: 越界\npublic: true\nabbrlink: "../../package"\n---\n\nbody\n');
+    fs.mkdirSync(path.join(copy, 'a'));
+    fs.writeFileSync(path.join(copy, 'a/index.md'), '---\ntitle: 越界\npublic: true\nabbrlink: "../../package"\n---\n\nbody\n');
     const out = tmpDir('blog-badabbrout-');
     const r = await runBuild(['--out', out, '--content', copy], { content: copy, out });
     assert.notEqual(r.status, 0);
@@ -911,13 +1026,14 @@ suite('build variants', { concurrency: 6 }, () => {
   });
 
   test('link policy: external and attachment links open a new tab; note navigation does not; a violation fails the audit', async () => {
-    const file = 'tech/link-policy.md';
+    const file = 'tech/link-policy/index.md';
     const { out, result: r } = await buildCopy((copy) => {
+      fs.mkdirSync(path.join(copy, 'tech/link-policy'), { recursive: true });
       fs.writeFileSync(
         path.join(copy, file),
         '---\ntitle: Link policy\npublic: true\nabbrlink: "exlink01"\n---\n' +
-          '\n[off-site](https://pandoc.org) [on-site](./docker/network.md) [anchor](#top) [mail](mailto:a@b.c)\n' +
-          '\n[download](./attachments/sample.pdf)\n',
+          '\n[off-site](https://pandoc.org) [on-site](../docker/network/index.md) [anchor](#top) [mail](mailto:a@b.c)\n' +
+          '\n[download](../attachments/sample.pdf)\n',
       );
       fs.mkdirSync(path.join(copy, 'tech/attachments'), { recursive: true });
       fs.writeFileSync(path.join(copy, 'tech/attachments/sample.pdf'), '%PDF-1.4\n');
@@ -947,7 +1063,12 @@ suite('build variants', { concurrency: 6 }, () => {
     const tamperedRoot = tmpDir('blog-links-audit-root-');
     fs.cpSync(dist, tamperedRoot, { recursive: true });
     const inverse = path.join(tamperedRoot, 'posts/12341234/index.html');
-    fs.writeFileSync(inverse, fs.readFileSync(inverse, 'utf8').replace(/<a class="crumb-label" href="(\/posts\/[^"]+)"/, '<a class="crumb-label" href="$1" target="_blank"'));
+    // No parent crumb on this page; the breadcrumb's Home link is an internal
+    // navigation too, so a stray target on it must be caught.
+    fs.writeFileSync(
+      inverse,
+      fs.readFileSync(inverse, 'utf8').replace(/<a class="crumb-label" href="\/">Home<\/a>/, '<a class="crumb-label" href="/" target="_blank">Home</a>'),
+    );
 
     const { runAuditDetailed } = await import('../src/build/audit.ts');
     const { loadConfig } = await import('../src/core/config.ts');
@@ -967,6 +1088,103 @@ suite('build variants', { concurrency: 6 }, () => {
       'audit must catch an internal anchor that opens a new tab',
     );
   });
+});
+
+test('a private title is a leak only where it names the page, not where a public note happens to use the word', async () => {
+  const out = tmpDir('blog-probe-');
+  const r = await runBuild(['--out', out], { content: makeContentCopy(), out });
+  assert.equal(r.status, 0, r.stderr);
+  const { runAuditDetailed } = await import('../src/build/audit.ts');
+  const { loadConfig } = await import('../src/core/config.ts');
+  const cfg = await loadConfig();
+  // 'Account secrets' is a fixture private page; the word also occurs in a code sample.
+  const items = [{ kind: 'page' as const, absPath: '', relPath: 'private/accounts', title: 'Account secrets', abbrlink: '3e812dcb' }];
+  const probe = (root: string): string[] =>
+    runAuditDetailed({ dist: root, pages: [], privateItems: items, cfg })
+      .findings.filter((f) => /probe \(title\)/.test(f.msg)).map((f) => f.file);
+
+  const home = path.join(out, 'index.html');
+  const orig = fs.readFileSync(home, 'utf8');
+  const tamper = (body: string): string[] => {
+    fs.writeFileSync(home, orig.replace('</main>', body + '</main>'));
+    return probe(out);
+  };
+  try {
+    assert.deepEqual(tamper('<pre><code>Account secrets</code></pre>'), [], 'a code sample is not a leak');
+    assert.deepEqual(tamper('<p>Account secrets</p>'), [], 'prose is not a leak');
+    for (const where of [
+      '<h2 class="card-title"><a href="/posts/3e812dcb/">Account secrets</a></h2>',
+      '<a class="tree-link" href="/x">Account secrets</a>',
+      '<p>see <a href="/x">Account secrets</a></p>',
+      '<meta name="description" content="Account secrets">',
+      '<h3>Account secrets</h3>',
+    ]) {
+      assert.ok(tamper(where).includes('index.html'), `missing probe for: ${where}`);
+    }
+  } finally {
+    fs.writeFileSync(home, orig);
+  }
+
+  // The search index's prose field is covered by the path probes only; its title field is a leak.
+  const si = listFiles(path.join(out, 'static')).find((f) => path.basename(f).startsWith('search-index'));
+  assert.ok(si, 'the search index must exist');
+  const raw = fs.readFileSync(si, 'utf8');
+  const index = JSON.parse(raw) as { docs: Record<string, unknown>[] };
+  const one = (patch: Record<string, string>) => {
+    fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], ...patch }] }));
+    return probe(out).some((f) => f.startsWith('static/search-index'));
+  };
+  try {
+    assert.equal(one({ x: 'Account secrets' }), false, 'the prose field is not a naming field');
+    assert.equal(one({ t: 'Account secrets' }), true, 'the title field is');
+  } finally {
+    fs.writeFileSync(si, raw);
+  }
+});
+
+test('a private-title probe sees through XML entities and JSON escapes', async () => {
+  const out = tmpDir('blog-probe-enc-');
+  const r = await runBuild(['--out', out], { content: makeContentCopy(), out });
+  assert.equal(r.status, 0, r.stderr);
+  const { runAuditDetailed } = await import('../src/build/audit.ts');
+  const { loadConfig } = await import('../src/core/config.ts');
+  const cfg = await loadConfig();
+  // A title with a character that XML/JSON must encode.
+  const title = 'Secret & <notes> "quoted"';
+  const items = [{ kind: 'page' as const, absPath: '', relPath: 'env/terminal', title, abbrlink: 'abcdef01' }];
+  const hit = (root: string): boolean => runAuditDetailed({ dist: root, pages: [], privateItems: items, cfg }).findings.some((f) => /probe \(title\)/.test(f.msg));
+
+  const feed = path.join(out, 'feed.xml');
+  const origFeed = fs.readFileSync(feed, 'utf8');
+  try {
+    fs.writeFileSync(feed, origFeed.replace('</channel>', `<item><title>${title.replace(/&/g, '&amp;')}</title></item></channel>`));
+    assert.equal(hit(out), true, 'feed.xml: an entity-encoded title is still a leak');
+  } finally {
+    fs.writeFileSync(feed, origFeed);
+  }
+
+  const si = listFiles(path.join(out, 'static')).find((f) => path.basename(f).startsWith('search-index'))!;
+  const raw = fs.readFileSync(si, 'utf8');
+  const index = JSON.parse(raw) as { v: number; docs: Record<string, string>[] };
+  try {
+    fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], t: title }] }));
+    assert.equal(hit(out), true, 'search-index.json: a title with & and \" is still a leak');
+    fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], t: 'Nonexistent unrelated heading' }] }));
+    assert.equal(hit(out), false, 'a title that is not the private page\'s name is not a leak');
+  } finally {
+    fs.writeFileSync(si, raw);
+  }
+});
+
+test('a sealed directory whose notes share a word with public prose still builds', async () => {
+  const { out, result: r } = await buildCopy((copy) => {
+    writeFile(copy, 'pub/word/index.md', '---\ntitle: Uses the word\npublic: true\nabbrlink: "feedbeef"\n---\n\n```\nplugins\n```\n');
+    writeFile(copy, 'vault/index.md', '---\npublic: false\n---\n');
+    writeFile(copy, 'vault/plugins/index.md', '---\ntitle: plugins\n---\n');
+    writeFile(copy, 'vault/keymaps/index.md', '---\ntitle: keymaps\n---\n');
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(out, 'posts/feedbeef/index.html')));
 });
 
 test('no pandoc server is left running after the build', () => {
@@ -1121,7 +1339,7 @@ test('edit links each docs page title to its source file in the forge', async ()
   assert.ok(!html.includes('post-edit'), 'without an edit block no page may carry an edit link');
 });
 
-test('edit links cover every page kind: note, bundle, _index.md directory, bare listing', async () => {
+test("edit links point at each page's own source file", async () => {
   const out = tmpDir('blog-editdist-');
   const profile = path.join(manifestDir, `edit-profile-${buildSeq}.mjs`);
   fs.writeFileSync(
@@ -1148,10 +1366,9 @@ test('edit links cover every page kind: note, bundle, _index.md directory, bare 
     return null;
   };
   const base = 'https://git.example.com/you/notes/_edit/trunk/site';
-  assert.equal(linkIn('Tech notes'), `${base}/tech.md`, 'a note links its own file');
-  assert.equal(linkIn('Toolchain'), `${base}/toolchain/_index.md`, 'a directory page links its _index.md');
-  // A listing generated from children alone has no source file: no pencil.
-  assert.equal(linkIn('Articles'), null, 'a bare directory listing must not carry an edit link');
+  assert.equal(linkIn('Tech notes'), `${base}/tech/index.md`, 'a directory page links its own index.md');
+  assert.equal(linkIn('Toolchain'), `${base}/toolchain/index.md`, 'a directory page links its index.md the same way');
+  assert.equal(linkIn('Cheat sheet'), `${base}/toolchain/cheat-sheet.md`, 'a leaf page links its own .md file');
 });
 
 test('the theme CSS ships as one concatenated sheet in layer order (style-src allows no second link)', async () => {

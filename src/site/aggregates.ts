@@ -23,7 +23,7 @@ export function byRecency(a: Page, b: Page): number {
 }
 
 function renderArchives(ctx: SiteCtx, theme: Theme): string {
-  const dated = ctx.pages.filter((p) => p.kind === 'note' && datePart(p.date));
+  const dated = ctx.pages.filter((p) => datePart(p.date));
   const byYear = new Map<string, Map<string, Page[]>>();
   for (const p of dated) {
     const d = datePart(p.date) ?? '';
@@ -131,7 +131,7 @@ function render404(ctx: SiteCtx, theme: Theme): string {
 
   // Newest first, not directory-walk order.
   const recent = ctx.pages
-    .filter((p) => p.kind === 'note' && p.href)
+    .filter((p) => p.href)
     .sort(byRecency)
     .slice(0, 3)
     .map((p) => {
