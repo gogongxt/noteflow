@@ -858,6 +858,42 @@ suite('build variants', { concurrency: 6 }, () => {
     assert.ok(html.includes('class="link-preview"'), 'the plain link survives');
   });
 
+  test('a note first met without a date gets one for the build day, and it shows up in the timeline', async () => {
+    const copy = makeContentCopy();
+    const dir = path.join(copy, '新笔记没有日期');
+    fs.mkdirSync(dir, { recursive: true });
+    const extra = path.join(dir, 'index.md');
+    fs.writeFileSync(extra, '---\ntitle: 无日期新笔记\npublic: true\n---\n正文\n');
+    const out = tmpDir('date-back-');
+    const r = await runBuild(['--out', out], { content: copy, out });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+
+    const after = fs.readFileSync(extra, 'utf8');
+    assert.match(after, /^---\ntitle: 无日期新笔记\npublic: true\nabbrlink: "[0-9a-f]{8}"\ndate: 20\d\d-\d\d-\d\d\n---\n正文\n$/);
+    const date = after.match(/^date: (.+)$/m)![1];
+    // The slug is computed from the date the note ends up with, not one that
+    // scrolled past between the two writes.
+    const slug = computeAbbrlink('无日期新笔记', date);
+    assert.ok(fs.existsSync(path.join(out, 'posts', slug, 'index.html')), `served at ${slug}`);
+    const feed = fs.readFileSync(path.join(out, 'feed.xml'), 'utf8');
+    assert.ok(feed.includes('无日期新笔记'), 'a dated note enters the feed');
+  });
+
+  test('a note that already has a date keeps it when its abbrlink is written back', async () => {
+    const copy = makeContentCopy();
+    const extra = path.join(copy, '有日期无链接', 'index.md');
+    fs.mkdirSync(path.dirname(extra), { recursive: true });
+    fs.writeFileSync(extra, '---\ntitle: 有日期无链接\ndate: 2020-01-01\npublic: true\n---\n正文\n');
+    const out = tmpDir('date-keep-');
+    const r = await runBuild(['--out', out], { content: copy, out });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const after = fs.readFileSync(extra, 'utf8');
+    assert.match(after, /^date: 2020-01-01$/m);
+    assert.ok(!/date: 20(?!20)/.test(after), 'the written date is never replaced');
+    const slug = computeAbbrlink('有日期无链接', '2020-01-01');
+    assert.ok(fs.existsSync(path.join(out, 'posts', slug, 'index.html')), 'the slug follows the note date');
+  });
+
   test('the build writes back missing abbrlinks and leaves unknown fields untouched', async () => {
     const original = '---\ntitle: 新笔记\ndate: 2026-11-01\npublic: true\ncustom: keep-me\n---\nbody text\n';
     const copy = makeContentCopy();

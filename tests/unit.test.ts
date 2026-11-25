@@ -10,7 +10,8 @@ import { sanitize } from '../src/render/sanitize.ts';
 import { postprocess } from '../src/render/postprocess.ts';
 import { scanTree, assertReserved, collectNodes, assertNoCaseCollision } from '../src/content/scan.ts';
 import { collectChildPages, pageAt, resolveTree, rootHasIndex } from '../src/content/visibility.ts';
-import { sourceRelOf } from '../src/core/types.ts';
+import { assignAbbrlinks } from '../src/content/abbrlink.ts';
+import { sourceRelOf, type TreeNode } from '../src/core/types.ts';
 import { makeAssetNamer, resolveAsset } from '../src/render/attachments.ts';
 import { extractMermaid, figureHtml, mergeDiagramCss, sourceFigure } from '../src/render/mermaid.ts';
 import type { RenderedDiagram } from '../src/render/mermaid.ts';
@@ -70,6 +71,30 @@ test('write-back: purely numeric abbrlink is quoted so YAML keeps the value', ()
   assert.match(out, /abbrlink: "12345678"/);
   assert.equal(parseNote(out).data?.abbrlink, '12345678');
   assert.equal(parseNote('---\nabbrlink: 12345678\n---\n').data?.abbrlink, 12345678);
+});
+
+test('write-back: a note met for the first time and lacking a date is dated by the build', () => {
+  const raw = '---\ntitle: x\n---\nbody';
+  const out = injectAbbrlink(raw, 'abcd1234', '', '2026-11-26');
+  assert.match(out, /^---\ntitle: x\nabbrlink: "abcd1234"\ndate: 2026-11-26\n---\nbody$/);
+  assert.equal(datePart((parseNote(out).data!.date as Date).toISOString()), '2026-11-26');
+});
+
+test('write-back: a note that already has a date keeps it; only the abbrlink is added', () => {
+  const raw = '---\ntitle: x\ndate: 2020-01-01\n---\nbody';
+  const out = injectAbbrlink(raw, 'abcd1234', '', '2026-11-26');
+  assert.match(out, /^---\ntitle: x\ndate: 2020-01-01\nabbrlink: "abcd1234"\n---\nbody$/);
+  assert.ok(!/2026-11-26/.test(out), 'an existing date is never overwritten');
+});
+
+test('a dated note first met here has a slug computed from its own date, not the build day', () => {
+  const root = tmpDir();
+  writeFile(root, 'a.md', '---\ntitle: a\ndate: 2020-01-01\n---\nbody');
+  const { root: tree, pages } = resolveTree(scanTree(root).root);
+  const byNode = new Map(pages.map((p) => [p.node, p]));
+  const { labels } = assignAbbrlinks(tree as TreeNode, byNode, false, '2026-11-26');
+  assert.deepEqual(labels, ['a']);
+  assert.equal(pages[0].abbrlink, computeAbbrlink('a', '2020-01-01'), 'slug uses the written date');
 });
 
 test('write-back: unknown fields and key order are preserved', () => {

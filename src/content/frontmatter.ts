@@ -1,7 +1,8 @@
-// Writing abbrlink is the only operation that touches source bytes: insert one
-// line before the closing delimiter, keep BOM/CRLF, change nothing else.
+// The abbrlink (and a first-build date) is the only thing that touches source
+// bytes: insert the line(s) before the closing delimiter, keep BOM/CRLF, change
+// nothing else.
 import matter from 'gray-matter';
-import { BuildError } from '../core/util.ts';
+import { BuildError, datePart } from '../core/util.ts';
 import type { Frontmatter } from '../core/types.ts';
 
 const BOM = '﻿';
@@ -94,39 +95,59 @@ export function readAbbrlink(data: Frontmatter | null | undefined): string | nul
   return s;
 }
 
-/** label is for errors only — never pass a private title. */
-export function injectAbbrlink(raw: string, abbrlink: string, label = ''): string {
+const DATE_FIELD_RE = /(^|\n)date[ \t]*:/;
+
+/** Write the abbrlink into the note's frontmatter, and — when `date` is given
+ *  and the note has none — a `date` line for the day it was first built.
+ *  label is for errors only — never pass a private title. */
+export function injectAbbrlink(raw: string, abbrlink: string, label = '', date?: string): string {
   const { bom, body } = splitBom(raw);
   const fm = locateFrontmatter(body);
   const nl = body.includes('\r\n') ? '\r\n' : '\n';
-  const line = `abbrlink: "${abbrlink}"${nl}`;
+  const abbrLine = `abbrlink: "${abbrlink}"${nl}`;
 
-  let inserted: string;
-  if (!fm) {
-    if (FIELD_RE.test(body)) {
-      throw new BuildError(`${label}: top-level abbrlink key found in body, but there is no frontmatter block wrapped in ---`);
+  let wroteDate = false;
+  const inserted = ((): string => {
+    if (!fm) {
+      if (FIELD_RE.test(body)) {
+        throw new BuildError('top-level abbrlink key found in body, but there is no frontmatter block wrapped in ---');
+      }
+      const dateLine = date ? `date: ${date}${nl}` : '';
+      wroteDate = !!dateLine;
+      return `---${nl}${abbrLine}${dateLine}---${nl}${body}`;
     }
-    inserted = `---${nl}${line}---${nl}${body}`;
-  } else {
     const yamlText = body.slice(fm.start, fm.end);
+    const dateLine = date && !DATE_FIELD_RE.test(yamlText) ? `date: ${date}${nl}` : '';
+    wroteDate = !!dateLine;
     // An existing EMPTY abbrlink (`abbrlink:` / `abbrlink: ""`) is not a
     // refusal case: replace the empty line instead of bricking the note.
     const emptyField = /(^|\n)(abbrlink[ \t]*:[ \t]*(""\r?\n|''\r?\n|\r?\n))/.exec(yamlText);
     if (emptyField) {
-      inserted = body.slice(0, fm.start) + yamlText.replace(emptyField[0], emptyField[1] + line.trimEnd() + (emptyField[2].endsWith('\r\n') ? '\r\n' : '\n')) + body.slice(fm.end);
-    } else if (FIELD_RE.test(yamlText)) {
-      throw new BuildError(`${label}: frontmatter already has an abbrlink field; not overwriting (fill in the value manually)`);
-    } else {
-      inserted = body.slice(0, fm.end) + line + body.slice(fm.end);
+      const replaced = yamlText.replace(emptyField[0], emptyField[1] + abbrLine.trimEnd() + (emptyField[2].endsWith('\r\n') ? '\r\n' : '\n'));
+      return body.slice(0, fm.start) + replaced + dateLine + body.slice(fm.end);
     }
-  }
+    if (FIELD_RE.test(yamlText)) {
+      throw new BuildError('frontmatter already has an abbrlink field; not overwriting (fill in the value manually)');
+    }
+    return body.slice(0, fm.end) + abbrLine + dateLine + body.slice(fm.end);
+  })();
 
-  const reparsed = parseNote(inserted);
-  if (reparsed.error) throw new BuildError(`${label}: cannot re-parse after write-back: ${reparsed.error}`);
-  const got = readAbbrlink(reparsed.data);
-  if (got !== abbrlink) throw new BuildError(`${label}: write-back verification failed (expected ${abbrlink}, read ${got})`);
-  if (reparsed.content !== parseNote(raw).content) {
-    throw new BuildError(`${label}: body changed after write-back; aborted (nothing written)`);
+  try {
+    const reparsed = parseNote(inserted);
+    if (reparsed.error) throw new BuildError(`cannot re-parse after write-back: ${reparsed.error}`);
+    const got = readAbbrlink(reparsed.data);
+    if (got !== abbrlink) throw new BuildError(`write-back verification failed (expected ${abbrlink}, read ${got})`);
+    if (wroteDate) {
+      const v = reparsed.data?.date;
+      if (datePart(v instanceof Date ? v.toISOString() : v) !== date) {
+        throw new BuildError(`write-back verification failed: date is ${JSON.stringify(v)}, expected ${date}`);
+      }
+    }
+    if (reparsed.content !== parseNote(raw).content) {
+      throw new BuildError('body changed after write-back; aborted (nothing written)');
+    }
+    return bom + inserted;
+  } catch (err) {
+    throw err instanceof BuildError && label ? new BuildError(`${label}: ${err.message}`) : err;
   }
-  return bom + inserted;
 }

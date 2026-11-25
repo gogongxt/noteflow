@@ -15,8 +15,9 @@ services:
       - "8080:8080"
     volumes:
       # Mode 1 — bind mount: a notes checkout you keep on the host. Writable on
-      # purpose: a note's abbrlink is written into its frontmatter on its first
-      # build. Updates happen on the host; restart the container to rebuild.
+      # purpose: a note's abbrlink (and a build-day date when it has none) is
+      # written into its frontmatter on its first build. Updates happen on the
+      # host; restart the container to rebuild.
       - ./notes:/app/notes:rw
       # Mode 2 — sync, mutually exclusive with the bind mount above: comment
       # the rw line out. The container clones the repository itself and keeps

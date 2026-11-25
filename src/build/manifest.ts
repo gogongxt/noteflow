@@ -21,8 +21,9 @@ export interface ManifestInput {
    *  written output and refuses anything this list does not cover. */
   scriptHashes: string[];
   styleHashes: string[];
-  /** Content-rel paths whose frontmatter this build wrote an abbrlink into —
-   *  the sync daemon commits exactly these files back to the notes remote. */
+  /** Content-rel paths whose frontmatter this build wrote a pin into (abbrlink,
+   *  and a date when the note had none) — the sync daemon commits exactly
+   *  these files back to the notes remote. */
   abbrlinkWrites: string[];
 }
 

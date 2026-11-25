@@ -114,7 +114,7 @@ Frontmatter:
 title: My note
 date: 2026-11-16
 public: false       # optional: seals this dir and everything under it (default: published)
-abbrlink: "2fc9e7c4"  # written into the note automatically on its first build
+abbrlink: "2fc9e7c4"  # written on the note's first build, with a date too if it has none
 tags: [docker, ops]
 ---
 ```

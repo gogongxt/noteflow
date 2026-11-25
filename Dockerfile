@@ -6,8 +6,8 @@
 # notes mount, just a project-root config and an ssh key; a notes-tree sync
 # block stays inert — serve clones, polls the remote, rebuilds on new tips.
 #
-# The build writes each note's abbrlink into its frontmatter once, so a bind
-# mount must be read-write. The project's own server sends production's CSP
+# The build writes each note's abbrlink (and a build-day date when the note
+# has none) into its frontmatter once, so a bind mount must be read-write. The project's own server sends production's CSP
 # and cache policy; nginx's production headers additionally carry
 # upgrade-insecure-requests — meaningful only behind TLS, which would break a
 # plain-http container.

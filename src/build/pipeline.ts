@@ -66,7 +66,9 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   const pageByNode = new Map<TreeNode, Page>(pages.map((p) => [p.node, p]));
   const pageByRel = new Map(pages.map((p) => [p.relPath, p]));
 
-  const assigned = assignAbbrlinks(treeRoot, pageByNode, fix);
+  // The date written into a note with none: local today, so a note created
+  // past midnight in UTC+8 is dated the day its author saw.
+  const assigned = assignAbbrlinks(treeRoot, pageByNode, fix, localDateOf(buildTime));
 
   const urlMap = new Map<string, string>();
   for (const p of pages) {
@@ -311,6 +313,10 @@ export function dependencyVersions(): { sanitizeHtml: string; parse5: string } {
     }
   };
   return { sanitizeHtml: versionOf('sanitize-html'), parse5: versionOf('parse5') };
+}
+
+function localDateOf(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function buildTimeOf(args: CliArgs): Date {

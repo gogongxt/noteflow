@@ -62,15 +62,19 @@ export function writeAbbrlinks(writes: { path: string; text: string }[]): number
 }
 
 /** Compute missing slugs, refuse collisions, and (in fix mode) write them back.
- *  Returns what it assigned in both modes — `labels` for display (rel paths),
- *  `files` as absolute paths (fix mode wrote them, check mode did not). */
+ *  A page first met here also gets a `date` for `today` when it has none, so a
+ *  note dropped into the tree without one is dated by the build that first
+ *  publishes it. Returns what it assigned in both modes — `labels` for display
+ *  (rel paths), `files` as absolute paths (fix mode wrote them, check mode did
+ *  not). */
 export function assignAbbrlinks(
   root: TreeNode,
   pageByNode: Map<TreeNode, Page>,
   fix: boolean,
+  today: string,
 ): { labels: string[]; files: string[] } {
   const seen = new Map<string, string>();
-  const writes: { path: string; raw: string; abbrlink: string; label: string }[] = [];
+  const writes: { path: string; raw: string; abbrlink: string; label: string; date?: string }[] = [];
   const nodes: TreeNode[] = [];
   (function walk(n: TreeNode): void {
     for (const c of n.children) {
@@ -83,20 +87,21 @@ export function assignAbbrlinks(
     if (!node.pagePath) continue;
     const page = pageByNode.get(node);
     const st = node.state;
-    if (page) {
-      if (!page.abbrlink) {
-        page.abbrlink = computeAbbrlink(page.title, page.date);
-        st.abbrlink = page.abbrlink;
-        writes.push({ path: node.pagePath, raw: st.raw, abbrlink: page.abbrlink, label: node.relPath });
-      }
-      assertUnique(seen, { abbrlink: page.abbrlink, label: node.relPath });
-    } else if (!st.abbrlink) {
-      st.abbrlink = computeAbbrlink(st.title, st.date);
-      writes.push({ path: node.pagePath, raw: st.raw, abbrlink: st.abbrlink, label: node.relPath });
-      assertUnique(seen, { abbrlink: st.abbrlink, label: node.relPath });
-    } else {
-      assertUnique(seen, { abbrlink: st.abbrlink, label: node.relPath });
+    // A page first met here is dated by this build; the slug is derived from
+    // title+date, so the date is settled before either.
+    const assignDate = !page?.abbrlink && !st.date;
+    if (assignDate) (page ?? st).date = today;
+    const date = (page ?? st).date;
+    const entry = { path: node.pagePath, raw: st.raw, label: node.relPath, date: assignDate ? today : undefined };
+    if (page && !page.abbrlink) {
+      page.abbrlink = computeAbbrlink(page.title, date);
+      st.abbrlink = page.abbrlink;
+      writes.push({ ...entry, abbrlink: page.abbrlink });
+    } else if (!page && !st.abbrlink) {
+      st.abbrlink = computeAbbrlink(st.title, date);
+      writes.push({ ...entry, abbrlink: st.abbrlink });
     }
+    assertUnique(seen, { abbrlink: page?.abbrlink ?? st.abbrlink!, label: node.relPath });
   }
 
   const assigned = { labels: writes.map((w) => w.label), files: writes.map((w) => w.path) };
@@ -111,9 +116,9 @@ export function assignAbbrlinks(
         throw new BuildError(`${entry.label}: source changed mid-build and the new bytes have no readable frontmatter: ${reparsed.error}`);
       }
     }
-    return { path: entry.path, text: injectAbbrlink(current, entry.abbrlink, entry.label) };
+    return { path: entry.path, text: injectAbbrlink(current, entry.abbrlink, entry.label, entry.date) };
   });
   writeAbbrlinks(prepared);
-  log.info(`✓ Wrote back abbrlink: ${prepared.length} files`);
+  log.info(`✓ Wrote back frontmatter (abbrlink / date): ${prepared.length} files`);
   return assigned;
 }

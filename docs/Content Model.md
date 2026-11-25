@@ -100,7 +100,11 @@ tags: [docker, ops]
 - `abbrlink` pins the page's URL forever, surviving renames and reorganizations.
   The first build that meets a page without one writes it into the frontmatter
   (`crc32(title + '|' + date)`); commit that change with the page.
-- `date` is optional; only dated pages enter archives and the RSS feed.
+- `date` is optional; only dated pages enter archives and the RSS feed. When
+  that same first build writes a page's `abbrlink` and the page has no `date`,
+  it writes one too — the local day of the build — so a note dropped into the
+  tree undated gets dated once and joins the timeline. A page that already has
+  a `date` keeps it; the build never rewrites an existing one.
   `updated` shows a separate "updated" line when it differs from the date.
 - Links between pages use relative Markdown paths — `./other.md` for a leaf,
   `../section/index.md` or just `../section/` for a directory; the build rewrites

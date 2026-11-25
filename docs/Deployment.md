@@ -20,7 +20,7 @@ Open <http://localhost:8080>. On start the container builds `/app/notes` and ser
 - **It builds on every start**, because CSP hashes are computed over the output bytes and a baked-in `dist/` would go stale the moment you edit a note. A build failure exits non-zero rather than serving the previous tree.
 - **No `upgrade-insecure-requests`**, which the production nginx headers carry. That directive only makes sense behind TLS; on plain http it would rewrite same-origin requests to `https://` and break them.
 
-The `:rw` matters: a note's abbrlink is written into its frontmatter on its first build, so a read-only mount fails with an explanation of exactly that. Mount a directory you own or can write to.
+The `:rw` matters: a note's abbrlink — and, if it has no date, a build-day date — is written into its frontmatter on its first build, so a read-only mount fails with an explanation of exactly that. Mount a directory you own or can write to.
 
 `docker-compose.yml` does the same thing declaratively:
 
@@ -42,7 +42,7 @@ docker run -d -p 127.0.0.1:8080:8080 \
 
 (Loopback publishing assumes a [TLS proxy](#tls-in-front-of-the-container) in front — drop the `127.0.0.1:` prefix while trying it out locally.)
 
-On first start the container clones the notes repository into `/app/notes` (give it a volume so the clone survives restarts) and builds; afterwards it polls the remote and rebuilds whenever the branch tip moves. The ssh key must be readable inside the container and needs **push** access — after each successful build the container commits the abbrlinks it wrote into new notes (exactly those files, nothing else) and pushes the commit back, so notes created in the gitea web UI or on a machine without noteflow get pinned too. The first contact with your git host accepts its host key (`GIT_SSH_COMMAND` is overridable for your own ssh setup). The reset onto the remote tip is unconditional — hand edits on the mirror are simply discarded, so edit notes where you edit them; a failed poll or failed build keeps the previous site up.
+On first start the container clones the notes repository into `/app/notes` (give it a volume so the clone survives restarts) and builds; afterwards it polls the remote and rebuilds whenever the branch tip moves. The ssh key must be readable inside the container and needs **push** access — after each successful build the container commits the frontmatter it wrote into new notes (an abbrlink, plus a build-day date when the note had none; exactly those files, nothing else) and pushes the commit back, so notes created in the gitea web UI or on a machine without noteflow get pinned and dated too. The first contact with your git host accepts its host key (`GIT_SSH_COMMAND` is overridable for your own ssh setup). The reset onto the remote tip is unconditional — hand edits on the mirror are simply discarded, so edit notes where you edit them; a failed poll or failed build keeps the previous site up.
 
 Without docker the same daemon is `./start.sh serve --sync` on the serving host; a `sync.proxy` setting routes git through an http proxy when the remote (a GitHub repository, say) sits behind a network restriction.
 
