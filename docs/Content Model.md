@@ -27,6 +27,13 @@ hold child pages — that is how a section gets its own introduction. A leaf fil
 and a directory cannot share a name (`x.md` and `x/` together is an error); an
 article that needs children becomes `x/index.md`.
 
+Every page ends with a **Subpages** list, and a grouping node has no page to host
+it. So a grouping node's pages surface on the nearest page-owning ancestor
+instead: in the tree above, `page2`'s Subpages lists `page2-1` and `page2-2-1`,
+not just `page2-1`. A child that has its own page is one card, and its own
+children stay off the list — a page never pulls up a grandchild through a
+page-owning intermediary.
+
 ```text
 notes/
 ├── page1.md                  # a leaf article

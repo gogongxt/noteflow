@@ -9,7 +9,7 @@ import { boolArg, crc32Hex, datePart } from '../src/core/util.ts';
 import { sanitize } from '../src/render/sanitize.ts';
 import { postprocess } from '../src/render/postprocess.ts';
 import { scanTree, assertReserved, collectNodes, assertNoCaseCollision } from '../src/content/scan.ts';
-import { pageAt, resolveTree, rootHasIndex } from '../src/content/visibility.ts';
+import { collectChildPages, pageAt, resolveTree, rootHasIndex } from '../src/content/visibility.ts';
 import { sourceRelOf } from '../src/core/types.ts';
 import { makeAssetNamer, resolveAsset } from '../src/render/attachments.ts';
 import { extractMermaid, figureHtml, mergeDiagramCss, sourceFigure } from '../src/render/mermaid.ts';
@@ -1027,6 +1027,36 @@ test('a public: false seals its branch for good; a nested page cannot reopen it'
   assert.deepEqual(pages.map((p) => p.relPath), ['ai', 'ai/a', 'ai/b/c']);
   assert.deepEqual(privateItems.filter((i) => i.kind === 'page').map((i) => i.relPath).sort(), ['ai/closed', 'ai/closed/reopen', 'ai/closed/reopen/y', 'ai/closed/x']);
   assert.deepEqual(privateItems.filter((i) => i.kind === 'dir'), [], 'every node here has an index.md of its own');
+});
+
+test('a grouping node is transparent: its pages surface on the nearest page-owning ancestor', () => {
+  const root = tmpDir();
+  writeFile(root, 'a/index.md', '---\ntitle: A\n---\n');
+  writeFile(root, 'a/b/index.md', '---\ntitle: B\n---\n');
+  // c has no index.md: a grouping node holding two pages.
+  writeFile(root, 'a/c/e/index.md', '---\ntitle: E\n---\n');
+  writeFile(root, 'a/c/f.md', '---\ntitle: F\n---\n');
+  // d is a grouping node whose child g owns a page: g is itself the card,
+  // so g's own child h stays off A's list.
+  writeFile(root, 'a/d/g/index.md', '---\ntitle: G\n---\n');
+  writeFile(root, 'a/d/g/h.md', '---\ntitle: H\n---\n');
+  const { pages } = resolveTree(scanTree(root).root);
+  const byNode = new Map(pages.map((p) => [p.node, p]));
+  const a = pages.find((p) => p.relPath === 'a')!;
+  assert.deepEqual(
+    collectChildPages(a.node, byNode).map((p) => p.title),
+    ['B', 'E', 'F', 'G'],
+    'grouping nodes float their pages up; a page-owning child is one card, its own children stay off the list',
+  );
+
+  // A grouping node that also holds a nested grouping node still resolves
+  // through both: the deepest page surfaces on A, the nearest page-owning one.
+  const nested = tmpDir();
+  writeFile(nested, 'a/index.md', '---\ntitle: A\n---\n');
+  writeFile(nested, 'a/x/y/z/index.md', '---\ntitle: Z\n---\n');
+  const r = resolveTree(scanTree(nested).root);
+  const m = new Map(r.pages.map((p) => [p.node, p]));
+  assert.deepEqual(collectChildPages(r.pages[0].node, m).map((p) => p.title), ['Z']);
 });
 
 test('an unrecognized public spelling fails the build even where it would have no effect', () => {

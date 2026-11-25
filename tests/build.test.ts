@@ -563,15 +563,26 @@ test('sidebar contains only public nodes; groups ship closed and keyed for the b
   assert.match(html, /<summary><button type="button" class="tw"[^>]*><svg[^>]*>[\s\S]*?<\/button><a class="tree-link"/);
 });
 
-test('Subpages lists only immediate children; a directory child does not pull up its own subpages', async () => {
-  await shared;
-  const html = findPageByTitle(dist, 'Toolchain');
+function subpageTitles(html: string): string[] {
   const at = html.indexOf('class="children"');
-  assert.ok(at > 0, 'the index page should render a Subpages section');
+  if (at < 0) return [];
   const section = html.slice(at, html.indexOf('</section>', at));
-  const titles = [...section.matchAll(/<h3 class="card-title"><a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]);
+  return [...section.matchAll(/<h3 class="card-title"><a [^>]*>([^<]+)<\/a>/g)].map((m) => m[1]);
+}
+
+test('Subpages lists a page\'s public child pages; a page-owning child keeps its own children', async () => {
+  await shared;
+  const titles = subpageTitles(findPageByTitle(dist, 'Toolchain'));
   assert.deepEqual(titles, ['Cheat sheet', 'Terminal &amp; shell', 'Scripting', 'End-to-end tuning: P99 from 2.1s to 240ms', 'Node.js 22 LTS upgrade notes']);
-  assert.ok(!section.includes('Prompt & history'), 'a grandchild page must not appear in its grandparent\'s Subpages');
+  assert.ok(!titles.includes('Prompt & history'), 'a page-owning child is one card; its children stay off the parent\'s list');
+});
+
+test('Subpages surfaces a grouping node\'s pages, since the grouping node has no page to show them on', async () => {
+  await shared;
+  // tech/docker holds deep/ (no index.md) beside two leaf pages; deep/'s page
+  // Level 4 would otherwise be reachable only from the sidebar.
+  const titles = subpageTitles(findPageByTitle(dist, 'Docker'));
+  assert.deepEqual(titles, ['Docker networking', 'Docker storage', 'Level 4']);
 });
 
 test('page identity lives on <article>, never in a class on <body> (a shared class leaks page layout into the sidebar)', async () => {

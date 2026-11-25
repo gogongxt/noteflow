@@ -51,7 +51,8 @@ interface PageBase {
   toc: TocItem[];
   /** Only an explicit `comments: false` makes this false; otherwise it follows whether the site configured giscus. */
   comments: boolean;
-  /** Immediate public children; empty for leaves. Filled after conversion in the pipeline. */
+  /** Public child pages, surfaced through grouping nodes; empty for leaves.
+   *  Filled after conversion in the pipeline. */
   childPages: Page[];
 }
 

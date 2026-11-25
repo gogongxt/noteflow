@@ -153,14 +153,21 @@ function collect(node: TreeNode, out: Page[]): void {
   for (const c of node.children) collect(c as TreeNode, out);
 }
 
-/** Immediate public children only; grandchildren are not pulled up. */
+/** The node's public child pages, depth-first. A grouping node (no `index.md`)
+ *  has no page to carry its children, so it is transparent: its pages surface
+ *  on the nearest page-owning ancestor. A child with its own page is one card
+ *  and is never expanded — its children stay off this list. */
 export function collectChildPages(node: TreeNode, pageByNode: Map<TreeNode, Page>): Page[] {
   const out: Page[] = [];
-  for (const c of node.children) {
-    if (!c.hasPublicContent) continue;
-    const cp = pageByNode.get(c);
-    if (cp) out.push(cp);
-  }
+  const visit = (n: TreeNode): void => {
+    for (const c of n.children) {
+      if (!c.hasPublicContent) continue;
+      const page = c.pagePath ? pageByNode.get(c) : undefined;
+      if (page) out.push(page);
+      else visit(c);
+    }
+  };
+  visit(node);
   return out;
 }
 
