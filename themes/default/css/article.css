@@ -837,6 +837,11 @@ article.page-post {
   vertical-align: top;
 }
 
+.post-body th:not(:last-child),
+.post-body td:not(:last-child) {
+  border-right: 1px solid var(--border);
+}
+
 .post-body thead th {
   background: var(--bg-inset);
   font-weight: 600;
