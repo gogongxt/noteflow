@@ -43,9 +43,10 @@ export function initTree(): void {
 
   const isCurrent = (d: HTMLDetailsElement): boolean =>
     !!d.querySelector(':scope > summary > .tree-link[aria-current="page"]');
+  const mqDrawer = window.matchMedia("(max-width: 1079.98px)");
 
-  // A title click on a group that is not the current page follows the link and
-  // opens the group; on the current page it toggles.
+  // A title click follows the link and opens the group; on the current page it
+  // toggles. In the mobile drawer a collapsed group only expands.
   sidebar.addEventListener("click", (e) => {
     const target = e.target as Element | null;
     if (!target) return;
@@ -70,7 +71,10 @@ export function initTree(): void {
       toggle(d);
       return;
     }
-    if (!d.open) open(d);
+    if (!d.open) {
+      open(d);
+      if (mqDrawer.matches) e.preventDefault();
+    }
   });
 
   sidebar.addEventListener("toggle", (e) => {

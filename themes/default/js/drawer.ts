@@ -39,8 +39,13 @@ export function initDrawer(): void {
     if (target?.closest?.("#nav-backdrop")) close();
   });
 
+  // tree.ts may prevent the click (a group title that only expanded); a next
+  // task is the first point after every listener has run.
   sidebar.addEventListener("click", (e) => {
-    if ((e.target as Element).closest("a[href]") && mqDrawer.matches) close(false);
+    if (!mqDrawer.matches || !(e.target as Element).closest("a[href]")) return;
+    setTimeout(() => {
+      if (!e.defaultPrevented) close(false);
+    });
   });
 
   document.addEventListener("keydown", (e) => {
