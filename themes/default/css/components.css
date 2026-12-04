@@ -228,6 +228,11 @@
     gap: 0.15rem;
   }
 
+  /* The wider tap box pads the mark more: keep it flush with the prose edge. */
+  .site-header.has-sidebar .header-inner {
+    padding-left: 0.15rem;
+  }
+
   .brand {
     flex: none;
   }
@@ -235,6 +240,11 @@
   /* The mark alone; the name's width belongs to the crumbs and actions. */
   .brand-name {
     display: none;
+  }
+
+  /* …and the mark opens the drawer instead of linking home. */
+  .sidebar-foot .foot-home {
+    display: inline;
   }
 
   .header-crumbs {

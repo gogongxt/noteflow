@@ -86,11 +86,11 @@ body {
   padding: 0 var(--gutter) 0 calc(var(--gutter) - 0.35rem);
 }
 
-/* With a sidebar the hamburger leads the row: line it up with the sidebar's
-   own left padding instead of the prose gutter. */
+/* With a sidebar the logo toggle leads the row: the mark flush with the
+   sidebar's own left padding instead of the prose gutter. */
 @media (min-width: 1080px) {
   .site-header.has-sidebar .header-inner {
-    padding-left: 0.3rem;
+    padding-left: 0.25rem;
   }
 }
 
@@ -115,12 +115,21 @@ a.brand:hover {
   color: var(--fg);
 }
 
+/* The toggle's box pads the mark: the name sits closer. */
+div.brand {
+  gap: 0.25rem;
+}
+
 .brand-name {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   color: inherit;
   text-decoration: none;
+}
+
+a.brand-name {
+  padding: 0.2rem 0.35rem 0.2rem 0;
 }
 
 a.brand-name:hover {
@@ -320,21 +329,54 @@ a.brand-name:hover {
   stroke: none;
 }
 
-/* The top-left hamburger: collapses the sidebar on wide viewports, opens the
-   drawer on narrow ones. The resting border makes it read as a control. */
-.menu-toggle {
-  display: inline-grid;
-  border: 1px solid var(--border);
+/* The brand mark is the sidebar toggle: the logo at rest, the panel glyph for
+   the click's action under the pointer or on keyboard focus. The divider sits
+   on the sidebar's side while the sidebar shows and slides across once it is
+   collapsed (narrow screens: the click opens the drawer). Hover is gated: on
+   touch a tap parks :hover, which would keep the glyph over the logo. */
+.brand-toggle > * {
+  grid-area: 1 / 1;
+  scale: 1;
+  transition: opacity 160ms var(--ease), scale 160ms var(--ease);
 }
 
-.menu-toggle:hover {
-  border-color: var(--border-strong);
+.brand-toggle .brand-toggle-icon {
+  opacity: 0;
+  scale: 0.7;
+  stroke-width: 1.7;
 }
 
-.menu-toggle:focus-visible {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+.brand-toggle-icon path {
+  translate: 6px 0;
+  transition: translate 160ms var(--ease);
+}
+
+@media (min-width: 1080px) {
+  :root:not([data-sidebar="collapsed"]) .brand-toggle-icon path {
+    translate: 0 0;
+  }
+}
+
+.brand-toggle:focus-visible > .logo-mark {
+  opacity: 0;
+  scale: 0.7;
+}
+
+.brand-toggle:focus-visible > .brand-toggle-icon {
+  opacity: 1;
+  scale: 1;
+}
+
+@media (hover: hover) {
+  .brand-toggle:hover > .logo-mark {
+    opacity: 0;
+    scale: 0.7;
+  }
+
+  .brand-toggle:hover > .brand-toggle-icon {
+    opacity: 1;
+    scale: 1;
+  }
 }
 
 .shell {
@@ -725,6 +767,11 @@ body::before {
 .sidebar-foot a:hover {
   color: var(--fg);
   background: var(--bg-hover);
+}
+
+/* Phones only (components.css): their header has no brand-name link. */
+.sidebar-foot .foot-home {
+  display: none;
 }
 
 .sidebar-nav .tree,

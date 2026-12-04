@@ -10,7 +10,7 @@ export function initDrawer(): void {
   let lastFocus: HTMLElement | null = null;
 
   const isOpen = (): boolean => document.body.classList.contains("nav-open");
-  // The menu button lives in the header, which soft navigation replaces.
+  // The toggle (the brand mark) lives in the header, which soft navigation replaces.
   const toggle = (): HTMLElement | null => document.getElementById("menu-toggle");
 
   const open = (): void => {

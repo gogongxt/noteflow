@@ -1355,6 +1355,22 @@ test('pages mark soft-navigation regions, and header controls live inside the he
   assert.ok(html.includes('data-search-open'), 'the search entry should be delegation-friendly');
 });
 
+test('the brand mark is the sidebar toggle and the name stays the home link', async () => {
+  await shared;
+  const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /<div class="brand"><button type="button" id="menu-toggle" class="icon-btn brand-toggle" data-sidebar-collapse[^>]*><img class="logo-mark"[^>]*><svg class="brand-toggle-icon"[^>]*><rect[^>]*\/><path d="M9 3v18"\/><\/svg><\/button><a class="brand-name" href="\/">/,
+    'the mark should sit inside the toggle with its hover glyph, the site name beside it as a plain link',
+  );
+  const css = fs.readFileSync(findAsset('style.css'), 'utf8');
+  assert.ok(!css.includes('.menu-toggle'), 'the standalone hamburger and its styles should be gone');
+  // On touch a tap parks :hover, which would keep the glyph over the logo.
+  assert.match(css, /@media \(hover: hover\)\s*\{\s*\.brand-toggle:hover/, 'the hover swap should be gated on a hovering pointer');
+  // Phones hide the brand name and their mark opens the drawer.
+  assert.match(html, /<nav class="sidebar-foot"[^>]*>\s*<a class="foot-home" href="\/">Home<\/a>/, 'the sidebar foot should carry the home link phones lost with the brand link');
+});
+
 test('repoUrl turns into a header GitHub link that opens off-site', async () => {
   await sharedDocs;
   // The docs profile is the one with repoUrl set; the neutral default has none.

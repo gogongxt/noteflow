@@ -71,7 +71,9 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
     tree + '\n' +
     '</nav>\n' +
     '<nav class="sidebar-foot" aria-label="Site navigation">\n' +
-    `<a href="${esc(siteUrl(ctx.site, '/archives'))}">Archives</a><a href="${esc(siteUrl(ctx.site, '/tags'))}">Tags</a><a href="${esc(siteUrl(ctx.site, '/feed.xml'))}">RSS</a>\n</nav>\n` +
+    // Phones hide the brand name and their mark opens the drawer: the home
+    // link lives here (shown on phones only).
+    `<a class="foot-home" href="${esc(siteUrl(ctx.site, '/'))}">Home</a><a href="${esc(siteUrl(ctx.site, '/archives'))}">Archives</a><a href="${esc(siteUrl(ctx.site, '/tags'))}">Tags</a><a href="${esc(siteUrl(ctx.site, '/feed.xml'))}">RSS</a>\n</nav>\n` +
     '<div class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar (drag or arrow keys)" tabindex="0" data-sidebar-resizer></div>\n' +
     '</aside>'
   );

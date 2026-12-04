@@ -16,11 +16,14 @@ function themeToggle(): string {
   );
 }
 
-function menuToggle(): string {
+// The mark doubles as the sidebar toggle: css/layout.css swaps the logo for
+// the panel glyph under the pointer or on keyboard focus.
+function brandToggle(mark: string): string {
   return (
-    '<button type="button" id="menu-toggle" class="icon-btn menu-toggle" data-sidebar-collapse aria-controls="sidebar" aria-label="Menu" title="Menu" aria-expanded="true">' +
-    '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
-    '<path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'
+    '<button type="button" id="menu-toggle" class="icon-btn brand-toggle" data-sidebar-collapse aria-controls="sidebar" aria-label="Menu" title="Menu" aria-expanded="true">' +
+    logoMark(mark) +
+    '<svg class="brand-toggle-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
+    '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 3v18"/></svg></button>'
   );
 }
 
@@ -80,7 +83,10 @@ export function header(
 ): string {
   const { kind, hasSidebar = true, hasToc = false, breadcrumbs = '' } = opts;
   const siteName = esc(ctx.site.siteName);
-  const brand = `<a class="brand" href="${esc(siteUrl(ctx.site, '/'))}" aria-label="Back to home">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
+  const home = esc(siteUrl(ctx.site, '/'));
+  const brand = hasSidebar
+    ? `<div class="brand">${brandToggle(ctx.assets.mark)}<a class="brand-name" href="${home}">${siteName}</a></div>`
+    : `<a class="brand" href="${home}" aria-label="Back to home">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
   const nav = navItems(ctx).map((n) => {
     const active = n.kinds.includes(kind) ? ' aria-current="page" class="is-active"' : '';
     return `<li><a href="${n.href}"${active}>${n.label}</a></li>`;
@@ -91,7 +97,6 @@ export function header(
     '<div id="nav-backdrop" class="nav-backdrop" hidden aria-hidden="true"></div>\n' +
     `<header class="site-header${hasSidebar ? ' has-sidebar' : ''}" data-region="header">\n` +
     '<div class="header-inner">\n' +
-    (hasSidebar ? menuToggle() + '\n' : '') +
     brand + '\n' +
     (breadcrumbs ? `<div class="header-crumbs" data-region="crumbs">${breadcrumbs}</div>\n` : '') +
     `<div class="header-actions">\n${searchTrigger(ctx.assets.searchIndex)}\n<nav class="top-nav" aria-label="Site navigation"><ul>${nav}</ul></nav>\n${repoLink(ctx.site.repoUrl)}\n</div>\n` +
