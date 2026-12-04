@@ -136,8 +136,8 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
   const cssBuf = themeCss(input.themeDir);
   const styleUrl = add(hashedName('style.css', hash8(cssBuf)), cssBuf);
 
-  // The icon set is one raster artwork at several sizes; the wide mark is the
-  // header/footer glyph, the square one is the tab/touch icon.
+  // The icon set is one square raster artwork at three sizes: the header/footer
+  // mark, the tab icon and the touch icon.
   const iconDir = path.join(input.themeDir, 'img');
   const icon = (name: string): string => {
     const buf = fs.readFileSync(path.join(iconDir, name));

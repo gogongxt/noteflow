@@ -1443,6 +1443,21 @@ test('the theme CSS ships as one concatenated sheet in layer order (style-src al
   assert.throws(() => themeCss(brokenDir), /not listed in CSS_LAYERS/);
 });
 
+test('the icon set is square; the favicon is declared at its real size', () => {
+  const sizeOf = (file: string): { width: number; height: number } => {
+    const buf = fs.readFileSync(path.join(REPO, 'themes/default/img', file));
+    assert.ok(buf.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), `${file} is not a PNG`);
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  };
+  for (const file of ['mark.png', 'favicon.png', 'apple-touch-icon.png']) {
+    const { width, height } = sizeOf(file);
+    assert.equal(width, height, `${file} must be square`);
+  }
+  const favicon = sizeOf('favicon.png');
+  const layout = fs.readFileSync(path.join(REPO, 'themes/default/layout.html'), 'utf8');
+  assert.ok(layout.includes(`sizes="${favicon.width}x${favicon.height}"`), 'layout.html must declare the favicon at its real size');
+});
+
 test('components: the docs Components section renders each built-in piece', async () => {
   await sharedDocs;
   const html = fs.readFileSync(path.join(docsDist, 'posts/9d19226c/index.html'), 'utf8');

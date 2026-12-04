@@ -107,7 +107,7 @@ export interface AssetUrls {
   favicon: string;
   /** The square touch icon for home-screen bookmarks. */
   touchIcon: string;
-  /** The wide theme mark, used by the header brand and the footer credit. */
+  /** The theme mark, used by the header brand and the footer credit. */
   mark: string;
   /** Empty when the theme ships no fonts. */
   fonts: string;

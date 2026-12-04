@@ -80,7 +80,7 @@ export function header(
 ): string {
   const { kind, hasSidebar = true, hasToc = false, breadcrumbs = '' } = opts;
   const siteName = esc(ctx.site.siteName);
-  const brand = `<a class="brand" href="${esc(siteUrl(ctx.site, '/'))}" aria-label="Back to home">${logoMark({ src: ctx.assets.mark })}<span class="brand-name">${siteName}</span></a>`;
+  const brand = `<a class="brand" href="${esc(siteUrl(ctx.site, '/'))}" aria-label="Back to home">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
   const nav = navItems(ctx).map((n) => {
     const active = n.kinds.includes(kind) ? ' aria-current="page" class="is-active"' : '';
     return `<li><a href="${n.href}"${active}>${n.label}</a></li>`;

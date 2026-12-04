@@ -133,6 +133,7 @@ a.brand-name:hover {
   flex: none;
   height: 1.5rem;
   width: auto;
+  aspect-ratio: 1;
   object-fit: contain;
 }
 
