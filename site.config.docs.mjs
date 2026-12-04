@@ -22,8 +22,10 @@ export default {
     root: 'docs',
   },
 
-  // The mark and © line link this repository; the author credit is the one
-  // config-driven piece here.
+  // The © line links this repository; the author credit is the one
+  // config-driven piece here. The default "Powered by NoteFlow" credit (mark
+  // included) also renders — this site is the project's own, so it reads
+  // naturally.
   footer: {
     copyrightUrl: 'https://github.com/gogongxt/noteflow',
     author: 'gogongxt',

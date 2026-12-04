@@ -486,7 +486,8 @@ body::before {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  /* The credit and © line form one left group; the filing number is pushed
+     to the row's right end. */
   gap: 0.4rem 1.5rem;
   max-width: calc(var(--content-w) + 2 * var(--gutter));
   margin-inline: auto;
@@ -519,11 +520,9 @@ body::before {
   color: var(--fg-subtle);
 }
 
-.foot-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1.1rem;
+.site-footer .foot-icp {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
 }
 
 .site-footer a {
@@ -538,13 +537,31 @@ body::before {
   text-underline-offset: 0.2em;
 }
 
-.foot-icp {
-  font-variant-numeric: tabular-nums;
+/* The generator credit: the theme mark + "NoteFlow", sink-quiet so it never
+   competes with the site's own © line. */
+.foot-powered {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--fg-faint);
+  white-space: nowrap;
+}
+
+.foot-powered .logo-mark {
+  height: 1.0625rem;
+}
+
+.site-footer .foot-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--fg-subtle);
+  font-weight: 500;
 }
 
 @media (max-width: 767.98px) {
-  /* Stacked: identity, then the filing number and credit — one line each
-     would crowd the phone's width. */
+  /* Stacked: credit, identity, then the filing number — one line each would
+     crowd the phone's width. */
   .foot-row {
     flex-direction: column;
     align-items: flex-start;
@@ -552,9 +569,12 @@ body::before {
     padding-block: 1.1rem;
   }
 
-  .foot-identity,
-  .foot-meta {
+  .foot-identity {
     gap: 0.35rem 0.9rem;
+  }
+
+  .site-footer .foot-icp {
+    margin-inline-start: 0;
   }
 }
 

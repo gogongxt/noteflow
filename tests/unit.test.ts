@@ -1603,15 +1603,21 @@ test('footer: the theme mark, the linked © line and the author credit, all opti
 
   const plain = footer(ctx(base));
   assert.ok(plain.startsWith('<footer class="site-footer" data-region="footer">'), 'the footer is a semantic, swappable region');
-  // Without copyrightUrl the whole © line — mark and text — is the project link.
+  // Without copyrightUrl the © line is this project's link; the mark is not on it.
+  assert.ok(
+    plain.includes('<a class="foot-copy" href="https://github.com/gogongxt/noteflow" target="_blank" rel="noopener noreferrer">© 2026 my notes</a>'),
+    plain,
+  );
+  assert.ok(plain.indexOf('logo-mark') < plain.indexOf('foot-copy'), 'the © line carries no mark: the mark belongs to the leading credit');
+  // The generator credit opens the row with the theme mark and the name as one
+  // target.
   assert.ok(
     plain.includes(
-      '<a class="foot-copy" href="https://github.com/gogongxt/noteflow" target="_blank" rel="noopener noreferrer"><img class="logo-mark" src="/static/img/mark.abc12345.png"',
+      '<span class="foot-powered">Powered by <a class="foot-project" href="https://github.com/gogongxt/noteflow" target="_blank" rel="noopener noreferrer"><img class="logo-mark" src="/static/img/mark.abc12345.png" alt="" decoding="async">NoteFlow</a></span>',
     ),
     plain,
   );
-  assert.ok(plain.includes('© 2026 my notes</a>'), plain);
-  assert.ok(!plain.includes('noteflow</a>') && !plain.includes('foot-by') && !plain.includes('foot-icp'), plain);
+  assert.ok(!plain.includes('foot-by') && !plain.includes('foot-icp'), plain);
 
   // since → a year range; a custom template interpolates year and site.
   const ranged = footer(ctx({ ...base, footer: { since: 2024, copyright: 'Copyright {year} · {site}' } }));
@@ -1619,18 +1625,29 @@ test('footer: the theme mark, the linked © line and the author credit, all opti
   assert.ok(footer(ctx({ ...base, footer: { since: 2026 } })).includes('© 2026 my notes'), 'a current-year since stays one year');
 
   // A configured copyrightUrl still wins: a site path gains the base path,
-  // another host opens a new tab, and the mark rides inside the same link.
+  // another host opens a new tab. The mark stays on the generator credit.
   const prefixed = footer(ctx({ ...base, url: 'https://user.github.io/noteflow', footer: { copyrightUrl: '/about' } }));
-  assert.ok(prefixed.includes('<a class="foot-copy" href="/noteflow/about">'), prefixed);
-  assert.ok(prefixed.includes('© 2026 my notes</a>'), prefixed);
-  assert.ok(prefixed.includes('<img class="logo-mark"'), 'the mark rides inside the linked © line');
+  assert.ok(prefixed.includes('<a class="foot-copy" href="/noteflow/about">© 2026 my notes</a>'), prefixed);
+  assert.ok(prefixed.includes('<img class="logo-mark"'), 'the mark stays on the generator credit');
   const sameHost = footer(ctx({ ...base, url: 'https://user.github.io/noteflow', footer: { copyrightUrl: 'https://user.github.io/noteflow/archives' } }));
   assert.ok(sameHost.includes('<a class="foot-copy" href="https://user.github.io/noteflow/archives">'), 'same-host links stay in the tab');
   const offsite = footer(ctx({ ...base, footer: { copyrightUrl: 'https://pandoc.org' } }));
   assert.ok(offsite.includes('<a class="foot-copy" href="https://pandoc.org" target="_blank" rel="noopener noreferrer">'), offsite);
-  // credit: false keeps the © line but drops the mark.
-  const noMark = footer(ctx({ ...base, footer: { copyrightUrl: '/about', credit: false } }));
-  assert.ok(!noMark.includes('logo-mark') && noMark.includes('<a class="foot-copy" href="/about">© 2026 my notes</a>'), noMark);
+  // credit: false keeps the © line as a text link but drops the mark and the
+  // generator credit.
+  const noCredit = footer(ctx({ ...base, footer: { copyrightUrl: '/about', credit: false } }));
+  assert.ok(!noCredit.includes('logo-mark') && noCredit.includes('<a class="foot-copy" href="/about">© 2026 my notes</a>'), noCredit);
+  assert.ok(!noCredit.includes('foot-powered') && !noCredit.includes('NoteFlow'), 'credit: false drops the generator credit');
+  // Without copyrightUrl a creditless © line is plain text, unlinked.
+  const unlinked = footer(ctx({ ...base, footer: { credit: false } }));
+  assert.ok(unlinked.includes('<span class="foot-copy">© 2026 my notes</span>') && !unlinked.includes('github.com/gogongxt/noteflow'), unlinked);
+  // The credit leads the row, the © line follows it on the left, and the
+  // filing number closes the row on the right.
+  const both = footer(ctx({ ...base, footer: { icp: 'X' } }));
+  assert.ok(
+    both.indexOf('foot-powered') < both.indexOf('foot-copy') && both.indexOf('foot-copy') < both.indexOf('foot-icp'),
+    both,
+  );
 
   // By <author>, optionally linked; unset renders nothing.
   assert.ok(footer(ctx({ ...base, footer: { author: 'gogongxt' } })).includes('<span class="foot-by">By gogongxt</span>'));

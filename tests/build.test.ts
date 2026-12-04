@@ -1483,10 +1483,15 @@ test('every page ends in a footer region; the docs profile adds the author credi
     const html = fs.readFileSync(path.join(dist, rel), 'utf8');
     assert.ok(/<footer class="site-footer" data-region="footer">/.test(html), `${rel} is missing the footer region`);
     assert.ok(html.indexOf('</main>') < html.indexOf('<footer class="site-footer"'), `${rel}: the footer must follow the main content`);
-    // The neutral profile: one linked © line carrying the theme mark, nothing else.
+    // The neutral profile: a linked © line, and the generator credit holding
+    // the theme mark next to the name, nothing else.
     assert.ok(
-      /<a class="foot-copy" href="https:\/\/github\.com\/gogongxt\/noteflow" target="_blank" rel="noopener noreferrer"><img class="logo-mark"[\s\S]*© \d{4} my notes<\/a>/.test(html),
-      `${rel}: the default © line should link this project as a whole`,
+      /<a class="foot-copy" href="https:\/\/github\.com\/gogongxt\/noteflow" target="_blank" rel="noopener noreferrer">© \d{4} my notes<\/a>/.test(html),
+      `${rel}: the default © line should link this project`,
+    );
+    assert.ok(
+      /<span class="foot-powered">Powered by <a class="foot-project" href="https:\/\/github\.com\/gogongxt\/noteflow" target="_blank" rel="noopener noreferrer"><img class="logo-mark"[\s\S]*NoteFlow<\/a><\/span>/.test(html),
+      `${rel}: the generator credit should carry the mark and link this project`,
     );
     assert.ok(!html.includes('foot-by') && !html.includes('foot-icp') && !html.includes('Built with'), `${rel}: nothing else is configured`);
   }

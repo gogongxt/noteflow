@@ -45,8 +45,9 @@ export default {
   //   root: 'docs',          // where the content dir sits in the repo; '' when it is the repo root
   // },
 
-  // Footer: omit the block for the theme mark, "© <year> <siteName>" and the
-  // author line. Every field is optional and renders only when set.
+  // Footer: omit the block for "© <year> <siteName>", the "Powered by NoteFlow"
+  // credit and the author line. Every field is optional and renders only when
+  // set; the generator credit is the only piece on by default.
   // footer: {
   //   copyright: '© {year} {site}',      // {year} and {site} are filled in
   //   since: 2024,                       // makes the year a 2024–<this year> range
@@ -54,7 +55,7 @@ export default {
   //   author: 'you',                     // renders "By you" after the © line
   //   authorUrl: 'https://github.com/you',
   //   icp: '京ICP备00000000号',        // 备案号, linked to beian.miit.gov.cn
-  //   credit: false,                     // drop the mark and the project link
+  //   credit: false,                     // drop "Powered by NoteFlow" and its links
   // },
 
   // Comments via GitHub Discussions: add a giscus block (repo, repoId, …)

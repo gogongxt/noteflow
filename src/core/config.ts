@@ -53,8 +53,8 @@ export interface SyncConfig {
   proxy?: string;
 }
 
-/** The site footer: one line of identity on the left, the filing number on the
- *  right. Every piece renders only when configured. */
+/** The site footer: the credit and identity on the left, the filing number on
+ *  the right. Every piece renders only when configured. */
 export interface FooterConfig {
   /** The © line; `{year}` becomes the build year (a `since`–year range when
    *  `since` is set), `{site}` the site name. Defaults to `© {year} {site}`. */
@@ -71,7 +71,8 @@ export interface FooterConfig {
   icp?: string;
   /** Override the ICP link target. */
   icpUrl?: string;
-  /** The theme mark and the © line's link back to this project; on by default. */
+  /** The "Powered by NoteFlow" credit (theme mark + name) and the © line's
+   *  link back to this project; on by default. */
   credit?: boolean;
 }
 

@@ -82,7 +82,7 @@ then a cold verification: nothing read, nothing written.
 
 # Footer
 
-Every page ends in one quiet line: the theme mark, the copyright line, an optional author credit, and the filing number on the right. Without configuration the © line reads `© <year> <siteName>` and links this project as a whole — mark and text are one target. The `footer` block changes any of those pieces:
+Every page ends in one quiet line: the "Powered by NoteFlow" credit carrying the theme mark, then the copyright line and an optional author credit on the left, with the filing number at the right end. Without configuration the © line reads `© <year> <siteName>` and links this project. The `footer` block changes any of those pieces:
 
 ```ts
 footer: {
@@ -93,7 +93,7 @@ footer: {
   authorUrl: 'https://github.com/you',
   icp: '京ICP备00000000号',        // 备案号, linked to beian.miit.gov.cn
   icpUrl: 'https://beian.miit.gov.cn/',  // optional: point the 备案 link elsewhere
-  credit: false,                  // drop the mark and the project link
+  credit: false,                  // drop "Powered by NoteFlow" and its links
 },
 ```
 
@@ -101,8 +101,8 @@ footer: {
 - `copyrightUrl` and `authorUrl` accept `/site/paths` and `http(s)://`, `mailto:` and `tel:` URLs. Off-site links open in a new tab, matching the link policy used throughout the site.
 - `author` renders `By <name>`, optionally linked; unset renders nothing.
 - `icp` prints the filing number and links it to the MIIT query page. Set `icpUrl` if your filing is queried at another address.
-- Without `copyrightUrl` the whole © line (mark included) links this project; setting it retargets that one link.
-- `credit: false` drops the mark; the © text then renders as plain, unlinked text.
+- Without `copyrightUrl` the © line links this project; setting it retargets that one link.
+- `credit` is on by default and renders `Powered by NoteFlow` — the theme mark and the name as one link back to this project — leading the row. `credit: false` drops that credit and the mark with it; an unconfigured © line then renders as plain text.
 
 Footer links are audited like every other link: a site path must exist in the output, and an off-site link without a new-tab target fails the build.
 
