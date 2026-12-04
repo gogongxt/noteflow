@@ -41,7 +41,11 @@ export function initTree(): void {
     if (k) save({ ...readOpen(), [k]: d.open });
   };
 
-  // The title is a link *and* the group's opener; the caret only expands.
+  const isCurrent = (d: HTMLDetailsElement): boolean =>
+    !!d.querySelector(':scope > summary > .tree-link[aria-current="page"]');
+
+  // A title click on a group that is not the current page follows the link and
+  // opens the group; on the current page it toggles.
   sidebar.addEventListener("click", (e) => {
     const target = e.target as Element | null;
     if (!target) return;
@@ -52,7 +56,20 @@ export function initTree(): void {
       toggle(d);
       return;
     }
-    if (!target.closest("summary > .tree-link") || e.button !== 0) return;
+    const link = target.closest("summary > .tree-link");
+    if (!link) {
+      if (target.closest("summary > .tree-label") || target === d.querySelector(":scope > summary")) {
+        e.preventDefault();
+        toggle(d);
+      }
+      return;
+    }
+    if (e.button !== 0) return;
+    if (isCurrent(d)) {
+      e.preventDefault();
+      toggle(d);
+      return;
+    }
     if (!d.open) open(d);
   });
 
