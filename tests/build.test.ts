@@ -1382,12 +1382,8 @@ test('the soft-navigation module ships with the build: config injected, static i
 
   const spa = fs.readFileSync(spaFile, 'utf8');
   assert.ok(!spa.includes('__NOTEFLOW_SPA_CONFIG__'), 'the config placeholder in spa.js was not replaced');
-  // With --skip-mermaid there are no diagrams, so the URL is legitimately empty.
-  assert.match(
-    spa,
-    /"diagramsCss":\s*"(?:\/static\/diagrams\.[0-9a-f]{8}\.css)?"/,
-    'spa.js diagramsCss is neither empty nor a hashed URL',
-  );
+  // A root build carries no base path.
+  assert.match(spa, /"basePath":\s*""/, 'spa.js basePath was not injected');
   assert.ok(spa.includes('[data-nav-spinner]'), 'spa.js should drive the header loading indicator');
   assert.ok(!/interface\s|^type\s+\w+\s*=/m.test(spa), 'browser scripts must not contain type declarations');
 });

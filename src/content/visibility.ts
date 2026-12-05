@@ -145,6 +145,7 @@ function collect(node: TreeNode, out: Page[]): void {
       // Absent field means enabled; a wrong type fails the build rather than silently loosening.
       comments: st.data.comments == null || declared(st.data.comments, 'comments', pageRelOf(node)) === true,
       childPages: [],
+      diagrams: false,
       content: st.content,
       raw: st.raw,
       data: st.data,

@@ -54,6 +54,9 @@ interface PageBase {
   /** Public child pages, surfaced through grouping nodes; empty for leaves.
    *  Filled after conversion in the pipeline. */
   childPages: Page[];
+  /** The page carries a rendered mermaid diagram, so it alone links the
+   *  diagram stylesheet. Filled after conversion in the pipeline. */
+  diagrams: boolean;
 }
 
 export interface Page extends PageBase {

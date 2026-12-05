@@ -124,7 +124,7 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
   if (!spaSource.includes(SPA_DEFINE + SPA_PLACEHOLDER)) {
     throw new Error(`spa.ts is missing the ${SPA_DEFINE}${SPA_PLACEHOLDER} placeholder; soft-navigation config cannot be injected`);
   }
-  sources.set('spa.js', spaSource.replace(SPA_DEFINE + SPA_PLACEHOLDER, SPA_DEFINE + JSON.stringify({ diagramsCss: diagramsUrl, basePath: input.basePath }, null, 2)));
+  sources.set('spa.js', spaSource.replace(SPA_DEFINE + SPA_PLACEHOLDER, SPA_DEFINE + JSON.stringify({ basePath: input.basePath }, null, 2)));
 
   const renamed = new Map<string, string>();
   const urls = new Map<string, string>();

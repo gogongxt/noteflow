@@ -165,6 +165,7 @@ export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
     canonical: absUrl(ctx.site, page.href),
     breadcrumbs: crumbsFor(ctx, page),
     hasToc: !!toc,
+    diagrams: page.diagrams,
   });
 }
 
@@ -182,6 +183,9 @@ interface ShellOpts {
   breadcrumbs: string;
   robots?: string;
   hasToc?: boolean;
+  /** The page carries a rendered diagram and so links the diagram stylesheet;
+   *  on every other page that sheet would only block first paint. */
+  diagrams?: boolean;
 }
 
 export function pageShell(ctx: SiteCtx, theme: Theme, opts: ShellOpts): string {
@@ -200,7 +204,7 @@ export function pageShell(ctx: SiteCtx, theme: Theme, opts: ShellOpts): string {
     csp_meta: ctx.site.cspMeta ? CSP_META_TAG : '',
     feed_url: esc(siteUrl(ctx.site, '/feed.xml')),
     fonts_css: a.fonts ? `<link rel="stylesheet" href="${esc(a.fonts)}">\n` : '',
-    diagrams_css: a.diagrams ? `<link rel="stylesheet" href="${esc(a.diagrams)}">\n` : '',
+    diagrams_css: opts.diagrams && a.diagrams ? `<link rel="stylesheet" href="${esc(a.diagrams)}">\n` : '',
     style_css: esc(a.style),
     favicon: esc(a.favicon),
     touch_icon: esc(a.touchIcon),

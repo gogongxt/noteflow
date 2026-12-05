@@ -7,8 +7,6 @@ import { revealAnchor } from "./tabs.js";
 import { revealCodeFold } from "./code-block.js";
 
 interface SpaConfig {
-  /** Content-hashed diagram stylesheet, added under `<head>` on demand. */
-  diagramsCss?: string;
   /** URL-space base path ('' or '/repo'); internal URLs carry it. */
   basePath?: string;
 }
@@ -224,20 +222,36 @@ function runInlineScripts(): void {
   }
 }
 
-function ensureStyles(root: Document): void {
-  for (const link of root.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')) {
-    const href = link.getAttribute("href");
-    if (!href || document.querySelector(`link[rel="stylesheet"][href="${CSS.escape(href)}"]`)) continue;
-    document.head.appendChild(document.importNode(link, true));
-  }
-  // Only a first soft navigation *into* a diagram page adds the stylesheet.
-  const needsDiagrams = !!root.querySelector(".post-body svg[data-mmd]");
-  if (needsDiagrams && CONFIG.diagramsCss && !document.querySelector(`link[href="${CSS.escape(CONFIG.diagramsCss)}"]`)) {
+/** Stylesheets the next page needs and this document lacks. Only a diagram
+ *  page has one to add (its diagram sheet, linked by that page alone); it goes
+ *  in before the swap and is waited for, so diagrams never paint unstyled —
+ *  but not forever: a sheet that fails must not hold the navigation. */
+const SHEET_WAIT_MS = 4000;
+
+function ensureStyles(root: Document): Promise<void> {
+  const loading: Promise<void>[] = [];
+  const add = (href: string): void => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = CONFIG.diagramsCss;
+    link.href = href;
+    loading.push(
+      new Promise<void>((resolve) => {
+        const done = (): void => {
+          clearTimeout(timer);
+          resolve();
+        };
+        const timer = window.setTimeout(done, SHEET_WAIT_MS);
+        link.addEventListener("load", done, { once: true });
+        link.addEventListener("error", done, { once: true });
+      }),
+    );
     document.head.appendChild(link);
+  };
+  for (const link of root.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')) {
+    const href = link.getAttribute("href");
+    if (href && !document.querySelector(`link[rel="stylesheet"][href="${CSS.escape(href)}"]`)) add(href);
   }
+  return Promise.all(loading).then(() => undefined);
 }
 
 /** Swapped-in note widgets (<script src> under main) are inert — importNode
@@ -288,6 +302,7 @@ async function navigate(url: URL, opts: { replace?: boolean; pop?: boolean } = {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const root = parsePage(await res.text());
+    await ensureStyles(root);
 
     const main = document.getElementById("main");
     const nextMain = root.getElementById("main");
@@ -307,7 +322,6 @@ async function navigate(url: URL, opts: { replace?: boolean; pop?: boolean } = {
     setHeader(root);
     setFooter(root);
     setCurrentInSidebar(root);
-    ensureStyles(root);
     runWidgetScripts();
 
     // Hooks reshape the layout (table wrappers, tab panels): run before measuring.

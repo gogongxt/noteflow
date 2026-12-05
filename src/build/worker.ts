@@ -112,6 +112,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
     }
 
     page.html = applyMermaid(render.html, page, w.mermaid);
+    page.diagrams = [...(w.mermaid.sourceByPage.get(page.relPath) ?? [])].some(([key]) => !!w.mermaid.rendered.get(key)?.svg);
     page.toc = render.toc;
     for (const s of render.csp.styles) w.inlineStyles.add(s);
     for (const s of render.csp.scripts) w.inlineScripts.add(s);
