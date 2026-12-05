@@ -1,3 +1,5 @@
+import { uiStrings } from "./strings.js";
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ID_PREFIX = "mv-";
 const ZOOM_MIN = 0.1;
@@ -90,7 +92,7 @@ function collectItems(): Item[] {
     renameIds(thumb);
     items.push({
       kind: "diagram",
-      label: caption || "Diagram",
+      label: caption || uiStrings().diagram,
       width,
       height,
       origin: svg,
@@ -113,7 +115,7 @@ function collectItems(): Item[] {
     thumb.decoding = "async";
     items.push({
       kind: "image",
-      label: img.alt?.trim() || "Image",
+      label: img.alt?.trim() || uiStrings().image,
       width: img.naturalWidth || attr("width") || Math.round(box.width) || 1200,
       height: img.naturalHeight || attr("height") || Math.round(box.height) || 800,
       origin: img,
@@ -154,7 +156,7 @@ export function initMediaViewer(): () => void {
   overlay.hidden = true;
   overlay.setAttribute("role", "dialog");
   overlay.setAttribute("aria-modal", "true");
-  overlay.setAttribute("aria-label", "Media viewer");
+  overlay.setAttribute("aria-label", uiStrings().mediaViewer);
 
   const stage = document.createElement("div");
   stage.className = "mv-stage";
@@ -163,12 +165,12 @@ export function initMediaViewer(): () => void {
   const rail = document.createElement("div");
   rail.className = "mv-rail";
   rail.setAttribute("role", "tablist");
-  rail.setAttribute("aria-label", "Media on this page");
+  rail.setAttribute("aria-label", uiStrings().mediaOnPage);
 
   const toolbar = document.createElement("div");
   toolbar.className = "mv-bar";
   toolbar.setAttribute("role", "toolbar");
-  toolbar.setAttribute("aria-label", "Viewer actions");
+  toolbar.setAttribute("aria-label", uiStrings().viewerActions);
 
   const counter = document.createElement("span");
   counter.className = "mv-count";
@@ -187,15 +189,17 @@ export function initMediaViewer(): () => void {
     return b;
   };
 
-  const closeBtn = makeButton("mv-btn mv-close", "Close (Esc)", ICON.close);
-  const zoomOutBtn = makeButton("mv-btn", "Zoom out (-)", ICON.zoomOut);
-  const zoomInBtn = makeButton("mv-btn", "Zoom in (+)", ICON.zoomIn);
-  const fitBtn = makeButton("mv-btn", "Fit to window (0)", ICON.fit);
-  const copyBtn = makeButton("mv-btn", "Copy selection (or diagram source)", ICON.copy);
-  const downloadBtn = makeButton("mv-btn", "Download", ICON.download);
-  const rotateBtn = makeButton("mv-btn", "Rotate 90° (R)", ICON.rotate);
-  const prevBtn = makeButton("mv-btn mv-prev", "Previous (←)", ICON.prev);
-  const nextBtn = makeButton("mv-btn mv-next", "Next (→)", ICON.next);
+  // The English label stays at the call site; `label` swaps in the site table.
+  const label = (key: keyof ReturnType<typeof uiStrings>, fallback: string): string => uiStrings()[key] || fallback;
+  const closeBtn = makeButton("mv-btn mv-close", label("closeEsc", "Close (Esc)"), ICON.close);
+  const zoomOutBtn = makeButton("mv-btn", label("zoomOut", "Zoom out (-)"), ICON.zoomOut);
+  const zoomInBtn = makeButton("mv-btn", label("zoomIn", "Zoom in (+)"), ICON.zoomIn);
+  const fitBtn = makeButton("mv-btn", label("fitWindow", "Fit to window (0)"), ICON.fit);
+  const copyBtn = makeButton("mv-btn", label("copySelection", "Copy selection (or diagram source)"), ICON.copy);
+  const downloadBtn = makeButton("mv-btn", label("download", "Download"), ICON.download);
+  const rotateBtn = makeButton("mv-btn", label("rotate90", "Rotate 90° (R)"), ICON.rotate);
+  const prevBtn = makeButton("mv-btn mv-prev", label("prevMedia", "Previous (←)"), ICON.prev);
+  const nextBtn = makeButton("mv-btn mv-next", label("nextMedia", "Next (→)"), ICON.next);
 
   toolbar.append(zoomOutBtn, zoomInBtn, fitBtn, rotateBtn, copyBtn, downloadBtn);
   stage.append(toolbar, prevBtn, nextBtn);
@@ -670,7 +674,7 @@ export function initMediaViewer(): () => void {
     host.dataset.zoomable = "";
     host.tabIndex = 0;
     host.setAttribute("role", "button");
-    host.setAttribute("aria-label", items[at].kind === "diagram" ? "Zoom in on diagram" : "Zoom in on image");
+    host.setAttribute("aria-label", items[at].kind === "diagram" ? uiStrings().zoomDiagram : uiStrings().zoomImage);
 
     host.addEventListener("click", () => {
       // A finished text selection lands here as a click; copying must not open.

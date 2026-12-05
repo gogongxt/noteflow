@@ -722,6 +722,9 @@ test('CSP constraints: every inline <style>/<script>/handler in the output is co
     assert.ok(!/\sstyle="/i.test(shell), `${rel} page shell contains an inline style`);
     for (const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
       if (/\ssrc=/.test(m[1])) continue; // a self-hosted src script needs no hash
+      // An inert data block (JSON-LD, the ui-strings table) is not executed and
+      // is not hashed; audit.ts skips the same types via INERT_SCRIPT_TYPE.
+      if (/\stype="(?:application\/(?:ld\+)?json|importmap|text\/plain)"/i.test(m[1])) continue;
       assert.ok(scriptHashes.has(sha(m[2])), `${rel}: inline script body not covered by the CSP hashes: ${m[2].slice(0, 80)}`);
       checked.scripts++;
     }
@@ -900,7 +903,6 @@ suite('build variants', { concurrency: 6 }, () => {
     assert.equal(plain.status, 0, plain.stderr);
     assert.ok(!created('Plain note').includes('public:'), 'a page with no flag is published; nothing is written');
     assert.match(plain.stdout, /Published by default/);
-
     const explicit = create(['Explicit note', '--public']);
     assert.equal(explicit.status, 0, explicit.stderr);
     assert.ok(!created('Explicit note').includes('public:'), '--public is the default, so nothing is written either');

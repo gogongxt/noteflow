@@ -10,6 +10,7 @@ import { CACHE_DIRS } from '../core/caches.ts';
 import { ICON_CHECK_D, ICON_COPY_D } from './code-blocks.ts';
 import type { MermaidConfig, MermaidTheme } from '../core/config.ts';
 import type { Page } from '../core/types.ts';
+import { strings, type UiStrings } from '../site/strings.ts';
 
 // Label metrics come from the theme's sans family, else the system stack.
 const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
@@ -203,44 +204,44 @@ export interface RenderedDiagram {
 type Rendered = Omit<RenderedDiagram, 'key'>;
 type InPageResult = Rendered & { error?: string };
 
-function copyButton(): string {
+function copyButton(t: UiStrings = strings('en')): string {
   return (
-    '<button class="code-copy" type="button" title="Copy source">' +
+    `<button class="code-copy" type="button" title="${escapeAttr(t.copySource)}">` +
     `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON_COPY_D}"/></svg>` +
     `<svg viewBox="0 0 24 24" aria-hidden="true" class="icon-done"><path d="${ICON_CHECK_D}"/></svg>` +
-    '<span class="code-copy-label">Copy</span></button>'
+    `<span class="code-copy-label">${escapeHtml(t.copy)}</span></button>`
   );
 }
 
 /** Same classes as a fenced code block, so article.ts's copy handler picks it
  *  up without knowing diagrams exist. */
-function sourcePanel(key: string, source: string, note = ''): string {
+function sourcePanel(key: string, source: string, note = '', t: UiStrings = strings('en')): string {
   return (
     `<div class="sourceCode diagram-source" id="diagram-src-${escapeAttr(key)}">` +
     (note ? `<p class="diagram-error-note">${escapeHtml(note)}</p>` : '') +
     '<div class="code-wrap"><div class="code-head"><span class="code-lang">mermaid</span>' +
-    `${copyButton()}</div><pre><code>${escapeHtml(source.trim())}</code></pre></div>` +
+    `${copyButton(t)}</div><pre><code>${escapeHtml(source.trim())}</code></pre></div>` +
     '</div>'
   );
 }
 
-function viewTabs(key: string): string {
+function viewTabs(key: string, t: UiStrings = strings('en')): string {
   const tab = (view: 'diagram' | 'source', label: string): string =>
     `<button class="diagram-tab" type="button" data-view="${view}" ` +
-    `aria-controls="diagram-src-${escapeAttr(key)}" aria-pressed="${view === 'diagram'}">${label}</button>`;
-  return `<div class="diagram-tools" role="group" aria-label="Diagram view">${tab('diagram', 'Diagram')}${tab('source', 'Source')}</div>`;
+    `aria-controls="diagram-src-${escapeAttr(key)}" aria-pressed="${view === 'diagram'}">${escapeHtml(label)}</button>`;
+  return `<div class="diagram-tools" role="group" aria-label="${escapeAttr(t.diagramView)}">${tab('diagram', t.diagram)}${tab('source', t.source)}</div>`;
 }
 
 export function figureHtml(
-  { key, caption, svg, source, type = '' }: { key: string; caption: string; svg: string; source: string; type?: string },
+  { key, caption, svg, source, type = '', t = strings('en') }: { key: string; caption: string; svg: string; source: string; type?: string; t?: UiStrings },
 ): string {
   const cap = caption.trim();
   const tagged = type ? svg.replace('<svg ', `<svg data-mmdt="${escapeAttr(type)}" `) : svg;
   return (
     `<figure class="diagram" id="diagram-${escapeAttr(key)}" data-view="diagram">\n` +
-    viewTabs(key) + '\n' +
+    viewTabs(key, t) + '\n' +
     `<div class="diagram-frame" data-mermaid-key="${escapeAttr(key)}">${tagged}</div>\n` +
-    sourcePanel(key, source) + '\n' +
+    sourcePanel(key, source, '', t) + '\n' +
     (cap ? `<figcaption class="diagram-caption">${escapeHtml(cap)}</figcaption>\n` : '') +
     '</figure>'
   );
@@ -794,11 +795,11 @@ async function renderInPage({
   return results;
 }
 
-export function sourceFigure(key: string, caption: string, source: string): string {
+export function sourceFigure(key: string, caption: string, source: string, t: UiStrings = strings('en')): string {
   const cap = caption.trim();
   return (
     `<figure class="diagram diagram-unrendered" id="diagram-${escapeAttr(key)}">\n` +
-    sourcePanel(key, source, 'Diagram not prerendered (mermaid was skipped at build time); source below:') + '\n' +
+    sourcePanel(key, source, t.diagramNotRendered, t) + '\n' +
     (cap ? `<figcaption class="diagram-caption">${escapeHtml(cap)}</figcaption>\n` : '') +
     '</figure>'
   );
@@ -813,6 +814,7 @@ export interface MermaidState {
   sourceByPage: Map<string, Map<string, MermaidBlock>>;
   captionOf: (key: string) => string;
   typeOf: Map<string, string>;
+  t: UiStrings;
 }
 
 export async function prepareMermaid(opts: {
@@ -824,8 +826,10 @@ export async function prepareMermaid(opts: {
   cacheDir: string;
   mermaid?: MermaidConfig;
   strict: boolean;
+  /** The interface's text; defaults to English when a caller omits it. */
+  strings?: UiStrings;
 }): Promise<MermaidState> {
-  const { pages, themeDir, mermaidBin, noMermaid, root, cacheDir, mermaid = {} } = opts;
+  const { pages, themeDir, mermaidBin, noMermaid, root, cacheDir, mermaid = {}, strings: t = strings('en') } = opts;
   const blocks: MermaidBlock[] = [];
   const sourceByPage = new Map<string, Map<string, MermaidBlock>>();
   const captionByKey = new Map<string, string>();
@@ -878,6 +882,7 @@ export async function prepareMermaid(opts: {
     sourceByPage,
     captionOf,
     typeOf: merged.typeOf,
+    t,
   };
 }
 
@@ -887,13 +892,14 @@ export function applyMermaid(body: string, page: Page, m: MermaidState): string 
   return body.replace(/<div class="mermaid-host"[^>]*data-mermaid-key="([^"]+)"[^>]*>\s*<\/div>/g, (whole, key: string) => {
     const diagram = m.rendered.get(key);
     if (!diagram) return whole;
-    if (!diagram.svg) return sourceFigure(key, m.captionOf(key), m.sourceByPage.get(page.relPath)?.get(key)?.source ?? '');
+    if (!diagram.svg) return sourceFigure(key, m.captionOf(key), m.sourceByPage.get(page.relPath)?.get(key)?.source ?? '', m.t);
     return figureHtml({
       key,
       caption: m.captionOf(key),
       svg: diagram.svg,
       source: m.sourceByPage.get(page.relPath)?.get(key)?.source ?? '',
       type: m.typeOf.get(key),
+      t: m.t,
     });
   });
 }

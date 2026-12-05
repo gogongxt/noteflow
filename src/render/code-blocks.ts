@@ -4,6 +4,7 @@
 // need one. The clamp itself is CSS (html[data-js] + .code-fold), so no
 // scripting means every block renders in full.
 import { append, classesOf, dropAttr, element, getAttr, setAttr, SVG_NS, text, type P5Any } from '../core/dom.ts';
+import { fill, strings, type UiStrings } from '../site/strings.ts';
 
 export const ICON_COPY_D = 'M9 9h10v10H9z M5 15V5h10';
 export const ICON_CHECK_D = 'M5 12.5l4.5 4.5L19 7.5';
@@ -34,15 +35,15 @@ function codeLangOf(pre: P5Any): string {
   return '';
 }
 
-export function copyButton(withLabel: boolean): P5Any {
+export function copyButton(withLabel: boolean, t: UiStrings = strings('en')): P5Any {
   const btn = element('button', 'code-copy');
   setAttr(btn, 'type', 'button');
-  setAttr(btn, 'title', 'Copy code');
+  setAttr(btn, 'title', t.copyCode);
   append(btn, svgIcon(ICON_COPY_D));
   append(btn, svgIcon(ICON_CHECK_D, 'icon-done'));
   if (withLabel) {
     const btnLabel = element('span', 'code-copy-label');
-    text(btnLabel, 'Copy');
+    text(btnLabel, t.copy);
     append(btn, btnLabel);
   }
   return btn;
@@ -61,15 +62,15 @@ function lineCountOf(pre: P5Any): number {
   return t ? t.split('\n').length : 0;
 }
 
-function foldBar(lines: number): P5Any {
+function foldBar(lines: number, t: UiStrings): P5Any {
   const bar = element('div', 'code-fold-bar');
   const btn = element('button', 'code-fold-btn');
   setAttr(btn, 'type', 'button');
   setAttr(btn, 'aria-expanded', 'false');
   const more = element('span', 'code-fold-more');
-  text(more, `Show all ${lines} lines`);
+  text(more, fill(t.showAllLines, { n: lines }));
   const less = element('span', 'code-fold-less');
-  text(less, 'Collapse');
+  text(less, t.collapseCode);
   append(btn, more);
   append(btn, less);
   append(btn, svgIcon(ICON_CHEVRON_D, 'code-fold-chev'));
@@ -78,7 +79,7 @@ function foldBar(lines: number): P5Any {
 }
 
 /** Language-less blocks become `code-plain` cards with a corner copy button. */
-export function normalizeCodeBlock(pre: P5Any): void {
+export function normalizeCodeBlock(pre: P5Any, t: UiStrings = strings('en')): void {
   const parent = pre.parentNode;
   const kids = parent?.childNodes;
   if (!kids) return;
@@ -114,17 +115,17 @@ export function normalizeCodeBlock(pre: P5Any): void {
       text(label, lang);
       append(head, label);
     }
-    append(head, copyButton(true));
+    append(head, copyButton(true, t));
     append(wrap, head);
   } else {
-    append(wrap, copyButton(false));
+    append(wrap, copyButton(false, t));
   }
   append(wrap, pre);
 
   const lines = lineCountOf(pre);
   if (lines >= FOLD_MIN_LINES) {
     setAttr(box, 'class', [...classesOf(box), 'code-fold'].join(' '));
-    append(wrap, foldBar(lines));
+    append(wrap, foldBar(lines, t));
   }
 
   boxKids[boxKids.indexOf(pre)] = wrap;

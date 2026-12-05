@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hash8, hashedName, staticUrl } from '../core/util.ts';
 import type { AssetUrls } from '../core/types.ts';
+import { strings } from '../site/strings.ts';
 
 interface StaticBundle {
   /** dist-relative path → bytes (URLs under `/static/`). */
@@ -40,6 +41,14 @@ interface StaticInput {
 /** `define` as an inline expression so a literal assignment is never rewritten. */
 const SPA_DEFINE = 'const __SPA__ = ';
 const SPA_PLACEHOLDER = '__NOTEFLOW_SPA_CONFIG__';
+
+/** The client's English fallback table, from the same source the server uses.
+ *  A JS string literal holding JSON text (the module parses it once); `<` is
+ *  escaped so no value can close an inline script. */
+const UI_STRINGS_PLACEHOLDER = '"__NOTEFLOW_UI_STRINGS__"';
+export function uiStringsJson(): string {
+  return JSON.stringify(JSON.stringify(strings('en')).replace(/</g, '\\u003c'));
+}
 
 /** Every js/*.ts module, keyed by emitted base name (directory-derived). */
 function moduleSources(jsDir: string, strip: (source: string) => string): Map<string, string> {
@@ -125,6 +134,13 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
     throw new Error(`spa.ts is missing the ${SPA_DEFINE}${SPA_PLACEHOLDER} placeholder; soft-navigation config cannot be injected`);
   }
   sources.set('spa.js', spaSource.replace(SPA_DEFINE + SPA_PLACEHOLDER, SPA_DEFINE + JSON.stringify({ basePath: input.basePath }, null, 2)));
+  const stringsSource = sources.get('strings.js');
+  // Exactly once: a second mention would leave the placeholder in the shipped
+  // module, and its JSON.parse would throw at the first UI call.
+  if (stringsSource === undefined || stringsSource.split(UI_STRINGS_PLACEHOLDER).length !== 2) {
+    throw new Error('the theme has no UI string module: js/strings.ts must carry its fallback-table placeholder exactly once');
+  }
+  sources.set('strings.js', stringsSource.replace(UI_STRINGS_PLACEHOLDER, uiStringsJson()));
 
   const renamed = new Map<string, string>();
   const urls = new Map<string, string>();

@@ -1,6 +1,7 @@
 // Theme toggle; delegated because soft navigation replaces the header.
 import { readStore, writeStore } from "./store.js";
 import { onNavigate } from "./spa.js";
+import { uiStrings } from "./strings.js";
 
 const root = document.documentElement;
 const mqDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -14,7 +15,7 @@ export function initTheme(): void {
     const dark = effective() === "dark";
     for (const btn of document.querySelectorAll<HTMLElement>("[data-theme-toggle]")) {
       btn.setAttribute("aria-pressed", String(dark));
-      btn.title = dark ? "Switch to light mode" : "Switch to dark mode";
+      btn.title = dark ? uiStrings().switchLight : uiStrings().switchDark;
     }
   };
 

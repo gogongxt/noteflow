@@ -5,6 +5,7 @@ import { revealAnchor } from "./tabs.js";
 import { copyText } from "./clipboard.js";
 import { revealCodeFold } from "./code-block.js";
 import { pushAnchor } from "./spa.js";
+import { uiStrings } from "./strings.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -43,7 +44,7 @@ export function setupTables(): void {
     wrap.className = "table-wrap";
     wrap.tabIndex = 0;
     wrap.setAttribute("role", "region");
-    wrap.setAttribute("aria-label", table.caption?.textContent?.trim() || "Table");
+    wrap.setAttribute("aria-label", table.caption?.textContent?.trim() || uiStrings().table);
     table.replaceWith(wrap);
     wrap.appendChild(table);
   }
@@ -63,8 +64,8 @@ export function setupHeadingLinks(): void {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "heading-anchor";
-    btn.title = "Copy link to this section";
-    btn.setAttribute("aria-label", "Copy link to this section");
+    btn.title = uiStrings().copyLinkSection;
+    btn.setAttribute("aria-label", uiStrings().copyLinkSection);
     btn.dataset.copied = "false";
 
     const hash = document.createElement("span");

@@ -21,7 +21,7 @@ export interface CachedRender {
   privateWarns: string[];
 }
 
-const VERSION = 'r3';
+const VERSION = 'r4'; // r4: build-time chrome text comes from site.lang
 
 function isRender(r: CachedRender | undefined): r is CachedRender {
   return (
@@ -51,6 +51,9 @@ export function renderCacheRoot(opts: {
   basePath: string;
   siteHost: string;
   allowPrivateAssets: boolean;
+  /** The interface's text the per-page pass folds into the body; a language
+   *  switch must not reuse English chrome. */
+  strings?: Record<string, string>;
   /** The real content root: the same abbrlink under a different tree renders
    *  different bytes. */
   contentRoot: string;
@@ -77,6 +80,8 @@ export function renderCacheRoot(opts: {
   h.update(opts.siteHost);
   h.update('\0');
   h.update(String(opts.allowPrivateAssets));
+  h.update('\0');
+  if (opts.strings) h.update(JSON.stringify(opts.strings));
   h.update('\0');
   h.update(opts.contentRoot);
   h.update('\0');

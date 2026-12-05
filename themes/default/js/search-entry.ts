@@ -1,13 +1,14 @@
 // The header button and Ctrl/Cmd-K open the lazily loaded search dialog;
 // clicks are delegated because soft navigation replaces the header.
 import { onNavigate } from "./spa.js";
+import { uiStrings } from "./strings.js";
 
 export function initSearchEntry(): void {
   if (!document.querySelector("[data-search-open]")) return;
 
   let loader: Promise<unknown> | null = null;
   const load = (): Promise<unknown> => {
-    loader ??= import("./search.js").then((m) => m.initSearch());
+    loader ??= import("./search.js").then((m) => m.initSearch(uiStrings()));
     return loader;
   };
 

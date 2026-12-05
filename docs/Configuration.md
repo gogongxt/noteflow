@@ -30,7 +30,7 @@ comment at the top of the template gives editors autocomplete; `npx tsc
 | Key | Meaning |
 | --- | --- |
 | `url` | Absolute site URL. Its **pathname is the base path**: `https://user.github.io/noteflow` makes every emitted link carry `/noteflow` (GitHub Pages project site); an empty path builds for a root deployment. |
-| `siteName` / `lang` / `description` | Site identity and HTML language. |
+| `siteName` / `lang` / `description` | Site identity. `lang` is the page's HTML language and selects the interface text: a code starting with `zh` gives the Chinese chrome, anything else the English one. Note text is never translated. |
 | `contentDir` / `outDir` | Markdown tree and build output, repo-relative. `outDir` may not be, contain, or sit inside the content tree, `src/` or the theme, and may not be or contain the project root or your home directory: a build deletes whatever it did not just emit, so that would erase its own input. It must also be empty or a previous build's output — the build refuses to take over any other directory, whatever it holds. `cacheDir` follows the same overlap rule. |
 | `themeDir` / `cacheDir` / `manifestFile` | Theme directory, caches (mermaid prerender, link-card metadata, per-page render results), and the build manifest. Path fields resolve against the project root; an absolute path is taken as-is, `~` is rejected (node never expands it). |
 | `postPattern` | URL shape of a note, `/posts/{abbrlink}` by default. |

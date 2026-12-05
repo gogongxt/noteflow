@@ -38,8 +38,16 @@
   if (btn) {
     var every = groups.length > 0;
     for (i = 0; i < groups.length; i++) if (!open[groups[i]]) every = false;
+    // Both labels from the inert JSON block (missing: the English defaults,
+    // which are what the server rendered into aria-label).
+    var expandAll = "Expand all", collapseAll = "Collapse all";
+    try {
+      var ui = JSON.parse(document.getElementById("ui-strings")?.textContent || "{}");
+      if (ui && typeof ui.expandAll === "string") expandAll = ui.expandAll;
+      if (ui && typeof ui.collapseAll === "string") collapseAll = ui.collapseAll;
+    } catch (e) {}
     btn.setAttribute("aria-expanded", String(every));
-    btn.setAttribute("aria-label", every ? "Collapse all" : "Expand all");
+    btn.setAttribute("aria-label", every ? collapseAll : expandAll);
     btn.title = btn.getAttribute("aria-label") || "";
     btn.classList.toggle("is-open", every);
   }

@@ -4,6 +4,7 @@ import type { SiteCtx } from './layout.ts';
 import { absUrl, descriptionOf, titleOf } from './helpers.ts';
 import { byRecency } from './aggregates.ts';
 import { xmlEsc } from './sitemap.ts';
+import { fill } from './strings.ts';
 
 /** 'YYYY-MM-DD' to the RFC-822 string for that day, 00:00:00 UTC. */
 function rfc822(dateStr: unknown): string | null {
@@ -29,7 +30,7 @@ export function renderFeed(ctx: SiteCtx): string {
     '<channel>',
     `<title>${xmlEsc(site.siteName)}</title>`,
     `<link>${xmlEsc(home)}</link>`,
-    `<description>${xmlEsc(site.description || `${site.siteName} — knowledge base and blog`)}</description>`,
+    `<description>${xmlEsc(site.description || fill(ctx.t.defaultDescription, { site: site.siteName }))}</description>`,
     `<language>${xmlEsc(site.lang || 'en')}</language>`,
     `<lastBuildDate>${xmlEsc(lastBuild)}</lastBuildDate>`,
     `<atom:link href="${xmlEsc(absUrl(site, '/feed.xml'))}" rel="self" type="application/rss+xml"/>`,

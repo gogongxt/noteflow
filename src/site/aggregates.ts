@@ -11,6 +11,7 @@ import { collectTags, tagDir, tagLink } from './tags.ts';
 import { card, notePage, pageShell } from './page.ts';
 import { countNotes } from './sidebar.ts';
 import { renderHome } from './home.ts';
+import { fill } from './strings.ts';
 
 const COLLATOR = collator();
 
@@ -52,7 +53,7 @@ function renderArchives(ctx: SiteCtx, theme: Theme): string {
   const years = [...byYear.keys()].sort().reverse();
   let body: string;
   if (!years.length) {
-    body = '<p class="empty">Nothing archived yet.</p>';
+    body = `<p class="empty">${esc(ctx.t.nothingArchived)}</p>`;
   } else {
     body = years
       .map((y) => {
@@ -80,11 +81,11 @@ function renderArchives(ctx: SiteCtx, theme: Theme): string {
   return pageShell(ctx, theme, {
     page: null,
     kind: 'archives',
-    main: `<article class="${pageClass('archives')} post-layout no-toc">\n<h1>Archives</h1>\n${body}\n</article>`,
-    pageTitle: 'Archives',
-    description: `All posts by date · ${ctx.site.siteName}`,
+    main: `<article class="${pageClass('archives')} post-layout no-toc">\n<h1>${esc(ctx.t.archives)}</h1>\n${body}\n</article>`,
+    pageTitle: ctx.t.archives,
+    description: `${ctx.t.allPostsByDate} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, '/archives'),
-    breadcrumbs: breadcrumbs(ctx, [{ title: 'Archives', current: true, level: ctx.sidebar }], null),
+    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.archives, current: true, level: ctx.sidebar }], null),
   });
 }
 
@@ -98,15 +99,15 @@ function renderTags(ctx: SiteCtx, theme: Theme): string {
         .map((t) => `<li><a class="tag" href="${esc(tagLink(ctx, t.name))}"><span class="tag-name">${esc(t.name)}</span> <span class="tag-count">${t.pages.length}</span></a></li>`)
         .join('\n') +
       '\n</ul>'
-    : '<p class="empty">No tags yet.</p>';
+    : `<p class="empty">${esc(ctx.t.noTagsYet)}</p>`;
   return pageShell(ctx, theme, {
     page: null,
     kind: 'tags',
-    main: `<article class="${pageClass('tags')} post-layout no-toc">\n<h1>Tags</h1>\n${body}\n</article>`,
-    pageTitle: 'Tags',
-    description: `All tags · ${ctx.site.siteName}`,
+    main: `<article class="${pageClass('tags')} post-layout no-toc">\n<h1>${esc(ctx.t.tagsTitle)}</h1>\n${body}\n</article>`,
+    pageTitle: ctx.t.tagsTitle,
+    description: `${ctx.t.allTagsDescription} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, '/tags'),
-    breadcrumbs: breadcrumbs(ctx, [{ title: 'Tags', current: true, level: ctx.sidebar }], null),
+    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.tagsTitle, current: true, level: ctx.sidebar }], null),
   });
 }
 
@@ -115,15 +116,15 @@ function renderTagPage(ctx: SiteCtx, theme: Theme, name: string, pages: Page[]):
   const ordered = ctx.pages.filter((p) => set.has(p));
   const list = ordered.length
     ? '<ul class="post-list">\n' + ordered.map((p) => card(p)).join('\n') + '\n</ul>'
-    : '<p class="empty">No posts under this tag yet.</p>';
+    : `<p class="empty">${esc(ctx.t.noPostsTagged)}</p>`;
   return pageShell(ctx, theme, {
     page: null,
     kind: 'tag',
-    main: `<article class="${pageClass('tag')} post-layout no-toc">\n<h1>Tag: ${esc(name)}</h1>\n${list}\n</article>`,
-    pageTitle: `Tag: ${name}`,
-    description: `All posts tagged ${name} · ${ctx.site.siteName}`,
+    main: `<article class="${pageClass('tag')} post-layout no-toc">\n<h1>${esc(fill(ctx.t.tagTitle, { name }))}</h1>\n${list}\n</article>`,
+    pageTitle: fill(ctx.t.tagTitle, { name }),
+    description: `${fill(ctx.t.allPostsTagged, { tag: name })} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, tagLink(ctx, name)),
-    breadcrumbs: breadcrumbs(ctx, [{ title: 'Tags', href: siteUrl(ctx.site, '/tags'), level: ctx.sidebar }, { title: name, current: true, level: ctx.sidebar }], null),
+    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.tagsTitle, href: siteUrl(ctx.site, '/tags'), level: ctx.sidebar }, { title: name, current: true, level: ctx.sidebar }], null),
   });
 }
 
@@ -168,19 +169,19 @@ function render404(ctx: SiteCtx, theme: Theme): string {
     '<circle class="e404-q-dot" cx="95.5" cy="80" r="2.2"/>' +
     '</svg>\n' +
     '<p class="e404-code">404</p>\n' +
-    '<h1>Nothing here</h1>\n' +
-    '<p class="e404-lede">The link may be broken, or this page never existed.</p>\n' +
+    `<h1>${esc(ctx.t.nothingHere)}</h1>\n` +
+    `<p class="e404-lede">${esc(ctx.t.brokenLink)}</p>\n` +
     '</div>\n' +
     '<div class="e404-actions">\n' +
-    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/'))}">Back to home</a>` +
-    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/archives'))}">Browse archives</a>` +
-    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/tags'))}">Browse tags</a>\n` +
+    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/'))}">${esc(ctx.t.backHome)}</a>` +
+    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/archives'))}">${esc(ctx.t.browseArchives)}</a>` +
+    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/tags'))}">${esc(ctx.t.browseTags)}</a>\n` +
     '</div>\n' +
     (dirLinks
-      ? '<section class="e404-section" aria-labelledby="e404-dirs-heading">\n<h2 id="e404-dirs-heading">Start from a directory</h2>\n' + dirLinks + '\n</section>\n'
+      ? `<section class="e404-section" aria-labelledby="e404-dirs-heading">\n<h2 id="e404-dirs-heading">${esc(ctx.t.startFromDir)}</h2>\n` + dirLinks + '\n</section>\n'
       : '') +
     (recent
-      ? '<section class="e404-section" aria-labelledby="e404-recent-heading">\n<h2 id="e404-recent-heading">Recent updates</h2>\n<ul class="e404-recent">\n' +
+      ? `<section class="e404-section" aria-labelledby="e404-recent-heading">\n<h2 id="e404-recent-heading">${esc(ctx.t.recentUpdates)}</h2>\n<ul class="e404-recent">\n` +
         recent +
         '\n</ul>\n</section>\n'
       : '') +
@@ -189,8 +190,8 @@ function render404(ctx: SiteCtx, theme: Theme): string {
   return pageShell(ctx, theme, {
     page: null,
     main,
-    pageTitle: 'Page not found',
-    description: 'Page not found',
+    pageTitle: ctx.t.pageNotFound,
+    description: ctx.t.pageNotFound,
     canonical: absUrl(ctx.site, '/404.html'),
     breadcrumbs: '',
     robots: 'noindex, nofollow',

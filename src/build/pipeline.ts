@@ -21,6 +21,7 @@ import { expandPageCards } from '../render/link-preview.ts';
 import { makeAssetNamer } from '../render/attachments.ts';
 import { buildSearchIndex } from '../render/search-index.ts';
 import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, type SiteCtx, type PrevNext } from '../site/index.ts';
+import { strings } from '../site/strings.ts';
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
 import { cspHash, writeDiff, writeMissing } from './outputs.ts';
@@ -43,6 +44,9 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   const siteHost = siteHostOf(site.url);
   const basePath = basePathOf(site.url);
   const buildTime = buildTimeOf(args);
+  // The interface's own text: the site.lang table reaches every template and
+  // the client (as a JSON block); content never goes through it.
+  const t = strings(site.lang || 'en');
 
   if (!fs.existsSync(content)) throw new BuildError(`Content directory not found: ${content}`);
   assertOwnedDir('outDir', dist, { content, themeDir });
@@ -88,6 +92,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     cacheDir: cfg.cacheDir,
     mermaid: cfg.mermaid,
     strict: args['strict-mermaid'] === true,
+    strings: t,
   });
 
   // ---- pandoc conversion ---------------------------------------------------
@@ -117,6 +122,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
         siteHost,
         allowPrivateAssets,
         contentRoot: realRoot,
+        strings: t,
         srcDirs: [path.join(ROOT, 'src'), path.join(themeDir, 'css')],
       }),
       write: fix,
@@ -134,6 +140,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
           urlMap,
           siteHost,
           basePath,
+          strings: t,
           inlineStyles,
           inlineScripts,
           pageByRel,
@@ -192,6 +199,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
 
   const siteCtx: SiteCtx = {
     site,
+    t,
     pages,
     sidebar,
     ancestorsOf,

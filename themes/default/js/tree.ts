@@ -1,6 +1,7 @@
 // Sidebar tree: click-to-open-and-navigate, per-level open persistence, the
 // name filter, and the expand/collapse-all control.
 import { writeStore } from "./store.js";
+import { uiStrings } from "./strings.js";
 
 const KEY = "tree-open";
 
@@ -100,7 +101,7 @@ export function initTree(): void {
     const keys = groups();
     const every = keys.length > 0 && keys.every((k) => open[k]);
     allBtn.setAttribute("aria-expanded", String(every));
-    allBtn.setAttribute("aria-label", every ? "Collapse all" : "Expand all");
+    allBtn.setAttribute("aria-label", every ? uiStrings().collapseAll : uiStrings().expandAll);
     allBtn.title = allBtn.getAttribute("aria-label") || "";
     allBtn.classList.toggle("is-open", every);
   };

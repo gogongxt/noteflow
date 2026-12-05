@@ -7,6 +7,7 @@ import { injectAbbrlink, parseNote, readAbbrlink, splitSource } from '../src/con
 import { computeAbbrlink, rawDateString } from '../src/content/abbrlink.ts';
 import { boolArg, crc32Hex, datePart } from '../src/core/util.ts';
 import { sanitize } from '../src/render/sanitize.ts';
+import { strings } from '../src/site/strings.ts';
 import { postprocess } from '../src/render/postprocess.ts';
 import { scanTree, assertReserved, collectNodes, assertNoCaseCollision } from '../src/content/scan.ts';
 import { collectChildPages, pageAt, resolveTree, rootHasIndex } from '../src/content/visibility.ts';
@@ -1646,7 +1647,7 @@ test('footer: the theme mark, the linked © line and the author credit, all opti
   const { footer } = await import('../src/site/footer.ts');
   const base = { url: 'https://example.com', siteName: 'my notes', lang: 'en', postPattern: '/posts/{abbrlink}', pageSize: { home: 5, feed: 5 } };
   const ctx = (site: object, builtAt = new Date('2026-03-04T00:00:00Z')) =>
-    ({ site, builtAt, assets: { mark: '/static/img/mark.abc12345.png' } }) as unknown as Parameters<typeof footer>[0];
+    ({ site, builtAt, t: strings('en'), assets: { mark: '/static/img/mark.abc12345.png' } }) as unknown as Parameters<typeof footer>[0];
 
   const plain = footer(ctx(base));
   assert.ok(plain.startsWith('<footer class="site-footer" data-region="footer">'), 'the footer is a semantic, swappable region');

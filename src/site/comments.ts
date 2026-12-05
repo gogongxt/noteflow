@@ -33,14 +33,16 @@ export function giscusComments(ctx: SiteCtx, page: Page): string {
     ` data-lang="${esc(cfg.lang || ctx.site.lang || 'en')}"` +
     ` data-reactions="${cfg.reactionsEnabled === false ? '0' : '1'}"` +
     ` data-input-position="${cfg.inputPosition === 'top' ? 'top' : 'bottom'}"`;
-  const label = page.toc.length ? 'Join the discussion' : 'Comments';
+  // The container's heading is the interface's word; data-lang stays giscus's
+  // own switch (the site language), untouched.
+  const label = page.toc.length ? ctx.t.joinDiscussion : ctx.t.comments;
   const icon =
     '<svg class="comments-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
     '<path d="M20.5 11.6a7.7 7.7 0 0 1-8.3 7.7 8.7 8.7 0 0 1-3.8-1L4 19.5l1.2-4.1a8.6 8.6 0 0 1-1.3-3.8 7.7 7.7 0 0 1 8.3-7.7 7.7 7.7 0 0 1 8.3 7.7z"/></svg>';
   return (
     '\n<section class="comments" id="comments" aria-labelledby="comments-heading">\n' +
     `<div class="comments-head">\n<span class="comments-title" id="comments-heading">${icon}${esc(label)}</span>\n` +
-    '<a class="comments-hint" href="https://giscus.app" target="_blank" rel="noopener noreferrer nofollow">Powered by GitHub Discussions</a>\n</div>\n' +
+    `<a class="comments-hint" href="https://giscus.app" target="_blank" rel="noopener noreferrer nofollow">${esc(ctx.t.poweredByGiscus)}</a>\n</div>\n` +
     `<div class="comments-mount"${attr}></div>\n` +
     '</section>\n'
   );

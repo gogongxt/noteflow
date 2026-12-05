@@ -1,6 +1,7 @@
 // TOC: scrollspy tracking, pin/expand state, and the phone drawer.
 import { readStore, writeStore } from "./store.js";
 import { onNavigate } from "./spa.js";
+import { uiStrings } from "./strings.js";
 
 const root = document.documentElement;
 const mqReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -48,7 +49,7 @@ export function setupScrollspy(): void {
 
   const syncToggle = (): void => {
     toggle?.setAttribute("aria-expanded", String(column()));
-    toggle?.setAttribute("aria-label", column() ? "Collapse table of contents" : "Expand table of contents");
+    toggle?.setAttribute("aria-label", column() ? uiStrings().tocCollapse : uiStrings().tocExpand);
   };
 
   toggle?.addEventListener("click", () => {

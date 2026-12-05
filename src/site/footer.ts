@@ -6,6 +6,7 @@ import { siteUrl } from './helpers.ts';
 import { siteHostOf, type FooterConfig } from '../core/config.ts';
 import { isOffsiteHref } from '../render/links.ts';
 import { logoMark } from './logo.ts';
+import { fill } from './strings.ts';
 
 const PROJECT_REPO = 'https://github.com/gogongxt/noteflow';
 const PROJECT_NAME = 'NoteFlow';
@@ -29,7 +30,9 @@ function copyrightText(footer: FooterConfig, siteName: string, now: Date): strin
 function credit(ctx: SiteCtx): string {
   if ((ctx.site.footer ?? {}).credit === false) return '';
   return (
-    `<span class="foot-powered">Powered by ${anchor(ctx, logoMark(ctx.assets.mark) + PROJECT_NAME, PROJECT_REPO, 'foot-project')}</span>\n`
+    `<span class="foot-powered">${fill(esc(ctx.t.poweredBy), {
+      name: anchor(ctx, logoMark(ctx.assets.mark) + PROJECT_NAME, PROJECT_REPO, 'foot-project'),
+    })}</span>\n`
   );
 }
 
@@ -44,7 +47,8 @@ function identity(ctx: SiteCtx): string {
 
   if (cfg.author) {
     const author = esc(cfg.author);
-    parts.push(`<span class="foot-by">By ${cfg.authorUrl ? anchor(ctx, author, cfg.authorUrl, 'foot-author') : author}</span>`);
+    const by = cfg.authorUrl ? anchor(ctx, author, cfg.authorUrl, 'foot-author') : author;
+    parts.push(`<span class="foot-by">${fill(esc(ctx.t.byAuthor), { author: by })}</span>`);
   }
 
   return `<div class="foot-identity">\n${parts.join('\n')}\n</div>\n`;

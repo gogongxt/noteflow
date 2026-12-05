@@ -2,6 +2,8 @@
 // it exists (secure contexts), a hidden textarea otherwise. A button carrying
 // data-copied="true" themes itself for the confirmation window.
 
+import { uiStrings } from "./strings.js";
+
 type CopyTarget = HTMLElement & { _copyTimer?: number };
 
 const DONE_MS = 1600;
@@ -30,11 +32,12 @@ export function copyText(text: string, el: CopyTarget): Promise<boolean> {
     if (!ok) return false;
     el.dataset.copied = "true";
     const label = el.querySelector<HTMLElement>(".code-copy-label");
-    if (label) label.textContent = "Copied";
+    const t = uiStrings();
+    if (label) label.textContent = t.copied;
     clearTimeout(el._copyTimer);
     el._copyTimer = window.setTimeout(() => {
       delete el.dataset.copied;
-      if (label) label.textContent = "Copy";
+      if (label) label.textContent = t.copy;
     }, DONE_MS);
     return true;
   };

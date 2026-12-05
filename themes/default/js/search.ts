@@ -1,3 +1,5 @@
+import type { UiStrings } from "./strings.js";
+
 export interface SearchDoc {
   u: string;
   t: string;
@@ -46,6 +48,15 @@ const SNIPPET_WIDTH = 132;
 let prepared: Prepared[] | null = null;
 let loading: Promise<void> | null = null;
 let loadFailed = false;
+
+/** The UI text table, injected by the loader (initSearch); this module is
+ *  also imported directly by tests, so it carries no sibling value import. */
+let UI: UiStrings | null = null;
+
+const fill = (template: string, vars: Record<string, string | number>): string =>
+  template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
+
+const t = (): UiStrings => UI as UiStrings;
 
 let dialog: HTMLDialogElement | null = null;
 let input: HTMLInputElement | null = null;
@@ -523,7 +534,7 @@ function messageBox(title: string, note: string, retry: boolean): HTMLElement {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "btn";
-    btn.textContent = "Retry";
+    btn.textContent = t().retry;
     btn.addEventListener("click", () => {
       loading = null;
       runSearch(input?.value || "");
@@ -547,7 +558,7 @@ function renderEmpty(): void {
   const history = readHistory();
   const tags = topTags(prepared || [], 14);
   if (!history.length && !tags.length) {
-    renderMessage("Search notes", "Type keywords to search notes; prefix # to search tags only.", false);
+    renderMessage(t().searchNotes, t().searchHint, false);
     return;
   }
 
@@ -585,7 +596,7 @@ function renderEmpty(): void {
       const x = document.createElement("button");
       x.type = "button";
       x.className = "sr-hist-x";
-      x.setAttribute("aria-label", `Remove “${q}” from history`);
+      x.setAttribute("aria-label", fill(t().removeHistory, { q }));
       x.textContent = "×";
       x.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -603,7 +614,7 @@ function renderEmpty(): void {
   if (tags.length) {
     const tagHead = document.createElement("p");
     tagHead.className = "sr-empty-title sr-tag-head";
-    tagHead.textContent = "Browse by tag";
+    tagHead.textContent = t().browseByTag;
     const cloud = document.createElement("div");
     cloud.className = "sr-tags";
     for (const [tag, count] of tags) {
@@ -640,8 +651,8 @@ function runSearch(raw: string): void {
   if (!listBox) return;
   const query = normalizeText(raw);
   if (!prepared) {
-    if (loadFailed) renderMessage("Failed to load search index", "Check your connection and try again.", true);
-    else renderMessage("Loading index…", "", false);
+    if (loadFailed) renderMessage(t().searchFailed, t().searchFailedNote, true);
+    else renderMessage(t().loadingIndex, "", false);
     return;
   }
   if (!query) {
@@ -662,9 +673,9 @@ function runSearch(raw: string): void {
   resetResults();
 
   if (!ranked.length) {
-    renderMessage("No matching notes", `Nothing matches “${query}”. Try a different keyword.`, false);
-    listBox.setAttribute("aria-label", "Search results: 0");
-    setFooter("", "0 results");
+    renderMessage(t().noMatches, fill(t().noMatchesNote, { q: query }), false);
+    listBox.setAttribute("aria-label", fill(t().searchResultsCount, { n: 0 }));
+    setFooter("", fill(t().resultMany, { n: 0 }));
     return;
   }
 
@@ -697,10 +708,10 @@ function runSearch(raw: string): void {
     pagesShown += 1;
   }
 
-  listBox.setAttribute("aria-label", `Search results: ${ranked.length}`);
+  listBox.setAttribute("aria-label", fill(t().searchResultsCount, { n: ranked.length }));
   setFooter(
-    truncated ? `Showing first ${pagesShown} of ${ranked.length} notes only` : "",
-    `${ranked.length} result${ranked.length === 1 ? "" : "s"}`
+    truncated ? fill(t().showingFirst, { shown: pagesShown, total: ranked.length }) : "",
+    ranked.length === 1 ? t().resultOne : fill(t().resultMany, { n: ranked.length })
   );
   if (rows.length) setActive(0);
 }
@@ -725,7 +736,7 @@ const ICON_SEARCH = ["M10.8 4.6a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4Z", "M1
 function buildDialog(): HTMLDialogElement {
   const d = document.createElement("dialog");
   d.className = "search-dialog";
-  d.setAttribute("aria-label", "Search notes");
+  d.setAttribute("aria-label", t().searchNotes);
 
   const bar = document.createElement("div");
   bar.className = "sr-bar";
@@ -734,19 +745,19 @@ function buildDialog(): HTMLDialogElement {
   field.type = "text";
   field.className = "sr-input";
   field.id = "sr-input";
-  field.placeholder = "Search notes… (# for tags)";
+  field.placeholder = t().searchPlaceholder;
   field.autocomplete = "off";
   field.spellcheck = false;
   field.setAttribute("role", "combobox");
   field.setAttribute("aria-expanded", "true");
   field.setAttribute("aria-controls", "sr-results");
   field.setAttribute("aria-autocomplete", "list");
-  field.setAttribute("aria-label", "Search keywords");
+  field.setAttribute("aria-label", t().searchKeywords);
 
   const esc = document.createElement("button");
   esc.type = "button";
   esc.className = "sr-esc";
-  esc.setAttribute("aria-label", "Close search");
+  esc.setAttribute("aria-label", t().closeSearch);
   esc.textContent = "Esc";
   esc.addEventListener("click", () => dialog?.close());
 
@@ -756,7 +767,7 @@ function buildDialog(): HTMLDialogElement {
   results.className = "sr-results";
   results.id = "sr-results";
   results.setAttribute("role", "listbox");
-  results.setAttribute("aria-label", "Search results");
+  results.setAttribute("aria-label", t().searchResults);
 
   const foot = document.createElement("div");
   foot.className = "sr-foot";
@@ -848,16 +859,17 @@ function open(): void {
   input?.focus({ preventScroll: true });
   if (prepared) runSearch("");
   else {
-    renderMessage(loadFailed ? "Failed to load search index" : "Loading index…", "", loadFailed);
+    renderMessage(loadFailed ? t().searchFailed : t().loadingIndex, "", loadFailed);
     void ensureLoaded().then(() => {
       if (dialog?.open) runSearch("");
     });
   }
 }
 
-export function initSearch(): void {
+export function initSearch(strings: UiStrings): void {
   const existing = (window as unknown as SearchGlobal).__NOTEFLOW_SEARCH__;
   if (existing) return;
+  UI = strings;
 
   (window as unknown as SearchGlobal).__NOTEFLOW_SEARCH__ = { open };
 }

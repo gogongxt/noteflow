@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Page, SidebarItem, AssetUrls } from '../core/types.ts';
 import type { SiteConfig } from '../core/config.ts';
+import type { UiStrings } from './strings.ts';
 
 export interface PrevNext {
   prev: Page | null;
@@ -11,6 +12,8 @@ export interface PrevNext {
 
 export interface SiteCtx {
   site: SiteConfig;
+  /** The interface's own text for `site.lang`; content never goes through it. */
+  t: UiStrings;
   pages: Page[];
   sidebar: SidebarItem[];
   ancestorsOf: Map<string, SidebarItem[]>;

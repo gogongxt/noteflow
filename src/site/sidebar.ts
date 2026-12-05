@@ -17,7 +17,7 @@ function sidebarItemHtml(ctx: SiteCtx, item: SidebarItem, page: Page | null): st
 
   const ul = '<ul>\n' + children.map((c) => sidebarItemHtml(ctx, c, page)).join('\n') + '\n</ul>';
   const tw =
-    '<button type="button" class="tw" data-tree-toggle aria-expanded="false" aria-label="Expand or collapse">' +
+    `<button type="button" class="tw" data-tree-toggle aria-expanded="false" aria-label="${esc(ctx.t.expandOrCollapse)}">` +
     '<svg class="tw-icon" viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" focusable="false">' +
     '<path d="M6 3.5 10.5 8 6 12.5"/></svg></button>';
   return (
@@ -52,29 +52,29 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
   const items: SidebarItem[] = Array.isArray(ctx.sidebar) ? ctx.sidebar : [];
   const tree = items.length
     ? '<ul class="tree">\n' + items.map((i) => sidebarItemHtml(ctx, i, currentPage)).join('\n') + '\n</ul>'
-    : '<p class="tree-empty">No public notes yet</p>';
+    : `<p class="tree-empty">${esc(ctx.t.noPublicNotes)}</p>`;
   const keys = esc(JSON.stringify(sidebarKeys(items)));
   return (
     '<aside id="sidebar" class="sidebar" data-tree-groups="' + keys + '">\n' +
     '<div class="sidebar-filter">\n' +
     '<svg class="tf-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M10.8 4.6a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4Z"/><path d="M15.4 15.4 19.4 19.4"/></svg>\n' +
-    '<input type="text" id="tree-filter" class="tree-filter" placeholder="Filter notes…" autocomplete="off" spellcheck="false" aria-label="Filter notes by name">\n' +
-    '<button type="button" class="tf-clear" aria-label="Clear filter" hidden>' +
+    `<input type="text" id="tree-filter" class="tree-filter" placeholder="${esc(ctx.t.filterNotes)}" autocomplete="off" spellcheck="false" aria-label="${esc(ctx.t.filterNotesAria)}">\n` +
+    `<button type="button" class="tf-clear" aria-label="${esc(ctx.t.clearFilter)}" hidden>` +
     '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>\n' +
     '<span class="tf-count"></span>\n' +
-    '<button type="button" class="tf-all" data-tree-all aria-label="Expand all" title="Expand all" aria-expanded="false">' +
+    `<button type="button" class="tf-all" data-tree-all aria-label="${esc(ctx.t.expandAll)}" title="${esc(ctx.t.expandAll)}" aria-expanded="false">` +
     '<svg class="tf-all-svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
     '<g class="tf-all-out"><path d="M9.5 9.5 4.5 4.5M8.5 4.5H4.5V8.5M14.5 14.5 19.5 19.5M15.5 19.5H19.5V15.5"/></g>' +
     '<g class="tf-all-in"><path d="M4.5 4.5 9.5 9.5M5.5 9.5H9.5V5.5M19.5 19.5 14.5 14.5M18.5 14.5H14.5V18.5"/></g></svg></button>\n' +
     '</div>\n' +
-    '<nav class="sidebar-nav" aria-label="Note directory">\n' +
+    `<nav class="sidebar-nav" aria-label="${esc(ctx.t.noteDirectory)}">\n` +
     tree + '\n' +
     '</nav>\n' +
-    '<nav class="sidebar-foot" aria-label="Site navigation">\n' +
+    `<nav class="sidebar-foot" aria-label="${esc(ctx.t.siteNav)}">\n` +
     // Phones hide the brand name and their mark opens the drawer: the home
     // link lives here (shown on phones only).
-    `<a class="foot-home" href="${esc(siteUrl(ctx.site, '/'))}">Home</a><a href="${esc(siteUrl(ctx.site, '/archives'))}">Archives</a><a href="${esc(siteUrl(ctx.site, '/tags'))}">Tags</a><a href="${esc(siteUrl(ctx.site, '/feed.xml'))}">RSS</a>\n</nav>\n` +
-    '<div class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar (drag or arrow keys)" tabindex="0" data-sidebar-resizer></div>\n' +
+    `<a class="foot-home" href="${esc(siteUrl(ctx.site, '/'))}">${esc(ctx.t.home)}</a><a href="${esc(siteUrl(ctx.site, '/archives'))}">${esc(ctx.t.archives)}</a><a href="${esc(siteUrl(ctx.site, '/tags'))}">${esc(ctx.t.tags)}</a><a href="${esc(siteUrl(ctx.site, '/feed.xml'))}">${esc(ctx.t.rss)}</a>\n</nav>\n` +
+    `<div class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="${esc(ctx.t.resizeSidebar)}" tabindex="0" data-sidebar-resizer></div>\n` +
     '</aside>'
   );
 }
@@ -114,7 +114,7 @@ function crumbPanel(items: SidebarItem[], id: number[], currentHref: string | nu
 }
 
 export function breadcrumbs(ctx: SiteCtx, items: Crumb[], currentHref: string | null): string {
-  const all: Crumb[] = [{ title: 'Home', href: siteUrl(ctx.site, '/'), level: ctx.sidebar }, ...items];
+  const all: Crumb[] = [{ title: ctx.t.home, href: siteUrl(ctx.site, '/'), level: ctx.sidebar }, ...items];
   const panels: PanelHtml[] = [];
   const lis = all.map((c, i) => {
     const hasPanel = !!c.level?.length;
@@ -129,7 +129,7 @@ export function breadcrumbs(ctx: SiteCtx, items: Crumb[], currentHref: string | 
   // panel always paints above the one that spawned it where they touch.
   const ordered = [...panels].sort((a, b) => a.depth - b.depth).map((p) => p.html);
   return (
-    '<nav class="crumbs" aria-label="Breadcrumb">\n<ol>\n' + lis.join('\n') + '\n</ol>\n</nav>\n' +
+    `<nav class="crumbs" aria-label="${esc(ctx.t.breadcrumb)}">\n<ol>\n` + lis.join('\n') + '\n</ol>\n</nav>\n' +
     `<div class="crumb-layer" data-crumb-layer hidden>${ordered.join('')}</div>`
   );
 }

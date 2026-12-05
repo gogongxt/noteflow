@@ -3,6 +3,8 @@
 // that matter — the ?giscus=<session> OAuth handoff, resize and theme sync. The
 // term comes from data-term, so the discussion key survives URL changes.
 
+import { uiStrings } from "./strings.js";
+
 const GISCUS_ORIGIN = "https://giscus.app";
 const SESSION_KEY = "giscus-session";
 
@@ -108,7 +110,7 @@ function readConfig(root: HTMLElement): Mount | null {
 
   const frame = document.createElement("iframe");
   frame.className = "giscus-frame giscus-frame--loading";
-  frame.title = "Comments";
+  frame.title = uiStrings().comments;
   frame.scrolling = "no";
   frame.allow = "clipboard-write";
   frame.setAttribute("loading", "lazy");

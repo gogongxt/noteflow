@@ -8,6 +8,7 @@ import type { RenderCache, CachedRender } from './render-cache.ts';
 import { applyMermaid, type MermaidState } from '../render/mermaid.ts';
 import type { PandocServer } from '../render/pandoc.ts';
 import { sourceRelOf, type Page } from '../core/types.ts';
+import type { UiStrings } from '../site/strings.ts';
 
 export interface WorkerCtx {
   pandoc: PandocServer;
@@ -18,6 +19,8 @@ export interface WorkerCtx {
   urlMap: Map<string, string>;
   siteHost: string;
   basePath: string;
+  /** The interface's text for site.lang; part of the render-cache key. */
+  strings: UiStrings;
   /** Style and script bytes every page's CSP must cover. */
   inlineStyles: Set<string>;
   inlineScripts: Set<string>;
@@ -69,6 +72,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
         pageRelPath: sourceRel,
         siteHost: w.siteHost,
         basePath: w.basePath,
+        strings: w.strings,
         urlMap: w.urlMap,
         assets: {
           add: ({ srcRel, origin, attr, node }: AssetRef): string | null => {

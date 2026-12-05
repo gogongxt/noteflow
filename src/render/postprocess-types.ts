@@ -1,5 +1,6 @@
 // The interface between the build pipeline and the body HTML pass.
 import type { TocItem } from '../core/types.ts';
+import type { UiStrings } from '../site/strings.ts';
 
 export interface BrokenLink {
   relPath: string;
@@ -20,6 +21,8 @@ export interface AssetRef {
 
 export interface PostprocessCtx {
   pageRelPath: string;
+  /** The interface's text for `site.lang`; absent → English. */
+  strings?: UiStrings;
   /** The site's own host; links to any other host open in a new tab. */
   siteHost: string;
   /** URL-space base path ('' or '/repo'); emitted attachment URLs carry it. */

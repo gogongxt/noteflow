@@ -3,6 +3,7 @@
 // leave the DOM, so the search index keeps them.
 
 import { jumpTo } from "./anchor.js";
+import { fill, uiStrings } from "./strings.js";
 
 const READY = "data-tabs-ready";
 
@@ -15,7 +16,7 @@ function enhance(root: HTMLElement, index: number): void {
   if (!tabs.length) return;
   root.setAttribute(READY, "");
 
-  const labels = tabs.map((tab, i) => tab.dataset.title?.trim() || `标签 ${i + 1}`);
+  const labels = tabs.map((tab, i) => tab.dataset.title?.trim() || fill(uiStrings().tab, { n: i + 1 }));
 
   const nav = document.createElement("div");
   nav.className = "tabs-nav";

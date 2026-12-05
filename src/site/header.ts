@@ -4,9 +4,10 @@ import type { SiteCtx } from './layout.ts';
 import { siteUrl } from './helpers.ts';
 import { logoMark } from './logo.ts';
 
-function themeToggle(): string {
+function themeToggle(t: SiteCtx['t']): string {
+  const label = esc(t.toggleTheme);
   return (
-    '<button type="button" id="theme-toggle" class="icon-btn theme-toggle" data-theme-toggle aria-label="Toggle theme" title="Toggle theme">' +
+    `<button type="button" id="theme-toggle" class="icon-btn theme-toggle" data-theme-toggle aria-label="${label}" title="${label}">` +
     '<svg class="icon icon-sun" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">' +
     '<circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/>' +
     '</svg>' +
@@ -18,9 +19,10 @@ function themeToggle(): string {
 
 // The mark doubles as the sidebar toggle: css/layout.css swaps the logo for
 // the panel glyph under the pointer or on keyboard focus.
-function brandToggle(mark: string): string {
+function brandToggle(t: SiteCtx['t'], mark: string): string {
+  const label = esc(t.menu);
   return (
-    '<button type="button" id="menu-toggle" class="icon-btn brand-toggle" data-sidebar-collapse aria-controls="sidebar" aria-label="Menu" title="Menu" aria-expanded="true">' +
+    `<button type="button" id="menu-toggle" class="icon-btn brand-toggle" data-sidebar-collapse aria-controls="sidebar" aria-label="${label}" title="${label}" aria-expanded="true">` +
     logoMark(mark) +
     '<svg class="brand-toggle-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">' +
     '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 3v18"/></svg></button>'
@@ -28,9 +30,10 @@ function brandToggle(mark: string): string {
 }
 
 // Phone only: opens the TOC drawer (the desktop edge rail is hover furniture).
-function tocToggle(): string {
+function tocToggle(t: SiteCtx['t']): string {
+  const label = esc(t.tableOfContents);
   return (
-    '<button type="button" id="toc-btn" class="icon-btn toc-btn" data-toc-toggle aria-controls="toc-panel" aria-label="Table of contents" title="Table of contents" aria-expanded="false">' +
+    `<button type="button" id="toc-btn" class="icon-btn toc-btn" data-toc-toggle aria-controls="toc-panel" aria-label="${label}" title="${label}" aria-expanded="false">` +
     '<svg class="icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
     '<path d="M4 6h16M4 12h10M4 18h13"/></svg></button>'
   );
@@ -45,28 +48,29 @@ export function pageClass(kind: PageKind): string {
 }
 
 const navItems = (ctx: SiteCtx): { href: string; label: string; kinds: PageKind[] }[] => [
-  { href: siteUrl(ctx.site, '/archives'), label: 'Archives', kinds: ['archives'] },
-  { href: siteUrl(ctx.site, '/tags'), label: 'Tags', kinds: ['tags', 'tag'] },
-  { href: siteUrl(ctx.site, '/feed.xml'), label: 'RSS', kinds: [] },
+  { href: siteUrl(ctx.site, '/archives'), label: ctx.t.archives, kinds: ['archives'] },
+  { href: siteUrl(ctx.site, '/tags'), label: ctx.t.tags, kinds: ['tags', 'tag'] },
+  { href: siteUrl(ctx.site, '/feed.xml'), label: ctx.t.rss, kinds: [] },
 ];
 
-function searchTrigger(searchIndex: string): string {
+function searchTrigger(t: SiteCtx['t'], searchIndex: string): string {
   const indexAttr = searchIndex ? ` data-search-index="${esc(searchIndex)}"` : '';
   return (
-    `<button type="button" class="search-trigger" data-search-open${indexAttr} aria-label="Search notes" aria-haspopup="dialog" title="Search (Ctrl K / ⌘K)">` +
+    `<button type="button" class="search-trigger" data-search-open${indexAttr} aria-label="${esc(t.searchNotes)}" aria-haspopup="dialog" title="${esc(t.searchShortcut)}">` +
     '<svg class="search-trigger-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
     '<circle cx="10.8" cy="10.8" r="6.2"/><path d="M15.4 15.4 19.4 19.4"/></svg>' +
-    '<span class="search-trigger-label">Search</span>' +
+    `<span class="search-trigger-label">${esc(t.search)}</span>` +
     '<kbd class="search-trigger-kbd"><span class="kbd-ctrl">Ctrl </span><span class="kbd-meta">⌘</span>K</kbd>' +
     '</button>'
   );
 }
 
 /** An off-site link: the audit requires target="_blank" with both rel tokens. */
-function repoLink(repoUrl: string | undefined): string {
+function repoLink(t: SiteCtx['t'], repoUrl: string | undefined): string {
   if (!repoUrl) return '';
+  const label = esc(t.sourceRepo);
   return (
-    `<a class="icon-btn repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer" aria-label="Source repository" title="Source repository">` +
+    `<a class="icon-btn repo-link" href="${esc(repoUrl)}" target="_blank" rel="noopener noreferrer" aria-label="${label}" title="${label}">` +
     '<svg class="icon" viewBox="0 0 16 16" width="17" height="17" aria-hidden="true" focusable="false">' +
     '<path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/>' +
     '</svg></a>'
@@ -85,8 +89,8 @@ export function header(
   const siteName = esc(ctx.site.siteName);
   const home = esc(siteUrl(ctx.site, '/'));
   const brand = hasSidebar
-    ? `<div class="brand">${brandToggle(ctx.assets.mark)}<a class="brand-name" href="${home}">${siteName}</a></div>`
-    : `<a class="brand" href="${home}" aria-label="Back to home">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
+    ? `<div class="brand">${brandToggle(ctx.t, ctx.assets.mark)}<a class="brand-name" href="${home}">${siteName}</a></div>`
+    : `<a class="brand" href="${home}" aria-label="${esc(ctx.t.backHome)}">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
   const nav = navItems(ctx).map((n) => {
     const active = n.kinds.includes(kind) ? ' aria-current="page" class="is-active"' : '';
     return `<li><a href="${n.href}"${active}>${n.label}</a></li>`;
@@ -99,9 +103,9 @@ export function header(
     '<div class="header-inner">\n' +
     brand + '\n' +
     (breadcrumbs ? `<div class="header-crumbs" data-region="crumbs">${breadcrumbs}</div>\n` : '') +
-    `<div class="header-actions">\n${searchTrigger(ctx.assets.searchIndex)}\n<nav class="top-nav" aria-label="Site navigation"><ul>${nav}</ul></nav>\n${repoLink(ctx.site.repoUrl)}\n</div>\n` +
-    themeToggle() + '\n' +
-    (hasToc ? tocToggle() + '\n' : '') +
+    `<div class="header-actions">\n${searchTrigger(ctx.t, ctx.assets.searchIndex)}\n<nav class="top-nav" aria-label="${esc(ctx.t.siteNav)}"><ul>${nav}</ul></nav>\n${repoLink(ctx.t, ctx.site.repoUrl)}\n</div>\n` +
+    themeToggle(ctx.t) + '\n' +
+    (hasToc ? tocToggle(ctx.t) + '\n' : '') +
     navSpinner() + '\n' +
     '</div>\n' +
     '</header>'

@@ -1,6 +1,7 @@
 // Sidebar collapse, resize, and scroll restoration.
 import { readStore, writeStore } from "./store.js";
 import { onNavigate } from "./spa.js";
+import { uiStrings } from "./strings.js";
 
 const root = document.documentElement;
 
@@ -15,8 +16,8 @@ export function initSidebarCollapse(): void {
     const collapsed = isCollapsed();
     for (const b of document.querySelectorAll<HTMLElement>("[data-sidebar-collapse]")) {
       b.setAttribute("aria-expanded", String(!collapsed));
-      b.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
-      b.title = `${collapsed ? "Expand" : "Collapse"} sidebar (\\)`;
+      b.setAttribute("aria-label", collapsed ? uiStrings().expandSidebar : uiStrings().collapseSidebar);
+      b.title = `${collapsed ? uiStrings().expandSidebar : uiStrings().collapseSidebar} (\\)`;
     }
   };
   window.matchMedia("(min-width: 1080px)").addEventListener?.("change", sync);

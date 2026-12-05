@@ -15,13 +15,14 @@ import { giscusComments } from './comments.ts';
 import { footer } from './footer.ts';
 import { parseSummary } from '../content/summary.ts';
 import { tagLink } from './tags.ts';
+import { fill, uiStringsScript } from './strings.ts';
 
-function pager(prev: Page | null, next: Page | null): string {
+function pager(t: SiteCtx['t'], prev: Page | null, next: Page | null): string {
   if (!prev && !next) return '';
   const parts: string[] = [];
-  if (prev) parts.push(`<a class="prev" rel="prev" href="${esc(prev.href)}"><span class="pager-dir">← Previous</span> <span class="pager-title">${esc(titleOf(prev))}</span></a>`);
-  if (next) parts.push(`<a class="next" rel="next" href="${esc(next.href)}"><span class="pager-dir">Next →</span> <span class="pager-title">${esc(titleOf(next))}</span></a>`);
-  return '<nav class="pager" aria-label="Pagination">\n' + parts.join('\n') + '\n</nav>';
+  if (prev) parts.push(`<a class="prev" rel="prev" href="${esc(prev.href)}"><span class="pager-dir">← ${esc(t.prev)}</span> <span class="pager-title">${esc(titleOf(prev))}</span></a>`);
+  if (next) parts.push(`<a class="next" rel="next" href="${esc(next.href)}"><span class="pager-dir">${esc(t.next)} →</span> <span class="pager-title">${esc(titleOf(next))}</span></a>`);
+  return `<nav class="pager" aria-label="${esc(t.pagination)}">\n` + parts.join('\n') + '\n</nav>';
 }
 
 export function card(page: Page, heading = 'h2'): string {
@@ -37,24 +38,24 @@ export function card(page: Page, heading = 'h2'): string {
   );
 }
 
-function tagListHtml(ctx: SiteCtx, tags: string[]): string {
+function tagListHtml(t: SiteCtx['t'], ctx: SiteCtx, tags: string[]): string {
   if (!tags.length) return '';
-  const item = (t: string) => `<li><a class="tag" rel="tag" href="${esc(tagLink(ctx, t))}">${esc(t)}</a></li>`;
+  const item = (name: string) => `<li><a class="tag" rel="tag" href="${esc(tagLink(ctx, name))}">${esc(name)}</a></li>`;
   const head = tags.slice(0, 4).map(item).join('\n');
   if (tags.length <= 4) return `<ul class="tag-list">\n${head}\n</ul>`;
   const rest = tags.slice(4).map(item).join('\n');
   return (
     `<ul class="tag-list">\n${head}\n</ul>\n` +
-    `<details class="tag-more">\n<summary>${tags.length - 4} more</summary>\n<ul class="tag-list">\n${rest}\n</ul>\n</details>`
+    `<details class="tag-more">\n<summary>${esc(fill(t.moreTags, { n: tags.length - 4 }))}</summary>\n<ul class="tag-list">\n${rest}\n</ul>\n</details>`
   );
 }
 
-function childList(children: Page[] | undefined): string {
+function childList(t: SiteCtx['t'], children: Page[] | undefined): string {
   const list = (children || []).filter(Boolean);
   if (!list.length) return '';
   return (
     '<section class="children" aria-labelledby="children-heading">\n' +
-    '<h2 id="children-heading" class="children-title">Subpages</h2>\n' +
+    `<h2 id="children-heading" class="children-title">${esc(t.subpages)}</h2>\n` +
     '<ul class="child-list">\n' +
     list.map((p) => card(p, 'h3')).join('\n') +
     '\n</ul>\n</section>'
@@ -66,10 +67,10 @@ function postMeta(page: Page, ctx: SiteCtx): string {
   const d = datePart(page.date);
   const u = datePart(page.updated);
   if (d) parts.push(`<span class="meta-date"><time datetime="${esc(d)}">${esc(d)}</time></span>`);
-  if (u && u !== d) parts.push(`<span class="meta-updated">Updated <time datetime="${esc(u)}">${esc(u)}</time></span>`);
+  if (u && u !== d) parts.push(`<span class="meta-updated">${esc(ctx.t.updated)} <time datetime="${esc(u)}">${esc(u)}</time></span>`);
   const meta = parts.length ? `<p class="post-meta">${parts.join('<span class="sep" aria-hidden="true">·</span>')}</p>` : '';
   const tags = Array.isArray(page.tags) ? page.tags.filter(Boolean) : [];
-  const tagHtml = tagListHtml(ctx, tags);
+  const tagHtml = tagListHtml(ctx.t, ctx, tags);
   if (!meta && !tagHtml) return '';
   return `<div class="post-header-meta">\n${meta}${tagHtml ? '\n' + tagHtml : ''}\n</div>`;
 }
@@ -82,7 +83,7 @@ const ICON_PENCIL =
 function articleTitle(ctx: SiteCtx, page: Page): string {
   const edit = editUrlOf(ctx.site, sourceRelOf(page));
   const btn = edit
-    ? `<a class="post-edit" href="${esc(edit)}" target="_blank" rel="noopener noreferrer" aria-label="Edit this page" title="Edit this page">${ICON_PENCIL}</a>`
+    ? `<a class="post-edit" href="${esc(edit)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(ctx.t.editPage)}" title="${esc(ctx.t.editPage)}">${ICON_PENCIL}</a>`
     : '';
   return `<h1 class="post-title">${esc(titleOf(page))}${btn}</h1>\n`;
 }
@@ -108,7 +109,7 @@ function summaryBlocks(summary: string): string {
 }
 
 /** Collapsible abstract; native <details> keeps it keyboard-accessible. */
-function summaryCard(page: Page): string {
+function summaryCard(t: SiteCtx['t'], page: Page): string {
   if (!page.summary) return '';
   const body = summaryBlocks(page.summary);
   if (!body) return '';
@@ -116,7 +117,7 @@ function summaryCard(page: Page): string {
     '<details class="summary-card" open>\n' +
     '<summary>\n' +
     ICON_SUMMARY + '\n' +
-    '<span class="summary-card-label">Summary</span>\n' +
+    `<span class="summary-card-label">${esc(t.summary)}</span>\n` +
     ICON_SUMMARY_CHEVRON + '\n' +
     '</summary>\n' +
     '<div class="summary-card-body">\n' + body + '\n</div>\n' +
@@ -138,19 +139,19 @@ function crumbsFor(ctx: SiteCtx, page: Page): string {
 
 export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
   const pn = ctx.prevNext.get(String(page.href)) ?? { prev: null, next: null };
-  const toc = tocNav(page.toc);
+  const toc = tocNav(ctx.t, page.toc);
   const kind: PageKind = 'post';
   const comments = giscusComments(ctx, page);
-  const rail = tocRail(toc, tocMinimap(page.toc), !!comments);
+  const rail = tocRail(ctx.t, toc, tocMinimap(page.toc), !!comments);
   const main =
     `<article class="${pageClass(kind)}">\n` +
     '<div class="post-layout">\n' +
     '<div class="post-col">\n' +
     `<header class="post-header">\n${articleTitle(ctx, page)}${postMeta(page, ctx)}\n</header>\n` +
-    summaryCard(page) +
+    summaryCard(ctx.t, page) +
     `<div class="post-body">\n${page.html}\n</div>\n` +
-    childList(page.childPages) + '\n' +
-    pager(pn.prev, pn.next) + '\n' +
+    childList(ctx.t, page.childPages) + '\n' +
+    pager(ctx.t, pn.prev, pn.next) + '\n' +
     comments +
     '</div>\n' +
     rail +
@@ -221,6 +222,8 @@ export function pageShell(ctx: SiteCtx, theme: Theme, opts: ShellOpts): string {
     robots: opts.robots ?? 'index, follow, max-image-preview:large',
     theme_init_inline: inlineScript(ctx.themeInitSrc),
     ui_boot_inline: inlineScript(ctx.uiBootSrc),
+    ui_strings: uiStringsScript(ctx.site.lang || 'en'),
+    t_skip: esc(ctx.t.skip),
     canonical: esc(opts.canonical),
     social_meta: socialMeta(ctx, opts),
     site_name: esc(ctx.site.siteName),
