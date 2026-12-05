@@ -50,6 +50,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
 
   if (!fs.existsSync(content)) throw new BuildError(`Content directory not found: ${content}`);
   assertOwnedDir('outDir', dist, { content, themeDir });
+  assertOwnedDir('cacheDir', path.resolve(root, cfg.cacheDir), { content, themeDir });
   assertPreviousOutput(dist);
   const loc = new Intl.Collator('zh-CN').resolvedOptions().locale;
   if (loc !== 'zh-CN') throw new BuildError(`Node lacks full ICU (zh-CN locale unavailable, got ${loc})`);

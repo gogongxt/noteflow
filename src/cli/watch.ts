@@ -1,14 +1,23 @@
 // Watch mode: rebuild on content/theme/config changes. Each rebuild is a child
 // process (a crash cannot poison the watcher; config edits take effect), debounced
 // so an editor save-storm is one rebuild.
+//
+// Linux watches files by inode: an fs.watch tree (recursive) or on a single file
+// silently follows the dead inode after an atomic save, so later in-place writes
+// are lost. Linux therefore gets one non-recursive fs.watch per DIRECTORY — the
+// kernel reports the child's name for both sides of a rename, and the cost is one
+// watch per directory instead of one per file. On macOS and Windows non-recursive
+// directory watches do not report child content changes (kqueue only sees entry
+// changes), so the trees keep one recursive watch there, which is path-based.
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig, CONFIG_FILES, repoPath, ROOT, type AppConfig } from '../core/config.ts';
-import { argPath, fatal, parseArgs } from '../core/util.ts';
+import { argPath, fatal, parseArgs, underPath } from '../core/util.ts';
 import { BuildRunner } from '../build/runner.ts';
 
 const args = parseArgs(process.argv.slice(2));
 const DEBOUNCE_MS = 300;
+const RECURSIVE_OK = process.platform === 'darwin' || process.platform === 'win32';
 
 function log(msg: string): void {
   console.log(`\x1b[2m[${new Date().toLocaleTimeString()}]\x1b[0m ${msg}`);
@@ -31,53 +40,195 @@ function scheduleRebuild(): void {
   timer = setTimeout(() => runner.request(), DEBOUNCE_MS);
 }
 
-// fs.watch is recursive on Linux; the periodic sweep re-establishes watchers
-// after builds add/remove directories or a config file appears.
-const watchers = new Map<string, fs.FSWatcher>();
+/** Editor temp files: .#foo (emacs), foo.swp/.swx (vim), 4913 (vim dir marker),
+ *  and anything under a dot directory (recursive watches on macOS report a
+ *  relative path). An atomic save reports its temp name and the real name as
+ *  separate events, so ignoring the temp-named one never hides the save. */
+const isTemp = (name: string): boolean =>
+  name.split(/[\\/]/).some((p) => p.startsWith('.') || p === '4913') || /\.(swp|swx|tmp|crdownload)$/.test(name);
 
-function watchTree(dir: string): void {
-  if (watchers.has(dir) || !fs.existsSync(dir)) return;
-  let watcher: fs.FSWatcher;
-  try {
-    watcher = fs.watch(dir, { recursive: true }, (_event, file) => {
-      const rel = String(file ?? '');
-      // Editor temp files: .#foo (emacs), foo.swp/.swx (vim), 4913 (vim dir marker)
-      if (/(^|\/)\.|(^|\/)4913$/.test(rel) || /\.(swp|swx|tmp|crdownload)$/.test(rel)) return;
-      scheduleRebuild();
-    });
-  } catch {
-    return; // unwatchable dir: the build itself will complain
-  }
-  track(watcher, dir);
+interface DirWatch {
+  watcher: fs.FSWatcher;
+  /** Rebuild on any event here, and attach subdirectories as they appear. */
+  tree: boolean;
+  recursive: boolean;
+  /** Config file names of interest in a non-tree directory. */
+  names: Set<string>;
+  /** Their mtimes at the last event; -1 when absent. See configTouched. */
+  mtimes: Map<string, number>;
+  /** The watched directory's identity: Linux keeps reporting events only while
+   *  this inode is alive, so a recreated directory needs a fresh watch. */
+  dev: number;
+  ino: number;
 }
 
-function watchFile(file: string): void {
-  if (watchers.has(file) || !fs.existsSync(file)) return;
-  let watcher: fs.FSWatcher;
+const dirs = new Map<string, DirWatch>();
+const warned = new Set<string>();
+
+function mtimeOf(file: string): number {
   try {
-    watcher = fs.watch(file, () => scheduleRebuild());
+    return fs.statSync(file).mtimeMs;
   } catch {
-    return;
+    return -1; // deleted or not yet created
   }
-  track(watcher, file);
 }
 
-function track(watcher: fs.FSWatcher, key: string): void {
+/** Watch `dir` (recursively only on macOS/Windows): every entry if `tree`,
+ *  otherwise just the named entries. Idempotent — extends an existing watcher
+ *  or repairs one whose directory was replaced. Repairs are reported so the
+ *  periodic sweep can rebuild: a replace produces no event of its own. */
+function attach(dir: string, opts: { tree?: boolean; name?: string }): boolean {
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(dir);
+  } catch {
+    return false;
+  }
+  if (!st.isDirectory()) return false;
+  let cur = dirs.get(dir);
+  const stale = cur && (cur.dev !== st.dev || cur.ino !== st.ino);
+  // A directory first attached for a config file can later become a tree root
+  // (contentDir moved by a config edit). macOS needs a recursive re-watch then.
+  const upgrade = cur && opts.tree && !cur.tree && RECURSIVE_OK;
+  let repaired = false;
+  if (cur && (stale || upgrade)) {
+    cur.watcher.close();
+    dirs.delete(dir);
+    cur = undefined;
+    repaired = true;
+  }
+  if (cur) {
+    cur.tree ||= !!opts.tree;
+    if (opts.name && !cur.names.has(opts.name)) {
+      cur.names.add(opts.name);
+      cur.mtimes.set(opts.name, mtimeOf(path.join(dir, opts.name)));
+    }
+    return repaired;
+  }
+  const recursive = !!opts.tree && RECURSIVE_OK;
+  let watcher: fs.FSWatcher;
+  try {
+    watcher = fs.watch(dir, recursive ? { recursive: true } : {}, (event, file) => onChange(dir, event, file));
+  } catch (err) {
+    if (!warned.has(dir)) {
+      warned.add(dir);
+      log(`cannot watch ${dir}: ${(err as Error).message} (saves there will not rebuild)`);
+    }
+    return repaired;
+  }
+  const names = new Set(opts.name ? [opts.name] : []);
+  const entry: DirWatch = { watcher, tree: !!opts.tree, recursive, names, mtimes: new Map(), dev: st.dev, ino: st.ino };
+  for (const name of names) entry.mtimes.set(name, mtimeOf(path.join(dir, name)));
+  dirs.set(dir, entry);
   const forget = (): void => {
-    watchers.delete(key);
+    if (dirs.get(dir) === entry) dirs.delete(dir);
   };
   watcher.on('error', forget);
   watcher.on('close', forget);
-  watchers.set(key, watcher);
+  return repaired;
 }
 
-/** Watch the content tree, theme, builder sources, and config files. */
-function watchAll(cfg: AppConfig): void {
-  watchTree(contentArg ?? repoPath(cfg.contentDir));
-  watchTree(repoPath(cfg.themeDir));
-  watchTree(path.join(ROOT, 'src')); // builder/theme-JS changes rebuild too
-  for (const f of CONFIG_FILES) watchFile(repoPath(f));
-  if (configArg) watchFile(configArg);
+/** Forget `dir` and every watched directory below it (deleted or moved away). */
+function forgetTree(dir: string): void {
+  for (const [p, w] of dirs) {
+    if (p === dir || p.startsWith(dir + path.sep)) {
+      dirs.delete(p);
+      w.watcher.close();
+    }
+  }
+}
+
+/** macOS reports no file name for a directory event, so a config directory
+ *  cannot filter by name; its few candidate files are stat'ed. */
+function configTouched(dir: string, entry: DirWatch): boolean {
+  let touched = false;
+  for (const name of entry.names) {
+    const mtime = mtimeOf(path.join(dir, name));
+    if (entry.mtimes.get(name) !== mtime) touched = true;
+    entry.mtimes.set(name, mtime);
+  }
+  return touched;
+}
+
+function onChange(dir: string, event: string, file: string | null): void {
+  const entry = dirs.get(dir);
+  if (!entry) return;
+  const name = file == null ? '' : String(file);
+  if (name) {
+    if (isTemp(name)) return;
+    if (!entry.tree && !entry.names.has(name)) return;
+  } else if (!entry.tree && !configTouched(dir, entry)) {
+    return;
+  }
+  if (name && !entry.tree) entry.mtimes.set(name, mtimeOf(path.join(dir, name)));
+  // A directory created, moved in or deleted under a per-directory tree:
+  // follow it, or stop watching the dead inode. The periodic sweep backs this up.
+  if (name && event === 'rename' && entry.tree && !entry.recursive) {
+    const p = path.join(dir, name);
+    let isDir = false;
+    try {
+      isDir = fs.statSync(p).isDirectory();
+    } catch {
+      forgetTree(p);
+    }
+    if (isDir) watchTree(p); // attach dedupes and repairs a stale inode
+  }
+  scheduleRebuild();
+}
+
+/** Watch `root` and every directory below it. On Linux hidden and `_`
+ *  directories are skipped — the build reads neither, and a notes repo's .git
+ *  holds thousands of entries. */
+function watchTree(root: string): boolean {
+  if (RECURSIVE_OK) return attach(root, { tree: true });
+  let repaired = false;
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    if (attach(dir, { tree: true })) repaired = true;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.') && !e.name.startsWith('_')) stack.push(path.join(dir, e.name));
+  }
+  return repaired;
+}
+
+/** Config files are watched through their directory, filtered by name: a watch
+ *  on the file itself follows the old inode after an atomic save and never
+ *  fires again. The content-root copy (site.config.local.mjs) rides along with
+ *  the content tree watch. */
+function watchConfigs(): void {
+  if (configArg) attach(path.dirname(configArg), { name: path.basename(configArg) });
+  for (const name of CONFIG_FILES) attach(ROOT, { name });
+}
+
+/** Mtime backstop for config files: catches an edit no directory event
+ *  reported (macOS in-place writes) and a config file that just appeared. */
+function pollConfigs(): void {
+  for (const [dir, entry] of dirs) if (!entry.tree && configTouched(dir, entry)) scheduleRebuild();
+}
+
+/** The directories whose every save is a rebuild; a root replaced by a rename
+ *  is re-watched here, and surfaces as a repair so the sweep rebuilds once. */
+function treeRoots(cfg: AppConfig): string[] {
+  return [contentArg ?? repoPath(cfg.contentDir), repoPath(cfg.themeDir), path.join(ROOT, 'src')];
+}
+
+function watchAll(cfg: AppConfig): boolean {
+  let repaired = false;
+  const roots = new Set(treeRoots(cfg));
+  // A config edit can move contentDir or themeDir: an old tree's watchers
+  // would keep rebuilding on saves the build no longer reads.
+  for (const [dir, entry] of dirs) {
+    if (entry.tree && ![...roots].some((r) => underPath(r, dir))) forgetTree(dir);
+  }
+  for (const root of roots) repaired = watchTree(root) || repaired;
+  watchConfigs();
+  return repaired;
 }
 
 const configArg = typeof args.config === 'string' ? argPath('--config', args.config, ROOT) : undefined;
@@ -93,9 +244,14 @@ console.log('  Initial build…');
 watchAll(cfg);
 runner.request();
 
-// Re-establish watchers periodically (directories and config files appear).
+// Re-run watchAll every 5s: a tree root replaced by a rename is re-watched
+// (its parent is not watched), and new content directories get attached. A
+// repair alone produces no event, so it rebuilds once here.
 setInterval(() => {
-  loadConfig(configArg, contentArg).then(watchAll, () => {});
+  loadConfig(configArg, contentArg).then((c) => {
+    if (watchAll(c)) scheduleRebuild();
+  }, () => {});
+  pollConfigs();
 }, 5000).unref();
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {

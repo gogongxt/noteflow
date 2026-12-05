@@ -12,7 +12,8 @@ const HASHED = /\.[0-9a-f]{8}\.[a-z0-9]+$/i;
 /** Refuse a directory that would take the repository, its inputs or the home
  *  directory with it. realPath resolves a not-yet-existing directory through
  *  its deepest existing ancestor, so a symlinked content dir cannot hide an
- *  overlap. */
+ *  overlap. cacheDir also may not sit inside anything watch mode watches: every
+ *  build would write into its own watcher and rebuild forever. */
 export function assertOwnedDir(kind: 'outDir' | 'cacheDir', dir: string, guard: { content: string; themeDir: string }): void {
   const real = realPath(dir);
   const label = displayPath(dir);
