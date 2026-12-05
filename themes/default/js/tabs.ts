@@ -69,7 +69,8 @@ function enhance(root: HTMLElement, index: number): void {
   });
 
   root.prepend(nav);
-  // A deep link into a hidden panel must select it before the browser scrolls.
+  select(0);
+  // A deep link opens its panel; hiding the others moves the target, so scroll to it after.
   let hash = location.hash.slice(1);
   try {
     hash = decodeURIComponent(hash);
@@ -77,10 +78,7 @@ function enhance(root: HTMLElement, index: number): void {
     /* keep the raw fragment */
   }
   const target = hash ? document.getElementById(hash) : null;
-  const initial = target ? tabs.indexOf(target.closest<HTMLElement>(".tab") as HTMLElement) : -1;
-  select(initial >= 0 ? initial : 0);
-  // Hiding the other panels moves the target; scroll to it once more.
-  if (target && initial >= 0 && root.contains(target)) jumpTo(target);
+  if (target && openTabOf(target)) jumpTo(target);
 }
 
 export function initTabs(doc: Document = document): void {
@@ -92,13 +90,18 @@ export function initTabs(doc: Document = document): void {
  *  scrolls somewhere visible. True when a group handled it. */
 export function revealAnchor(id: string): boolean {
   const target = document.getElementById(id);
-  const tab = target?.closest<HTMLElement>(".tab");
+  return !!target && openTabOf(target);
+}
+
+/** Open the panel `el` sits in. False when that is none of a built group. */
+export function openTabOf(el: Element): boolean {
+  const tab = el.closest<HTMLElement>(".tab");
   const root = tab?.parentElement;
   const nav = root?.querySelector<HTMLElement>(":scope > .tabs-nav");
   if (!tab || !root || !nav) return false;
   const idx = [...root.children].filter((c) => c.classList.contains("tab")).indexOf(tab);
   const btn = nav.querySelectorAll<HTMLButtonElement>(".tab-link")[idx];
   if (!btn) return false;
-  btn.click();
+  if (tab.hidden) btn.click();
   return true;
 }

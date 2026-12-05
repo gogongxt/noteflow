@@ -3,7 +3,7 @@
 // registered onNavigate hooks. The router owns no page markup of its own.
 
 import { flashTarget, jumpTo } from "./anchor.js";
-import { revealAnchor } from "./tabs.js";
+import { openTabOf, revealAnchor } from "./tabs.js";
 import { revealCodeFold } from "./code-block.js";
 
 interface SpaConfig {
@@ -28,6 +28,210 @@ export function onNavigate(hook: NavigateHook): void {
 
 let controller: AbortController | null = null;
 let pendingUrl: string | null = null;
+
+/** The navigation under way, if any, is superseded: its page must not land. */
+function cancelNavigation(): void {
+  if (!controller) return;
+  controller.abort();
+  controller = null;
+  pendingUrl = null;
+  spinner.done();
+}
+
+const INSTANT = "instant" as ScrollBehavior;
+
+/** Path and query name a document; a hash only names a place in it. */
+const docKey = (url: URL | Location): string => url.pathname + url.search;
+
+/** The document on screen. A popstate moves `location` before it runs, so its
+ *  entry is compared against this: the same document is only scrolled, another
+ *  one is fetched. */
+let shownDoc = docKey(location);
+
+// Pages fetched on hover or focus, for the click that usually follows:
+// navigate() takes the bytes from here instead of asking again. Few and
+// short-lived, so a page rebuilt meanwhile is not served from here for long.
+const PREFETCHES = 8;
+const PREFETCH_TTL_MS = 30_000;
+const prefetched = new Map<string, { at: number; body: Promise<string | null> }>();
+
+function requestPage(url: URL, init: RequestInit = {}): Promise<string> {
+  return fetch(url.href, { credentials: "same-origin", headers: { accept: "text/html" }, ...init }).then((res) => {
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return res.text();
+  });
+}
+
+function prefetch(url: URL): void {
+  if (prefetched.has(url.href)) return;
+  if (prefetched.size >= PREFETCHES) prefetched.delete(prefetched.keys().next().value as string);
+  prefetched.set(url.href, { at: Date.now(), body: requestPage(url, { priority: "low" } as RequestInit).catch(() => null) });
+}
+
+/** A fresh prefetch when there is one (used once), else a request of our own.
+ *  Prefetched bytes are not tied to `signal`: the caller checks it instead. */
+function pageBody(url: URL, signal: AbortSignal): Promise<string> {
+  const hit = prefetched.get(url.href);
+  prefetched.delete(url.href);
+  if (hit && Date.now() - hit.at < PREFETCH_TTL_MS) return hit.body.then((body) => body ?? requestPage(url, { signal }));
+  return requestPage(url, { signal });
+}
+
+/** `y` in a history entry is where that entry was left, to return to. */
+const entryState = (y: number): object => ({ ...history.state, y });
+
+/** A history entry for an in-page anchor. The one before it keeps where the
+ *  reader was standing, so Back returns there. */
+export function pushAnchor(hash: string): void {
+  const y = window.scrollY;
+  history.replaceState(entryState(y), "", location.href);
+  history.pushState(entryState(y), "", hash);
+}
+
+/** A block of the article, named so that the page's next copy can find it:
+ *  its tag and its rank among the blocks of that tag inside <main>. */
+interface Anchor {
+  tag: string;
+  n: number;
+  /** Its top edge, in pixels below the top of the window; negative when scrolled past. */
+  top: number;
+}
+
+/** Where a document was left. The offset alone would do if the page kept its
+ *  height, but a page returned to starts without the images that gave it one. */
+interface Place {
+  y: number;
+  a: Anchor | null;
+}
+
+const TOP: Place = { y: 0, a: null };
+
+/** Blocks of the prose. The theme's scripts add none of these inside <main>, so
+ *  a rank names the same block before they have run as after. An image is not
+ *  one: until it has loaded it has no box to stand in for its place. */
+const PROSE = new Set(["section", "p", "li", "pre", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "table", "td", "figure", "figcaption", "hr", "dl", "dt", "dd", "ul", "ol"]);
+
+/** The block that heads the window: the first to begin at or below its top
+ *  edge, so that the margin above it is not mistaken for the block before.
+ *  When the first screen holds none — the window cuts into a block taller than
+ *  it — that block stands in. Read while the page is on screen. */
+function anchorAt(): Anchor | null {
+  const main = document.getElementById("main");
+  if (!main) return null;
+  const block = (el: Element): Anchor => {
+    const same = main.getElementsByTagName(el.localName);
+    let n = 0;
+    while (same[n] !== el) n++;
+    return { tag: el.localName, n, top: el.getBoundingClientRect().top };
+  };
+  let cut: Anchor | null = null;
+  for (let y = 0; y < innerHeight; y += 4) {
+    const el = document.elementsFromPoint(innerWidth / 2, y).find((e) => main.contains(e) && PROSE.has(e.localName));
+    if (!el) continue;
+    const top = el.getBoundingClientRect().top;
+    if (top >= 0) return block(el);
+    cut ??= block(el);
+  }
+  return cut;
+}
+
+const here = (): Place => ({ y: window.scrollY, a: anchorAt() });
+
+/** Where each document was last left, for Back/Forward to return to. It lives
+ *  here rather than in the history entry: the entry left by a popstate cannot
+ *  be written (popstate runs after the move), and one written while its page
+ *  unloads is dropped. Memory serves this page's lifetime, session storage a
+ *  reload; a document never left has no entry. */
+const SCROLL_KEY = "noteflow:scroll:";
+const leftAt = new Map<string, Place>();
+
+function noteLeft(doc: string, place: Place): void {
+  leftAt.set(doc, place);
+  try {
+    sessionStorage.setItem(SCROLL_KEY + doc, JSON.stringify(place));
+  } catch {
+    /* storage unavailable: returning after a reload then starts at the top */
+  }
+}
+
+function leftOf(doc: string): Place | null {
+  if (!leftAt.has(doc)) {
+    try {
+      const stored = JSON.parse(sessionStorage.getItem(SCROLL_KEY + doc) ?? "null") as Place | null;
+      if (typeof stored?.y === "number") leftAt.set(doc, stored);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+  return leftAt.get(doc) ?? null;
+}
+
+/** Ends the hold that returnTo() set up, if any. */
+let release: (() => void) | null = null;
+
+/** Put the page back where it was left: on the block that headed the window.
+ *  That block is then held there while images and web fonts arrive and resize
+ *  what is above it. The browser's own scroll anchoring cannot be trusted
+ *  with that: it keeps whatever happens to be the first thing on screen before
+ *  they have loaded. Anchoring is switched off for the hold, so the window now
+ *  moves by one of two hands only: this one, or the reader's — and the first
+ *  move of the reader's ends the hold. */
+function returnTo(place: Place): void {
+  release?.();
+  const a = place.a;
+  const main = document.getElementById("main");
+  const block = a && main ? (main.getElementsByTagName(a.tag)[a.n] as HTMLElement | undefined) : undefined;
+  // No block to go by: the offset is all there is, and anchoring stays with the browser.
+  if (!a || !block) {
+    window.scrollTo({ top: place.y, behavior: INSTANT });
+    return;
+  }
+  let held = 0;
+  let readerActed = false;
+  const INPUT = ["pointerdown", "keydown", "click"] as const;
+  const end = (): void => {
+    document.documentElement.style.overflowAnchor = "";
+    removeEventListener("scroll", moved, true);
+    for (const type of INPUT) removeEventListener(type, input, true);
+    size.disconnect();
+    release = null;
+  };
+  // Scripted clicks are not the reader's — the reopen's own tab click least of all.
+  const input = (e: Event): void => {
+    if (e.isTrusted) readerActed = true;
+  };
+  const align = (): void => {
+    // The build shows every tab panel and <details> closed, and the page's
+    // scripts close them again after the return: what the reader had open
+    // there opens once more. Closed after they have acted, it is their doing.
+    if (!block.getClientRects().length || block.closest("details:not([open])")) {
+      if (readerActed) {
+        end();
+        return;
+      }
+      for (let d = block.closest<HTMLDetailsElement>("details:not([open])"); d; d = block.closest<HTMLDetailsElement>("details:not([open])")) d.open = true;
+      openTabOf(block);
+      // Shown by neither: the offset is all that is left.
+      if (!block.getClientRects().length) {
+        end();
+        window.scrollTo({ top: place.y, behavior: INSTANT });
+        return;
+      }
+    }
+    window.scrollTo({ top: window.scrollY + block.getBoundingClientRect().top - a.top, behavior: INSTANT });
+    held = window.scrollY;
+  };
+  const size = new ResizeObserver(align);
+  const moved = (): void => {
+    if (Math.abs(window.scrollY - held) > 1) end();
+  };
+  document.documentElement.style.overflowAnchor = "none";
+  addEventListener("scroll", moved, { capture: true, passive: true });
+  for (const type of INPUT) addEventListener(type, input, { capture: true, passive: true });
+  size.observe(main!);
+  release = end;
+  align();
+}
 
 // Beside the theme toggle; appears only after a short delay so instant
 // navigations show nothing.
@@ -104,7 +308,7 @@ function isSoftNavigable(a: HTMLAnchorElement, e: MouseEvent): boolean {
 
 /** Hash-only links (TOC, heading anchors) are handled in-page, not fetched. */
 function sameDocument(url: URL): boolean {
-  return url.pathname === location.pathname && url.search === location.search;
+  return docKey(url) === docKey(location);
 }
 
 function parsePage(html: string): Document {
@@ -254,6 +458,34 @@ function ensureStyles(root: Document): Promise<void> {
   return Promise.all(loading).then(() => undefined);
 }
 
+/** Scroll to an entry's anchor, or back to where the page was left. Without
+ *  either (an entry the browser created itself) the window stays where it is. */
+function restoreScroll(url: URL, place: Place | null): void {
+  let id = url.hash.slice(1);
+  try {
+    id = decodeURIComponent(id);
+  } catch {
+    /* keep the raw fragment */
+  }
+  const target = id ? document.getElementById(id) : null;
+  if (!target) {
+    if (place) returnTo(place);
+    return;
+  }
+  release?.();
+  revealAnchor(id);
+  revealCodeFold(target);
+  jumpTo(target);
+  flashTarget(id);
+}
+
+/** Screen readers are not told that the document title changed; the live
+ *  region in the layout says it for every navigation. */
+function announce(text: string): void {
+  const region = document.querySelector<HTMLElement>("[data-nav-status]");
+  if (region) region.textContent = text;
+}
+
 /** Swapped-in note widgets (<script src> under main) are inert — importNode
  *  never executes a script. Replace each with a fresh copy so it runs; the
  *  copies re-run on every navigation into the page, so widgets must be
@@ -285,38 +517,40 @@ function setHeadMeta(root: Document): void {
   document.head.appendChild(frag);
 }
 
-async function navigate(url: URL, opts: { replace?: boolean; pop?: boolean } = {}): Promise<void> {
+async function navigate(url: URL, opts: { pop?: boolean } = {}): Promise<void> {
   const href = url.pathname + url.search;
   if (pendingUrl === href) return;
-  pendingUrl = href;
-  controller?.abort();
+  cancelNavigation();
   const ac = new AbortController();
   controller = ac;
+  pendingUrl = href;
   spinner.start();
 
   try {
-    const res = await fetch(url.href, {
-      signal: ac.signal,
-      credentials: "same-origin",
-      headers: { accept: "text/html" },
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const root = parsePage(await res.text());
+    const root = parsePage(await pageBody(url, ac.signal));
     await ensureStyles(root);
+    // Prefetched bytes and a stylesheet wait are not abortable: a newer
+    // navigation supersedes this one all the same.
+    if (ac.signal.aborted) return;
 
     const main = document.getElementById("main");
     const nextMain = root.getElementById("main");
     if (!main || !nextMain) throw new Error("Page is missing main#main");
 
-    const hash = url.hash;
     document.title = titleOf(root);
+    announce(document.title);
     setHeadMeta(root);
     const pageKind = root.body.dataset.page;
     if (pageKind) document.body.dataset.page = pageKind;
 
+    // Read before the swap: after it the window shows the next page.
+    if (!opts.pop) noteLeft(shownDoc, here());
     clearPageCode();
     main.replaceWith(document.importNode(nextMain, true));
     const liveMain = document.getElementById("main")!;
+    // The clicked link lived in the swapped <main>; without this, focus would
+    // fall to <body> and the next Tab would restart at the header.
+    liveMain.focus({ preventScroll: true });
     adoptPageStyles(liveMain);
     runInlineScripts();
     setHeader(root);
@@ -333,28 +567,11 @@ async function navigate(url: URL, opts: { replace?: boolean; pop?: boolean } = {
       }
     }
 
-    // Back/forward restores the saved position; a fresh push goes to the top
-    // or the link's heading (revealed before measuring).
-    const savedY = opts.pop ? Number(history.state?.y ?? 0) : 0;
-    let id = hash.slice(1);
-    try {
-      id = decodeURIComponent(id);
-    } catch {
-      /* keep the raw fragment */
-    }
-    const target = id ? document.getElementById(id) : null;
-    if (target) {
-      revealAnchor(id);
-      revealCodeFold(target);
-      jumpTo(target);
-      flashTarget(id);
-    } else {
-      window.scrollTo({ top: savedY, behavior: "instant" as ScrollBehavior });
-    }
-
-    if (opts.replace) history.replaceState({ soft: true, y: window.scrollY }, "", url.href);
-    else if (opts.pop) history.replaceState({ ...(history.state || {}), soft: true, y: window.scrollY }, "", url.href);
-    else history.pushState({ soft: true, y: 0 }, "", url.href);
+    // Back/forward returns a document to where it was left; a fresh push goes
+    // to the top or to the link's heading (revealed before measuring).
+    restoreScroll(url, opts.pop ? leftOf(docKey(url)) ?? TOP : TOP);
+    if (!opts.pop) history.pushState(entryState(0), "", url.href);
+    shownDoc = docKey(url);
 
     document.dispatchEvent(new CustomEvent("noteflow:navigated", { detail: { url: url.href } }));
     spinner.done();
@@ -365,7 +582,10 @@ async function navigate(url: URL, opts: { replace?: boolean; pop?: boolean } = {
     console.error("[soft-nav] falling back to full navigation", err);
     location.assign(url.href);
   } finally {
-    if (pendingUrl === href) pendingUrl = null;
+    if (pendingUrl === href) {
+      pendingUrl = null;
+      controller = null;
+    }
   }
 }
 
@@ -374,6 +594,9 @@ export function initSoftNav(): void {
   if (typeof history?.pushState !== "function" || typeof fetch !== "function") return;
   if (document.documentElement.dataset.softNav === "off") return;
   document.documentElement.dataset.softNav = "on";
+  // The browser restores a traversed entry's scroll position onto whatever is
+  // on screen, which here is still the page being left: restoration is ours.
+  history.scrollRestoration = "manual";
 
   document.addEventListener("click", (e) => {
     if (e.defaultPrevented) return;
@@ -382,36 +605,67 @@ export function initSoftNav(): void {
     const url = new URL(a.href, location.href);
     if (sameDocument(url)) {
       if (!url.hash || url.hash === location.hash) e.preventDefault();
+      // A link by full path to a place in this page is an in-page link too,
+      // with an entry of its own (`#id` ones never come this far: article.ts).
+      else {
+        e.preventDefault();
+        pushAnchor(url.hash);
+        restoreScroll(url, null);
+      }
       return;
     }
     e.preventDefault();
     void navigate(url);
   });
 
-  window.addEventListener("popstate", (e) => {
-    // Only our own entries carry `soft`; a full-load entry needs a real reload.
-    if (!e.state?.soft) {
-      location.reload();
+  window.addEventListener("popstate", () => {
+    const url = new URL(location.href);
+    // Between entries of the page already on screen (its in-page anchors) only
+    // the scroll position changes: nothing is fetched or rendered again.
+    const y = history.state?.y;
+    if (docKey(url) === shownDoc) {
+      cancelNavigation();
+      restoreScroll(url, typeof y === "number" ? { y, a: null } : null);
       return;
     }
-    void navigate(new URL(location.href), { pop: true });
+    // The window still shows the page being left; after the swap it will not.
+    noteLeft(shownDoc, here());
+    void navigate(url, { pop: true });
   });
 
-  const prefetched = new Set<string>();
-  const prefetch = (e: Event): void => {
+  // Data Saver asks for no speculative loads.
+  const saveData = (): boolean => !!(navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  const onHoverOrFocus = (e: Event): void => {
     const a = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
     if (!a || !isSoftNavigable(a, { defaultPrevented: false, button: 0 } as MouseEvent)) return;
     const url = new URL(a.href, location.href);
-    if (sameDocument(url) || prefetched.has(url.href)) return;
-    prefetched.add(url.href);
-    void fetch(url.href, { credentials: "same-origin", priority: "low" } as RequestInit).catch(() => {});
+    if (!sameDocument(url) && !saveData()) prefetch(url);
   };
-  document.addEventListener("pointerover", prefetch, { passive: true });
-  document.addEventListener("focusin", prefetch, { passive: true });
+  document.addEventListener("pointerover", onHoverOrFocus, { passive: true });
+  document.addEventListener("focusin", onHoverOrFocus, { passive: true });
 
-  history.replaceState({ ...(history.state || {}), soft: true, y: window.scrollY }, "", location.href);
-
-  addEventListener("pagehide", () => {
-    history.replaceState({ ...(history.state || {}), y: window.scrollY }, "", location.href);
-  });
+  // Without the browser's restoration a reload, or a return from another site,
+  // starts from where the page last stood. That is recorded as the page unloads
+  // — also on its way into the back/forward cache, from which it is put back
+  // the same way. A page opened afresh (to a fragment included) does not.
+  let restored = false;
+  const putBack = (): void => {
+    if (restored) return;
+    const left = leftOf(docKey(location));
+    if (!left) return;
+    restored = true;
+    returnTo(left);
+  };
+  addEventListener("pagehide", () => noteLeft(docKey(location), here()));
+  addEventListener("pageshow", (e) => e.persisted && putBack());
+  const arrival = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+  // A reload hands the restore to load, when the first screen of the page has
+  // been laid out: until then a changed scroll position is pinned to the top,
+  // and the measured place would move with images still arriving at the top
+  // (a page that carries no image at all arrives well before load does).
+  if (arrival === "back_forward") putBack();
+  else if (arrival === "reload") {
+    if (document.readyState === "complete") putBack();
+    else addEventListener("load", putBack, { once: true });
+  }
 }

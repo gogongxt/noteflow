@@ -4,6 +4,7 @@ import { glideToAnchor } from "./anchor.js";
 import { revealAnchor } from "./tabs.js";
 import { copyText } from "./clipboard.js";
 import { revealCodeFold } from "./code-block.js";
+import { pushAnchor } from "./spa.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -77,8 +78,9 @@ export function setupHeadingLinks(): void {
       const url = new URL(location.href);
       url.hash = encodeURIComponent(id);
       void copyText(url.href, btn);
+      // The entry keeps its state: it holds where the reader was, for Back to return to.
       try {
-        history.replaceState(null, "", url.hash);
+        history.replaceState(history.state, "", url.hash);
       } catch {
       }
     });
@@ -92,6 +94,12 @@ export function initAnchors(): void {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = (e.target as Element).closest?.('a[href^="#"]');
     if (!a || a.hasAttribute("aria-hidden")) return;
+    // The skip link moves focus to <main>: no history entry, no landing flash.
+    if (a.classList.contains("skip-link")) {
+      e.preventDefault();
+      document.getElementById("main")?.focus();
+      return;
+    }
     const id = decodeURIComponent(a.getAttribute("href")!.slice(1));
     if (!id) return;
     const target = document.getElementById(id);
@@ -99,11 +107,14 @@ export function initAnchors(): void {
     e.preventDefault();
     revealAnchor(id);
     revealCodeFold(target);
-    glideToAnchor(id);
+    // First, so the entry keeps where the reader stood: under reduced motion
+    // the glide lands at once.
     try {
-      history.pushState(null, "", "#" + encodeURIComponent(id));
+      pushAnchor("#" + encodeURIComponent(id));
     } catch {
       location.hash = id;
+      return;
     }
+    glideToAnchor(id);
   });
 }

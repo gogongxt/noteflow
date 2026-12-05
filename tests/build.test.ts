@@ -1392,7 +1392,9 @@ test('pages mark soft-navigation regions, and header controls live inside the he
   await shared;
   const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
   assert.ok(/<header class="site-header(?: has-sidebar)?" data-region="header">/.test(html), 'header is missing the data-region marker');
-  assert.ok(/<main id="main">/.test(html), 'missing main#main (the soft-navigation swap anchor)');
+  // tabindex=-1: soft navigation moves focus here, and the skip link lands on it.
+  assert.ok(/<main id="main" tabindex="-1">/.test(html), 'missing main#main (the soft-navigation swap anchor)');
+  assert.ok(/<p class="sr-only" role="status" data-nav-status><\/p>/.test(html), 'missing the live region that announces each navigation');
   assert.ok(html.includes('data-theme-toggle'), 'the theme toggle should be delegation-friendly');
   assert.ok(html.includes('data-sidebar-collapse'), 'the sidebar-collapse button should be delegation-friendly');
   assert.ok(html.includes('data-search-open'), 'the search entry should be delegation-friendly');

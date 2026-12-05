@@ -18,11 +18,12 @@
 </head>
 <body data-page="{{page_kind}}">
 <a class="skip-link" href="#main">Skip to content</a>
+<p class="sr-only" role="status" data-nav-status></p>
 {{header}}
 <div class="shell{{shell_class}}">
 {{sidebar}}
 {{ui_boot_inline}}
-<main id="main">
+<main id="main" tabindex="-1">
 <div class="page">
 {{main}}
 </div>

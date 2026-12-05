@@ -411,6 +411,13 @@ body::before {
   padding: 2.25rem var(--gutter) 5rem;
 }
 
+/* Focus lands on #main from the skip link and after every soft navigation. It
+   is not a tab stop — the next Tab goes to the first control inside — so it
+   shows no ring. */
+#main:focus {
+  outline: none;
+}
+
 .page {
   width: 100%;
   max-width: var(--content-w);
