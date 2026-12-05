@@ -1297,7 +1297,13 @@ test('font CSS references hashed font files, all resolvable (else fonts vanish s
   assert.ok(fontsCssFile, 'output is missing fonts.<hash>.css');
   const css = fs.readFileSync(fontsCssFile, 'utf8');
   const urls = [...css.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1].replace(/['"]/g, ''));
-  assert.ok(urls.length > 100, `unexpected font URL count: ${urls.length}`);
+  // One URL per @font-face of every family the theme ships; a family that is
+  // present but unreferenced (fonts.css is render-blocking) should be removed.
+  const faces = fs
+    .readdirSync(path.join(REPO, 'themes/default/fonts'))
+    .map((family) => (fs.readFileSync(path.join(REPO, 'themes/default/fonts', family, 'faces.css'), 'utf8').match(/@font-face/g) ?? []).length)
+    .reduce((a, b) => a + b, 0);
+  assert.equal(urls.length, faces, 'every shipped @font-face must resolve to a hashed file');
   for (const u of urls) {
     assert.match(u, /^\/static\/fonts\/.+\.[0-9a-f]{8}\.woff2$/, `font URL is not content-addressed: ${u}`);
     assert.ok(fs.existsSync(path.join(dist, u.slice(1))), `font URL points to a nonexistent file: ${u}`);
