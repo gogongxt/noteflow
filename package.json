@@ -9,7 +9,7 @@
     "url": "https://github.com/gogongxt/noteflow/issues"
   },
   "type": "module",
-  "description": "Static site generator for a personal knowledge base: pandoc server + Node post-processing, strict CSP, private-by-default publishing",
+  "description": "Static site generator for a personal knowledge base: pandoc server + Node post-processing, strict CSP, published by default",
   "engines": {
     "node": ">=22.18"
   },
