@@ -116,6 +116,22 @@ const HELP: Record<string, HelpSpec> = {
       },
     ],
   },
+  new: {
+    usage: './start.sh new "Title" [--dir <subdir>] [--public] [--date YYYY-MM-DD] [--config <file>] [--content <dir>]',
+    summary: 'Scaffold a loose leaf page with a fresh date and abbrlink.',
+    sections: [
+      {
+        title: 'Flags',
+        rows: [
+          ['--dir <subdir>', 'place the note in this content subdirectory (created if missing)'],
+          ['--public', 'assert the page is public; inside a sealed directory the command refuses'],
+          ['--date <YYYY-MM-DD>', 'frontmatter date (default: today, local time)'],
+          ['--config <file>', 'named profile whose contentDir is the target'],
+          ['--content <dir>', 'target content tree (default: contentDir)'],
+        ],
+      },
+    ],
+  },
   'config-print': {
     usage: 'node src/cli/config-print.ts [--config <file>] <key> [key...] | --exists <key>',
     summary: 'Print resolved config values for shell scripts: one per line, or an exit status with --exists.',

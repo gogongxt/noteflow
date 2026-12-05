@@ -9,16 +9,21 @@ import { parseNote } from '../content/frontmatter.ts';
 import { PAGE_FILE, RESERVED_ROOT, SORT_FILE } from '../content/scan.ts';
 import { pageAt } from '../content/visibility.ts';
 import { loadConfig, repoPath, ROOT } from '../core/config.ts';
+import { maybeHelp } from './help.ts';
+
+maybeHelp('new');
 
 runCli(async () => {
   const args = parseArgs(process.argv.slice(2));
   const title = args._[0];
   if (!title) {
-    console.error('Usage: node src/cli/new-post.ts "Title" [--dir subdir] [--public] [--date YYYY-MM-DD]');
+    console.error('Usage: ./start.sh new "Title" [--dir <subdir>] [--public] [--date YYYY-MM-DD] [--config <file>] [--content <dir>]');
+    console.error('       Run ./start.sh new --help for the flags.');
     process.exit(1);
   }
+  const configArg = typeof args.config === 'string' ? argPath('--config', args.config, ROOT) : undefined;
   const contentRoot =
-    typeof args.content === 'string' ? argPath('--content', args.content, ROOT) : repoPath((await loadConfig()).contentDir);
+    typeof args.content === 'string' ? argPath('--content', args.content, ROOT) : repoPath((await loadConfig(configArg)).contentDir);
   const subDir = typeof args.dir === 'string' ? args.dir : '';
   const isPublic = args.public === true;
   // Local date; toISOString would slip a day past midnight in UTC+8.
@@ -83,7 +88,6 @@ runCli(async () => {
   else console.log('  Published by default (add public: false to keep it private)');
   const sort = toPosix(path.relative(contentRoot, path.join(parent, SORT_FILE))) || SORT_FILE;
   console.log(`  To pin its sort order, add "${name}" to ${sort}`);
-  console.log(`  ${name}`);
 
   const parsed = parseNote(fs.readFileSync(file, 'utf8'));
   if (parsed.error || String(parsed.data?.abbrlink) !== abbrlink) throw new BuildError('Generated file failed to parse');

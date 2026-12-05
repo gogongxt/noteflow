@@ -903,6 +903,15 @@ suite('build variants', { concurrency: 6 }, () => {
     assert.equal(plain.status, 0, plain.stderr);
     assert.ok(!created('Plain note').includes('public:'), 'a page with no flag is published; nothing is written');
     assert.match(plain.stdout, /Published by default/);
+    // The final line once repeated the bare name; the output ends at the sort hint.
+    assert.ok(!/(^|\n)  Plain note\n?$/.test(plain.stdout), `no trailing duplicate name line: ${JSON.stringify(plain.stdout)}`);
+
+    // --help prints the flags and exits 0 without creating anything.
+    const help = create(['--help']);
+    assert.equal(help.status, 0, help.stderr);
+    for (const flag of ['--dir', '--public', '--date', '--content', '--config']) assert.ok(help.stdout.includes(flag), `--help documents ${flag}`);
+    assert.equal(fs.readdirSync(root).filter((f) => f.endsWith('.md')).sort().join(','), 'Plain note.md', '--help writes nothing');
+
     const explicit = create(['Explicit note', '--public']);
     assert.equal(explicit.status, 0, explicit.stderr);
     assert.ok(!created('Explicit note').includes('public:'), '--public is the default, so nothing is written either');

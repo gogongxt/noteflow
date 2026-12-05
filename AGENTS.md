@@ -9,6 +9,7 @@ Personal knowledge-base static site generator: `pandoc server` converts the Mark
 ./start.sh serve    # preview at http://localhost:7060
 ./start.sh watch    # rebuild + preview while editing
 ./start.sh check    # CI gate: writes dist/; never the content tree or cache, no network
+./start.sh new "T"  # scaffold a note (every command answers --help)
 npm test            # all tests (includes a real build)
 npx tsc --noEmit    # type check
 ```

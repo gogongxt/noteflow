@@ -16,8 +16,9 @@
 #   ./start.sh sync         one-shot: mirror the notes from their git remote, rebuild if
 #                           anything moved, push new notes' abbrlinks back
 #                           (sync must be configured)
-#   ./start.sh deploy       build + publish to the server
 #   ./start.sh clean        remove the build output and caches
+#   ./start.sh new "Title"  scaffold a note (flags: ./start.sh new --help)
+#   ./start.sh deploy       build + publish to the server
 #   ./start.sh doctor       check local dependencies
 #
 #   Any command also accepts --config <file> to build a named profile instead
@@ -47,7 +48,7 @@ die()  { printf '%s  ✗%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 # config is read, so even a checkout with a broken config can explain itself.
 help_command=""
 case "${1:-}" in
-  build|check|serve|watch|sync|clean|doctor|deploy) help_command="$1" ;;
+  build|check|serve|watch|sync|clean|new|doctor|deploy) help_command="$1" ;;
 esac
 [ "$help_command" = check ] && help_command=build
 if [ -n "$help_command" ]; then
@@ -283,6 +284,16 @@ do_sync() {
   fi
 }
 
+do_new() {
+  need_node
+  # Like clean: the profile's own contentDir wins when --config is in argv.
+  if [ "$HAS_CONFIG_ARG" = 1 ]; then
+    node src/cli/new-post.ts "$@"
+  else
+    node src/cli/new-post.ts --content "$CONTENT_DIR" "$@"
+  fi
+}
+
 do_clean() {
   need_node
   info "Removing the build output and caches"
@@ -317,6 +328,7 @@ case "${1:-all}" in
   sync)   shift; do_sync "$@" ;;
   deploy) do_deploy ;;
   clean)  shift; do_clean "$@" ;;
+  new)    shift; do_new "$@" ;;
   all)    doctor; do_build; do_serve ;;
   *)      die "unknown command: ${1:-} (see ./start.sh --help)" ;;
 esac

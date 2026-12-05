@@ -21,6 +21,7 @@ npm install
 ./start.sh doctor     # check node / pandoc / content
 ./start.sh build      # build to dist/
 ./start.sh serve      # local preview at http://localhost:7060
+./start.sh new "My note"  # scaffold a note (flags: ./start.sh new --help)
 ```
 
 Every command answers `--help`; the full flag and environment-variable reference is in [Configuration](https://gogongxt.github.io/noteflow/posts/5ec70f90#command-line).

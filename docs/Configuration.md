@@ -232,6 +232,14 @@ One clone/fetch/reset/build/pin cycle — enough for cron; see [Git mirroring](#
 
 Removes `outDir` and the builder's caches (`render`, `mermaid`, `link-previews`) under `cacheDir` — `cacheDir` itself only once nothing else is left in it. The same overlap guards as the build run first, so a mistyped path deletes nothing.
 
+## new
+
+```bash
+./start.sh new "Title" [--dir <subdir>] [--public] [--date YYYY-MM-DD] [--config <file>] [--content <dir>]
+```
+
+Scaffolds a loose leaf page with a fresh date and abbrlink. `--dir` places it in (and creates) a content subdirectory; `--public` asserts it is public and is refused inside a directory sealed with `public: false`; `--date` overrides today's local date. The title is the one positional argument, and a name the build would skip or refuse (hidden, reserved route, `sort.txt`, a directory's `index.md`) is rejected up front.
+
 ## deploy / doctor
 
 `./start.sh deploy` builds, then runs `scripts/deploy.sh` (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)). `./start.sh doctor` checks node, pandoc, the content directory and Chromium.
