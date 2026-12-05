@@ -9,6 +9,15 @@ export interface SearchDoc {
   g: string[];
   d: string;
   x: string;
+  /** Title pinyin, syllable-cased; section docs omit it (a page-level hit
+   *  names the page, not every section under it). */
+  y?: string;
+  /** Title/heading pinyin initials ("td" for 梯度). */
+  i?: string;
+  /** Section-heading pinyin. */
+  s?: string;
+  /** Body pinyin prefix (no alternates). */
+  b?: string;
 }
 
 interface SearchIndex {
@@ -29,6 +38,12 @@ interface Prepared {
   ct: string;
   ch: string;
   cx: string;
+  /** Pinyin streams keep their syllable capitals (see pyAt); the initials
+   *  field is already all capitals. */
+  ly: string[];
+  li: string;
+  ls: string[];
+  lb: string;
 }
 
 interface Hit {
@@ -73,6 +88,7 @@ const lower = (s: string): string => s.normalize("NFKC").toLowerCase();
 const normalizeText = (s: string): string => s.replace(/\s+/g, " ").trim();
 // "单用户 root 模式" (spaces around Latin) must match a query typed without them
 const compact = (s: string): string => s.replace(/\s+/g, "");
+const streams = (s: string | undefined): string[] => (s || "").split("|").filter(Boolean);
 
 export function prepare(doc: SearchDoc, idx: number): Prepared {
   const x = normalizeText(doc.x).slice(0, MAX_TEXT);
@@ -92,6 +108,10 @@ export function prepare(doc: SearchDoc, idx: number): Prepared {
     ct: compact(lt),
     ch: compact(lh),
     cx: compact(lx),
+    ly: streams(doc.y),
+    li: doc.i || "",
+    ls: streams(doc.s),
+    lb: doc.b || "",
   };
 }
 
@@ -166,6 +186,8 @@ interface DocMatch {
   score: number;
   /** Matched on this doc's own fields (heading/body), not just page metadata. */
   own: boolean;
+  /** Query tokens this doc's fields matched. */
+  terms: string[];
 }
 
 export interface PageHit {
@@ -174,7 +196,9 @@ export interface PageHit {
   /** Index of the page's first matching doc; keeps ties in content order. */
   order: number;
   pageDoc: Prepared;
-  sections: { prep: Prepared; score: number }[];
+  sections: { prep: Prepared; score: number; terms: string[] }[];
+  /** The distinct query tokens any doc of this page matched. */
+  terms: string[];
 }
 
 /** 0 = exact, 1 = contains, 2 = contains once whitespace is stripped, 3 = no match. */
@@ -185,10 +209,47 @@ function grade(v: string, cv: string, tok: string): number {
   return 3;
 }
 
-function matchDoc(doc: Prepared, tokens: string[]): DocMatch | null {
+/** A pinyin stream capitalises each syllable, so a lowercase token matches
+ *  case-insensitively but counts only where it begins one: "tidu" hits 梯度
+ *  (TiDu), "idu" does not. Returns the match offset, -1 for none. */
+function pyAt(stream: string, tok: string): number {
+  const lower = stream.toLowerCase();
+  for (let at = lower.indexOf(tok); at >= 0; at = lower.indexOf(tok, at + 1)) {
+    if (at === 0 || (stream[at] >= "A" && stream[at] <= "Z")) return at;
+  }
+  return -1;
+}
+
+/** Pinyin initials are one capital per syllable, so a run of consecutive
+ *  capitals at a syllable start matches too ("td" -> 梯度). */
+function initialsAt(stream: string, tok: string): number {
+  return stream.toUpperCase().indexOf(tok.toUpperCase());
+}
+
+/** A Latin token's pinyin-side hit: its score, and the field it landed in so
+ *  a body transliteration cannot outrank a real heading match. Null for none. */
+function pinyinHit(doc: Prepared, tok: string): { score: number; tier: number } | null {
+  if (!/^[a-z0-9]+$/.test(tok)) return null;
+  let hit: { score: number; tier: number } | null = null;
+  const take = (score: number, tier: number): void => {
+    if (!hit || score > hit.score) hit = { score, tier };
+  };
+  for (const y of doc.ly) {
+    if (y.toLowerCase() === tok) take(22, TIER_TITLE);
+    else if (pyAt(y, tok) >= 0) take(10, TIER_TITLE);
+  }
+  // Initials are one letter per syllable: two-char runs only ("td" -> 梯度).
+  if (doc.li && tok.length > 1 && initialsAt(doc.li, tok) >= 0) take(12, TIER_TITLE);
+  for (const h of doc.ls) if (pyAt(h, tok) >= 0) take(8, TIER_NAME);
+  if (doc.lb && pyAt(doc.lb, tok) >= 0) take(4, TIER_BODY);
+  return hit;
+}
+
+function matchDoc(doc: Prepared, tokens: string[], all: boolean): DocMatch | null {
   let score = 0;
   let tier = TIER_TITLE;
   let own = false;
+  const terms: string[] = [];
   for (const tok of tokens) {
     let s = 0;
     let tokTier = TIER_BODY;
@@ -213,6 +274,11 @@ function matchDoc(doc: Prepared, tokens: string[]): DocMatch | null {
       tokTier = Math.min(tokTier, TIER_TAG);
     }
     if (doc.lp.includes(tok)) s += 5;
+    if (!s && doc.li && tok.length > 1 && initialsAt(doc.li, tok) >= 0) {
+      // Initials of a title or heading ("td" -> 梯度).
+      s += 12;
+      own = true;
+    }
     const at = doc.lx.indexOf(tok);
     if (at >= 0) {
       let hits = 0;
@@ -227,16 +293,29 @@ function matchDoc(doc: Prepared, tokens: string[]): DocMatch | null {
       s += 3;
       own = true;
     }
-    if (!s) return null;
+    if (!s) {
+      const py = pinyinHit(doc, tok);
+      if (py) {
+        s = py.score;
+        tokTier = py.tier;
+        own = py.tier <= TIER_NAME;
+      }
+    }
+    if (!s) {
+      if (all) return null;
+      continue;
+    }
+    terms.push(tok);
     score += s;
     tier = Math.max(tier, tokTier);
   }
+  if (!terms.length) return null;
   if (tokens.length > 1) {
     const phrase = tokens.join(" ");
     if (doc.lh.includes(phrase)) score += 12;
     if (doc.lt.includes(phrase)) score += 8;
   }
-  return { tier, score, own };
+  return { tier, score, own, terms };
 }
 
 // The map is fixed once the index loads; built once per `prepared` array.
@@ -252,16 +331,21 @@ function pageDocMap(docs: Prepared[]): Map<string, Prepared> {
   return m;
 }
 
-export function rankPages(docs: Prepared[], tokens: string[], tagMode: boolean): PageHit[] {
+/** `all` requires every token in one doc (the normal search). The caller
+ *  retries with `all: false` when that finds nothing: a doc may match any
+ *  subset of the tokens, and pages sort by how many distinct tokens their docs
+ *  matched first — "sg lang 调度" then finds every note holding any of them. */
+export function rankPages(docs: Prepared[], tokens: string[], tagMode: boolean, all = true): PageHit[] {
   const pageDocs = pageDocMap(docs);
   const pages = new Map<string, PageHit>();
+  const terms = new Map<string, Set<string>>();
   for (const prep of docs) {
     let m: DocMatch;
     if (tagMode) {
       if (!prep.doc.g.some((g) => lower(g) === tokens[0])) continue;
-      m = { tier: TIER_TAG, score: 0, own: false };
+      m = { tier: TIER_TAG, score: 0, own: false, terms: tokens };
     } else {
-      const r = matchDoc(prep, tokens);
+      const r = matchDoc(prep, tokens, all);
       if (!r) continue;
       m = r;
     }
@@ -273,21 +357,29 @@ export function rankPages(docs: Prepared[], tokens: string[], tagMode: boolean):
         order: prep.idx,
         pageDoc: pageDocs.get(prep.page) ?? prep,
         sections: [],
+        terms: [],
       };
       pages.set(prep.page, ph);
+      terms.set(prep.page, new Set());
     } else {
       ph.tier = Math.min(ph.tier, m.tier);
       ph.score = Math.max(ph.score, m.score);
     }
+    for (const tok of m.terms) terms.get(prep.page)!.add(tok);
     // Section rows need the section's own heading/body match; a title or tag
     // hit belongs to the page, not to every section under it.
-    if (prep.doc.h && m.own) ph.sections.push({ prep, score: m.score });
+    if (prep.doc.h && m.own) ph.sections.push({ prep, score: m.score, terms: m.terms });
   }
   for (const ph of pages.values()) {
+    ph.terms = [...terms.get(ph.pageDoc.page)!];
     ph.sections.sort((a, b) => b.score - a.score || a.prep.idx - b.prep.idx);
   }
   return [...pages.values()].sort(
-    (a, b) => a.tier - b.tier || b.score - a.score || a.order - b.order
+    (a, b) =>
+      (all ? 0 : b.terms.length - a.terms.length) ||
+      a.tier - b.tier ||
+      b.score - a.score ||
+      a.order - b.order
   );
 }
 
@@ -480,7 +572,9 @@ function resultRow(prep: Prepared, tokens: string[], isPageRow: boolean): HTMLAn
   return a;
 }
 
-function groupHeader(prep: Prepared, tokens: string[]): HTMLElement {
+/** `partial`: the OR fallback's matched tokens for this page, or null when
+ *  every token matched and no label is needed. */
+function groupHeader(prep: Prepared, tokens: string[], partial: string[] | null): HTMLElement {
   const head = document.createElement("div");
   head.className = "sr-group";
   head.setAttribute("role", "presentation");
@@ -510,6 +604,15 @@ function groupHeader(prep: Prepared, tokens: string[]): HTMLElement {
     const m = document.createElement("span");
     m.className = "sr-group-meta";
     m.textContent = meta;
+    text.append(m);
+  }
+
+  // A partial hit says which words it did not cover; that is the label.
+  if (partial && partial.length < tokens.length) {
+    const missing = tokens.filter((tok) => !partial.includes(tok));
+    const m = document.createElement("span");
+    m.className = "sr-group-meta sr-partial";
+    m.textContent = `${t().partialMatch}: ${missing.join(" ")}`;
     text.append(m);
   }
 
@@ -668,7 +771,12 @@ function runSearch(raw: string): void {
     return;
   }
 
-  const ranked = rankPages(prepared, tokens, tagMode);
+  let ranked = rankPages(prepared, tokens, tagMode);
+  let partial = false;
+  if (!ranked.length && !tagMode && tokens.length > 1) {
+    ranked = rankPages(prepared, tokens, tagMode, false);
+    partial = ranked.length > 0;
+  }
 
   resetResults();
 
@@ -697,7 +805,7 @@ function runSearch(raw: string): void {
     const group = document.createElement("div");
     group.className = "sr-result-group";
     group.setAttribute("role", "presentation");
-    group.append(groupHeader(ph.pageDoc, tokens));
+    group.append(groupHeader(ph.pageDoc, tokens, partial ? ph.terms : null));
     const opts = document.createElement("div");
     opts.className = "sr-options";
     if (showPageRow) opts.append(resultRow(ph.pageDoc, tokens, true));
@@ -711,7 +819,11 @@ function runSearch(raw: string): void {
   listBox.setAttribute("aria-label", fill(t().searchResultsCount, { n: ranked.length }));
   setFooter(
     truncated ? fill(t().showingFirst, { shown: pagesShown, total: ranked.length }) : "",
-    ranked.length === 1 ? t().resultOne : fill(t().resultMany, { n: ranked.length })
+    partial
+      ? fill(t().partialMatches, { n: ranked.length })
+      : ranked.length === 1
+        ? t().resultOne
+        : fill(t().resultMany, { n: ranked.length })
   );
   if (rows.length) setActive(0);
 }

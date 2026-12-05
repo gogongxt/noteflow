@@ -131,3 +131,12 @@ authoring habits follow from that. Worth knowing before you write notes:
 - **Fail-closed**: a broken link, a private-content leak, or any audit hit
   aborts the build. The site you deploy is exactly the site that passed every
   check — there is no partial publish.
+
+# Unicode data
+
+The search index transliterates hanzi to pinyin with a table generated from the
+[Unicode Character Database](https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip)
+(Unihan readings). This data is © Unicode, Inc., distributed under the
+[Unicode License v3](https://www.unicode.org/license.txt) and redistributed with
+NoteFlow as `src/render/pinyin-table.ts`; regenerate it with
+`node scripts/pinyin-table.mjs <Unihan.zip>`.

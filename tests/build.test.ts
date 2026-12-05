@@ -1309,6 +1309,9 @@ test('a private title is a leak only where it names the page, not where a public
   };
   try {
     assert.equal(one({ x: 'Account secrets' }), false, 'the prose field is not a naming field');
+    for (const f of ['y', 'i', 's', 'b']) {
+      assert.equal(one({ [f]: 'Account secrets' }), false, `the pinyin field ${f} is transliterated prose, not a name`);
+    }
     assert.equal(one({ t: 'Account secrets' }), true, 'the title field is');
   } finally {
     fs.writeFileSync(si, raw);

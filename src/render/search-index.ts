@@ -2,6 +2,7 @@ import { parseFragment } from 'parse5';
 import { datePart } from '../core/util.ts';
 import { getAttr, type P5Any } from '../core/dom.ts';
 import { summaryPlainText } from '../content/summary.ts';
+import { pinyinStream, pinyinInitials } from './pinyin.ts';
 import type { Page } from '../core/types.ts';
 
 export interface SearchDoc {
@@ -13,6 +14,14 @@ export interface SearchDoc {
   g: string[];
   d: string;
   x: string;
+  /** Pinyin of the page title (lead entry only; section docs inherit it). */
+  y?: string;
+  /** First letters of title + heading ("td" -> 梯度). */
+  i?: string;
+  /** Pinyin of the section heading, alternates in a second '|' stream. */
+  s?: string;
+  /** Pinyin of the body prefix; capped, and no alternates (see BODY_PINYIN). */
+  b?: string;
 }
 
 interface SearchIndex {
@@ -40,6 +49,9 @@ const BLOCK = new Set([
 ]);
 
 const MAX_TEXT = 5000;
+/** Body pinyin covers a prefix only: full text triples the index for recall
+ *  nobody scrolling past the top hits needs. */
+const BODY_PINYIN = 180;
 
 function norm(s: string): string {
   return s.replace(/\s+/g, ' ').trim();
@@ -172,7 +184,15 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): Search
     const description = page.description ? norm(String(page.description)) : '';
     const summary = page.summary ? summaryPlainText(page.summary) : '';
     const leadText = norm([description, summary, ...leadParts].filter(Boolean).join(' '));
-    docs.push({ ...base, u: page.href, h: '', x: leadText.slice(0, MAX_TEXT) });
+    docs.push({
+      ...base,
+      u: page.href,
+      h: '',
+      x: leadText.slice(0, MAX_TEXT),
+      y: pinyinStream(page.title) || undefined,
+      i: pinyinInitials(page.title) || undefined,
+      b: pinyinStream(leadText, BODY_PINYIN, false) || undefined,
+    });
 
     const seen = new Set<string>();
     for (const s of sections) {
@@ -187,6 +207,9 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): Search
         u: page.href + anchor,
         h: s.heading,
         x: s.text.slice(0, MAX_TEXT),
+        i: pinyinInitials(s.heading) || undefined,
+        s: pinyinStream(s.heading) || undefined,
+        b: pinyinStream(s.text, BODY_PINYIN, false) || undefined,
       });
     }
   }

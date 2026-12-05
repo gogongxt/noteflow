@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSearchIndex, splitSections } from '../src/render/search-index.ts';
 import { prepare, rankPages } from '../themes/default/js/search.ts';
+import { pinyinStream, pinyinInitials } from '../src/render/pinyin.ts';
 import type { SearchDoc } from '../themes/default/js/search.ts';
 import type { Page } from '../src/core/types.ts';
 
@@ -259,4 +260,89 @@ test('splitSections skips link-card text: external og metadata is not search cor
   assert.ok(s.length >= 1);
   assert.ok(!s.some((x) => x.text.includes('External Title')), JSON.stringify(s));
   assert.ok(s.some((x) => x.text.includes('本页自己的正文词汇')));
+});
+
+test('index: hanzi titles and headings gain pinyin fields; Latin-only text gains none', () => {
+  const p = note({
+    relPath: 'ai/梯度',
+    title: '梯度裁剪',
+    href: '/posts/aaaa0001',
+    html: '<h2 id="s">决策树</h2><p>调度策略</p>',
+  });
+  const { docs } = buildSearchIndex([p]);
+  assert.equal(docs[0].y, 'TiDuCaiJian', 'title pinyin, syllable-cased');
+  assert.equal(docs[0].i, 'TDCJ', 'title initials');
+  assert.match(docs[1].b ?? '', /DiaoDu/, 'a section body prefix keeps pinyin');
+  assert.equal(docs[1].s, 'JueCeShu');
+  assert.equal(docs[1].i, 'JCS');
+
+  const latin = note({ relPath: 'a/Docker', title: 'Docker notes', href: '/posts/bbbb0002', html: '<p>compose up</p>' });
+  const d = buildSearchIndex([latin]).docs[0];
+  assert.equal(d.y, undefined, 'a Latin title needs no pinyin field');
+  assert.equal(d.b, undefined);
+});
+
+test('pinyin streams mark syllables: a polyphonic character carries its alternate reading', () => {
+  assert.equal(pinyinStream('梯度'), 'TiDu');
+  assert.equal(pinyinStream('银行'), 'YinXing|YinHang');
+  assert.equal(pinyinStream('卡 grid'), 'Kagrid');
+  assert.equal(pinyinInitials('梯度下降'), 'TDXJ');
+  assert.equal(pinyinStream('Docker'), '');
+});
+
+test('pinyin matching: a Latin query finds the hanzi title/heading/body', () => {
+  const docs = [
+    sdoc({ t: '梯度下降', x: '内容', u: '/a', y: pinyinStream('梯度下降'), i: pinyinInitials('梯度下降') }),
+    sdoc({ t: '训练细节', h: '梯度', x: '', u: '/b#gc', y: pinyinStream('训练细节'), i: pinyinInitials('训练细节'), s: pinyinStream('梯度') }),
+    sdoc({ t: '其他笔记', x: '正文提到梯度', u: '/c', b: pinyinStream('正文提到梯度', 60, false) }),
+  ].map(prepare);
+  assert.deepEqual(rankPages(docs, ['tidu'], false).map((p) => p.pageDoc.doc.u), ['/a', '/b#gc', '/c']);
+  assert.equal(rankPages(docs, ['tidu'], false)[0].tier, 0, 'a title hit is a title-tier hit');
+  // Syllable boundaries: "idu" starts mid-syllable and must not hit.
+  assert.equal(rankPages(docs, ['idu'], false).length, 0);
+  // Initials: a run of capitals at syllable starts ("td" -> 梯度).
+  assert.deepEqual(rankPages(docs, ['td'], false).map((p) => p.pageDoc.doc.u), ['/a']);
+  // A single letter is not an initials query: Latin letters live in the text.
+  assert.equal(rankPages([prepare(sdoc({ t: '梯度下降', x: '', u: '/d', i: pinyinInitials('梯度下降') }), 0)], ['x'], false).length, 0);
+  // A body transliteration keeps body tier; it cannot outrank a heading match.
+  const body = prepare(sdoc({ t: 'Docker 部署', x: '', u: '/e', b: pinyinStream('调度策略', 60, false) }), 0);
+  const head = prepare(sdoc({ t: '其他笔记', h: '调度', x: '', u: '/f#dd', s: pinyinStream('调度') }), 1);
+  const ranked = rankPages([body, head], ['diao'], false);
+  assert.deepEqual(ranked.map((p) => p.pageDoc.doc.u), ['/f#dd', '/e']);
+  assert.equal(ranked[0].tier, 1, 'a heading hit is name tier');
+  assert.equal(ranked[1].tier, 3, 'a body hit stays body tier');
+});
+
+test('mixed query: a Latin token and a hanzi token both count, pinyin included', () => {
+  const docs = [
+    sdoc({ t: '卡 grid 布局', x: '', u: '/a', y: pinyinStream('卡 grid 布局'), i: pinyinInitials('卡 grid 布局') }),
+    sdoc({ t: 'SGLang 调度', x: '', u: '/b', y: pinyinStream('SGLang 调度'), i: pinyinInitials('SGLang 调度') }),
+  ].map(prepare);
+  assert.deepEqual(rankPages(docs, ['kagrid'], false).map((p) => p.pageDoc.doc.u), ['/a']);
+  assert.deepEqual(rankPages(docs, ['sglang', '调度'], false).map((p) => p.pageDoc.doc.u), ['/b']);
+});
+
+test('all-words fallback: when AND finds nothing, OR ranks by how many words matched', () => {
+  const docs = [
+    sdoc({ t: 'SGLang 分布式', x: '', u: '/a' }),
+    sdoc({ t: '调度策略', x: '', u: '/b' }),
+    sdoc({ t: 'SGLang 调度', x: '', u: '/c' }),
+    sdoc({ t: '无关笔记', x: 'lang 出现在正文', u: '/d' }),
+  ].map(prepare);
+  const tokens = ['sg', 'lang', 'trace'];
+  assert.equal(rankPages(docs, tokens, false).length, 0, 'AND: sg requires a "g" beyond "lang"');
+  const or = rankPages(docs, tokens, false, false);
+  assert.deepEqual(or.map((p) => [p.pageDoc.doc.u, p.terms.length]), [
+    ['/a', 2],
+    ['/c', 2],
+    ['/d', 1],
+  ]);
+  assert.deepEqual(or[0].terms.sort(), ['lang', 'sg']);
+  assert.ok(!or.some((p) => p.pageDoc.doc.u === '/b'), 'a doc matching no token stays out');
+  assert.ok(or.every((p) => p.terms.length < tokens.length), 'no partial hit covers the whole query');
+});
+
+test('a single-word query never needs the fallback: a miss stays a miss', () => {
+  const docs = [sdoc({ t: 'Docker 笔记', x: '', u: '/a' })].map(prepare);
+  assert.equal(rankPages(docs, ['compose'], false, false).length, 0);
 });

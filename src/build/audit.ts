@@ -277,14 +277,16 @@ function hasTitleClass(node: P5Any): boolean {
   return !!cls && cls.split(/\s+/).some((c) => TITLE_CLASSES.has(c));
 }
 
-/** The search index's `x` field is the page's prose; titles, headings and
- *  directory names are the naming fields. Returns plain text, so a title with a
- *  quote or an entity compares directly against the probe. */
+/** The search index's `x` field is the page's prose and `y`/`i`/`s`/`b` are
+ *  its pinyin transliteration (which keeps body Latin runs); titles, headings
+ *  and directory names are the naming fields. Returns plain text, so a title
+ *  with a quote or an entity compares directly against the probe. */
+const SEARCH_PROSE_FIELDS = new Set(['x', 'y', 'i', 's', 'b']);
 function structuredJson(raw: string): string {
   try {
     const values: string[] = [];
     JSON.parse(raw, (key, value) => {
-      if (key !== 'x' && typeof value === 'string') values.push(decodeEntities(value));
+      if (!SEARCH_PROSE_FIELDS.has(key) && typeof value === 'string') values.push(decodeEntities(value));
       return value;
     });
     return values.join('\n');

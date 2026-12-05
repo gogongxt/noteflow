@@ -55,6 +55,8 @@ const EN = {
   showingFirst: 'Showing first {shown} of {total} notes only',
   resultOne: '1 result',
   resultMany: '{n} results',
+  partialMatches: '{n} results (some words matched only partly)',
+  partialMatch: 'Partial match',
 
   filterNotes: 'Filter notes…',
   filterNotesAria: 'Filter notes by name',
@@ -182,6 +184,8 @@ const ZH_CN: UiStrings = {
   showingFirst: '仅显示前 {shown} 条，共 {total} 条笔记',
   resultOne: '1 条结果',
   resultMany: '{n} 条结果',
+  partialMatches: '{n} 条结果（部分词只匹配了一部分）',
+  partialMatch: '部分匹配',
 
   filterNotes: '筛选笔记…',
   filterNotesAria: '按名称筛选笔记',

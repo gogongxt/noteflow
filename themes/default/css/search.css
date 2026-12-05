@@ -175,6 +175,11 @@
   text-overflow: ellipsis;
 }
 
+.sr-group-meta.sr-partial {
+  color: var(--fg-faint);
+  font-style: italic;
+}
+
 .sr-options {
   display: flex;
   flex-direction: column;
