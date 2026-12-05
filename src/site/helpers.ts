@@ -27,8 +27,10 @@ export function absUrl(site: SiteConfig | undefined, p: string): string {
   return origin + base + rel;
 }
 
-export function pageTitleHtml(ctx: SiteCtx, title: string, extra?: string): string {
-  return extra ? `${esc(title)} · ${esc(extra)} · ${esc(ctx.site.siteName)}` : `${esc(title)} · ${esc(ctx.site.siteName)}`;
+/** A share image's URL for `og:image`, which a crawler has no page to resolve
+ *  against. The author's own https URL already is absolute. */
+export function absImageUrl(site: SiteConfig | undefined, url: string): string {
+  return /^https:\/\//i.test(url) ? url : absUrl(site, url);
 }
 
 export function descriptionOf(page: Page, limit = 160): string {

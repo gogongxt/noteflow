@@ -5,7 +5,7 @@ import { CSP_META_TAG } from '../core/csp.ts';
 import { fillLayout } from './layout.ts';
 import type { SiteCtx, Theme } from './layout.ts';
 import { sourceRelOf, type Page } from '../core/types.ts';
-import { absUrl, ancestorsOf, descriptionOf, firstParagraph, fmtDate, pageTitleHtml, siteUrl, titleOf } from './helpers.ts';
+import { absImageUrl, absUrl, ancestorsOf, descriptionOf, firstParagraph, fmtDate, siteUrl, titleOf } from './helpers.ts';
 import { header, pageClass } from './header.ts';
 import type { PageKind } from './header.ts';
 import { breadcrumbs, sidebar } from './sidebar.ts';
@@ -160,8 +160,8 @@ export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
     page,
     kind,
     main,
-    title: pageTitleHtml(ctx, titleOf(page)),
-    description: esc(descriptionOf(page)),
+    pageTitle: titleOf(page),
+    description: descriptionOf(page),
     canonical: absUrl(ctx.site, page.href),
     breadcrumbs: crumbsFor(ctx, page),
     hasToc: !!toc,
@@ -177,7 +177,10 @@ interface ShellOpts {
   page: Page | null;
   kind: PageKind;
   main: string;
-  title: string;
+  /** Plain text. The <title> adds the site name — the home page is the site
+   *  itself — and a share card shows this name alone. */
+  pageTitle: string;
+  /** Plain text; the description tag and the share cards both carry it. */
   description: string;
   canonical: string;
   breadcrumbs: string;
@@ -188,18 +191,38 @@ interface ShellOpts {
   diagrams?: boolean;
 }
 
+/** Link-preview tags: Open Graph, plus the Twitter names that older clients
+ *  read instead of it. With an image the preview is a large card. */
+function socialMeta(ctx: SiteCtx, o: ShellOpts): string {
+  const image = o.page?.cover ? absImageUrl(ctx.site, o.page.cover) : null;
+  const tags: [string, string][] = [
+    ['property="og:type"', o.page ? 'article' : 'website'],
+    ['property="og:site_name"', ctx.site.siteName],
+    ['property="og:title"', o.pageTitle],
+    ['property="og:description"', o.description],
+    ['property="og:url"', o.canonical],
+    ['name="twitter:card"', image ? 'summary_large_image' : 'summary'],
+    ['name="twitter:title"', o.pageTitle],
+    ['name="twitter:description"', o.description],
+  ];
+  if (image) tags.push(['property="og:image"', image], ['property="og:image:alt"', o.pageTitle], ['name="twitter:image"', image]);
+  return tags.map(([attr, content]) => `<meta ${attr} content="${esc(content)}">\n`).join('');
+}
+
 export function pageShell(ctx: SiteCtx, theme: Theme, opts: ShellOpts): string {
   const hasSidebar = ctx.sidebar.length > 0;
   const breadcrumbs = opts.breadcrumbs || '';
   const a = ctx.assets;
+  const heading = esc(opts.pageTitle);
   return fillLayout(theme.layout, {
     lang: esc(ctx.site.lang || 'en'),
-    title: opts.title,
-    description: opts.description,
+    title: opts.kind === 'home' ? heading : `${heading} · ${esc(ctx.site.siteName)}`,
+    description: esc(opts.description),
     robots: opts.robots ?? 'index, follow, max-image-preview:large',
     theme_init_inline: inlineScript(ctx.themeInitSrc),
     ui_boot_inline: inlineScript(ctx.uiBootSrc),
     canonical: esc(opts.canonical),
+    social_meta: socialMeta(ctx, opts),
     site_name: esc(ctx.site.siteName),
     csp_meta: ctx.site.cspMeta ? CSP_META_TAG : '',
     feed_url: esc(siteUrl(ctx.site, '/feed.xml')),

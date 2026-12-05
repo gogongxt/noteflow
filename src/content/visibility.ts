@@ -146,6 +146,7 @@ function collect(node: TreeNode, out: Page[]): void {
       comments: st.data.comments == null || declared(st.data.comments, 'comments', pageRelOf(node)) === true,
       childPages: [],
       diagrams: false,
+      cover: null,
       content: st.content,
       raw: st.raw,
       data: st.data,

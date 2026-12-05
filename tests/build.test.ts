@@ -547,6 +547,37 @@ test("the pager follows the sidebar's reading order: Previous/Next are a page's 
   assert.equal(neighbour('/posts/682daffa', 'next'), '/posts/796542b0');
 });
 
+test('share cards: every page tells a link preview its type, title, description and URL; no page claims an image it has not', async () => {
+  await shared;
+  const tags = (rel: string): Record<string, string> =>
+    Object.fromEntries(
+      [...fs.readFileSync(path.join(dist, rel), 'utf8').matchAll(/<meta (?:property|name)="((?:og|twitter):[^"]+)" content="([^"]*)">/g)].map((m) => [m[1], m[2]]),
+    );
+  const home = tags('index.html');
+  assert.deepEqual(home, {
+    'og:type': 'website',
+    'og:site_name': 'my notes',
+    'og:title': 'my notes',
+    'og:description': 'Personal knowledge base and blog',
+    'og:url': 'https://example.com/',
+    'twitter:card': 'summary',
+    'twitter:title': 'my notes',
+    'twitter:description': 'Personal knowledge base and blog',
+  });
+  const note = tags('posts/d1b06489/index.html');
+  assert.equal(note['og:type'], 'article');
+  assert.equal(note['og:title'], 'Post 1: from notes to blog', 'a card shows the page name alone; the <title> repeats the site');
+  assert.equal(note['og:url'], 'https://example.com/posts/d1b06489');
+  assert.equal(note['twitter:card'], 'summary');
+  assert.equal(tags('archives/index.html')['og:title'], 'Archives');
+  for (const f of listFiles(dist).filter((f) => f.endsWith('.html'))) {
+    const t = tags(path.relative(dist, f));
+    // A page without prose has an empty description; every other value must be there.
+    for (const key of ['og:type', 'og:title', 'og:url', 'twitter:card']) assert.ok(t[key], `${f}: ${key} is missing`);
+    for (const key of ['og:image', 'og:image:alt', 'twitter:image']) assert.equal(t[key], undefined, `${f}: ${key} without a cover in the fixture tree`);
+  }
+});
+
 test('sitemap.xml lists every public page once, as absolute URLs, and nothing private', async () => {
   await shared;
   const xml = fs.readFileSync(path.join(dist, 'sitemap.xml'), 'utf8');
@@ -742,6 +773,49 @@ test('giscus: comments render only when configured; the container carries config
 });
 
 suite('build variants', { concurrency: 6 }, () => {
+  test('share cards: a cover becomes an absolute og:image, as the author wrote it or published with the page; one that cannot be published fails the build', async () => {
+    const note = (copy: string, slug: string, abbr: string, cover: string): void => {
+      writeFile(copy, `blog/${slug}/index.md`, `---\ntitle: ${slug}\nabbrlink: "${abbr}"\ncover: ${cover}\n---\nBody\n`);
+    };
+    const copy = makeContentCopy();
+    note(copy, 'local', 'cov00001', './share.png');
+    writeFile(copy, 'blog/local/share.png', PNG);
+    note(copy, 'remote', 'cov00002', 'https://cdn.example.com/a.png');
+    note(copy, 'empty', 'cov00003', '""');
+    const out = tmpDir('blog-out-');
+    const r = await runBuild(['--out', out, '--content', copy]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const page = (abbr: string): string => fs.readFileSync(path.join(out, 'posts', abbr, 'index.html'), 'utf8');
+    const image = (abbr: string): string | undefined => page(abbr).match(/<meta property="og:image" content="([^"]+)">/)?.[1];
+    const localImage = image('cov00001') ?? '';
+    assert.match(localImage, /^https:\/\/example\.com\/assets\/cov00001\/share\.[0-9a-f]{8}\.png$/);
+    assert.ok(fs.existsSync(path.join(out, localImage.slice('https://example.com'.length))), 'the cover is published like any attachment');
+    assert.equal(image('cov00002'), 'https://cdn.example.com/a.png');
+    assert.equal(image('cov00003'), undefined, 'an empty cover is no cover');
+    assert.match(page('cov00001'), /<meta name="twitter:card" content="summary_large_image">\n<meta name="twitter:title" content="local">\n<meta name="twitter:description" content="Body">\n<meta property="og:image" content="[^"]+">\n<meta property="og:image:alt" content="local">\n<meta name="twitter:image" content="[^"]+">\n/);
+    assert.match(page('cov00003'), /<meta name="twitter:card" content="summary">/);
+
+    // A rebuild takes its pages from the render cache: the cover must come with them.
+    const again = await runBuild(['--out', out, '--content', copy]);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.doesNotMatch(again.stdout, /render cache: 0 of/);
+    assert.equal(image('cov00001'), localImage);
+    assert.equal(image('cov00002'), 'https://cdn.example.com/a.png');
+
+    const refuses = async (cover: string, re: RegExp): Promise<void> => {
+      const copy = makeContentCopy();
+      writeFile(copy, 'blog/secret/index.md', '---\ntitle: Sealed\npublic: false\nabbrlink: "cov00009"\n---\n');
+      writeFile(copy, 'blog/secret/share.png', PNG);
+      note(copy, 'bad', 'cov00008', cover);
+      const bad = await runBuild(['--out', tmpDir('d-cover-'), '--content', copy]);
+      assert.notEqual(bad.status, 0, `${cover} must fail the build`);
+      assert.match(bad.stderr + bad.stdout, new RegExp(`blog/bad/index\\.md: [^\\n]*${re.source}`));
+    };
+    await refuses('./missing.png', /attachment not found/);
+    await refuses('http://cdn.example.com/a.png', /cover must be an https URL/);
+    await refuses('../secret/share.png', /cover is under private content/);
+  });
+
   test('giscus: comments: false disables comments; an unknown value fails the build', async () => {
     const file = 'tech/no-comments/index.md';
     const { out, result: r } = await buildCopy((copy) => {
@@ -1765,6 +1839,7 @@ suite('base-path profile: every emitted URL carries the url pathname prefix', ()
     assert.match(feed, /<link>https:\/\/user\.github\.io\/noteflow\/posts\/[0-9a-f]{8}<\/link>/);
     const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
     assert.match(html, /<link rel="canonical" href="https:\/\/user\.github\.io\/noteflow\/">/);
+    assert.match(html, /<meta property="og:url" content="https:\/\/user\.github\.io\/noteflow\/">/);
     const sitemap = fs.readFileSync(path.join(out, 'sitemap.xml'), 'utf8');
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
     assert.ok(locs.length > 5, 'expected every public page in the sitemap');

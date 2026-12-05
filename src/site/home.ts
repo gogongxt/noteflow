@@ -41,9 +41,8 @@ export function renderHome(ctx: SiteCtx, theme: Theme): string {
     page: null,
     kind: 'home',
     main: `<article class="${pageClass('home')} post-layout no-toc">\n${intro}\n${recent}\n</article>`,
-    // The home page is the site name; pageTitleHtml would append " · <site>" again.
-    title: esc(ctx.site.siteName),
-    description: esc(desc),
+    pageTitle: ctx.site.siteName,
+    description: desc,
     canonical: absUrl(ctx.site, '/'),
     breadcrumbs: '',
   });

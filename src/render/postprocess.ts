@@ -351,6 +351,43 @@ function rewriteImage(node: P5Any, ctx: PostprocessCtx): void {
   setAttr(node, 'src', ctx.basePath + '/' + encodePath(out));
 }
 
+/** The share image `cover:` names in a note's front matter: the author's https
+ *  URL is used as written, and a path relative to the note is a bitmap image
+ *  published like the note's other images. Returns its URL, or null for a note
+ *  without a cover and for one the build reports. */
+export function resolveCover(value: unknown, ctx: PostprocessCtx): string | null {
+  if (value == null) return null;
+  const reject = (msg: string): null => {
+    ctx.onBroken?.({ relPath: ctx.pageRelPath, msg });
+    return null;
+  };
+  if (typeof value !== 'string') return reject(`cover must be an https URL or a relative path, not ${typeof value}`);
+  const cover = value.trim();
+  if (!cover) return null;
+  const unusable = (): null => reject(`cover must be an https URL or a relative path to a png, jpg, gif, webp or avif image: ${cover}`);
+  if (isExternal(cover) || cover.startsWith('/')) {
+    try {
+      if (new URL(cover).protocol === 'https:') return cover;
+    } catch {
+      /* not a URL */
+    }
+    return unusable();
+  }
+  const pathPart = nfc(decodeURIComponentSafe(cover)).split('#')[0].split('?')[0];
+  if (!/\.(png|jpe?g|gif|webp|avif)$/i.test(pathPart)) return unusable();
+  const rel = resolveIn(relDirOf(ctx.pageRelPath), pathPart);
+  if (rel == null) return reject(`cover escapes the content root: ${cover}`);
+  // Unlike an image in the body there is no placeholder to fall back to: a
+  // cover that cannot be published is a failure, never a silent omission.
+  if (!ctx.isPublicAsset(rel)) return reject(`cover is under private content, so it cannot be published: ${cover}`);
+  try {
+    const out = ctx.assets.add({ srcRel: rel, origin: cover, attr: 'cover', node: 'frontmatter' });
+    return out && ctx.basePath + '/' + encodePath(out);
+  } catch (err) {
+    return reject((err as Error).message);
+  }
+}
+
 function enhanceImage(node: P5Any): void {
   setAttr(node, 'loading', 'lazy');
   setAttr(node, 'decoding', 'async');

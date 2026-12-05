@@ -1,8 +1,8 @@
 // The per-page conversion loop shared by every worker: pandoc, the body HTML
 // pass, and the render cache that lets an unchanged page skip both.
 import { BuildError, nfc } from '../core/util.ts';
-import { postprocess } from '../render/postprocess.ts';
-import type { AssetRef, BrokenLink } from '../render/postprocess-types.ts';
+import { postprocess, resolveCover } from '../render/postprocess.ts';
+import type { AssetRef, BrokenLink, PostprocessCtx } from '../render/postprocess-types.ts';
 import type { PinnedAsset, makeAssetNamer } from '../render/attachments.ts';
 import type { RenderCache, CachedRender } from './render-cache.ts';
 import { applyMermaid, type MermaidState } from '../render/mermaid.ts';
@@ -65,7 +65,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
       const warnings: string[] = [];
       const privateWarns: string[] = [];
       const assigned: PinnedAsset[] = [];
-      const r = postprocess(html, {
+      const ctx: PostprocessCtx = {
         pageRelPath: sourceRel,
         siteHost: w.siteHost,
         basePath: w.basePath,
@@ -94,12 +94,14 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
         dirIndexHref: (dirRel: string): string | null => w.pageByRel.get(nfc(dirRel))?.href ?? null,
         onBroken: (b) => broken.push(b),
         onWarn: (m) => warnings.push(m),
-      });
+      };
+      const r = postprocess(html, ctx);
       render = {
         html: r.html,
         toc: r.toc,
         csp: r.csp,
         assets: assigned,
+        cover: resolveCover(page.data.cover, ctx),
         broken,
         warnings,
         privateWarns,
@@ -111,6 +113,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
       w.privateLeakWarns.push(...privateWarns);
     }
 
+    page.cover = render.cover;
     page.html = applyMermaid(render.html, page, w.mermaid);
     page.diagrams = [...(w.mermaid.sourceByPage.get(page.relPath) ?? [])].some(([key]) => !!w.mermaid.rendered.get(key)?.svg);
     page.toc = render.toc;

@@ -4,7 +4,7 @@ import { siteRelOf } from '../core/config.ts';
 import type { SiteCtx, Theme } from './layout.ts';
 import type { Page, SidebarItem } from '../core/types.ts';
 import type { SiteConfig } from '../core/config.ts';
-import { absUrl, pageTitleHtml, siteUrl, titleOf } from './helpers.ts';
+import { absUrl, siteUrl, titleOf } from './helpers.ts';
 import { pageClass } from './header.ts';
 import { breadcrumbs } from './sidebar.ts';
 import { collectTags, tagDir, tagLink } from './tags.ts';
@@ -81,8 +81,8 @@ function renderArchives(ctx: SiteCtx, theme: Theme): string {
     page: null,
     kind: 'archives',
     main: `<article class="${pageClass('archives')} post-layout no-toc">\n<h1>Archives</h1>\n${body}\n</article>`,
-    title: pageTitleHtml(ctx, 'Archives'),
-    description: esc(`All posts by date · ${ctx.site.siteName}`),
+    pageTitle: 'Archives',
+    description: `All posts by date · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, '/archives'),
     breadcrumbs: breadcrumbs(ctx, [{ title: 'Archives', current: true, level: ctx.sidebar }], null),
   });
@@ -103,8 +103,8 @@ function renderTags(ctx: SiteCtx, theme: Theme): string {
     page: null,
     kind: 'tags',
     main: `<article class="${pageClass('tags')} post-layout no-toc">\n<h1>Tags</h1>\n${body}\n</article>`,
-    title: pageTitleHtml(ctx, 'Tags'),
-    description: esc(`All tags · ${ctx.site.siteName}`),
+    pageTitle: 'Tags',
+    description: `All tags · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, '/tags'),
     breadcrumbs: breadcrumbs(ctx, [{ title: 'Tags', current: true, level: ctx.sidebar }], null),
   });
@@ -120,8 +120,8 @@ function renderTagPage(ctx: SiteCtx, theme: Theme, name: string, pages: Page[]):
     page: null,
     kind: 'tag',
     main: `<article class="${pageClass('tag')} post-layout no-toc">\n<h1>Tag: ${esc(name)}</h1>\n${list}\n</article>`,
-    title: pageTitleHtml(ctx, `Tag: ${name}`),
-    description: esc(`All posts tagged ${name} · ${ctx.site.siteName}`),
+    pageTitle: `Tag: ${name}`,
+    description: `All posts tagged ${name} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, tagLink(ctx, name)),
     breadcrumbs: breadcrumbs(ctx, [{ title: 'Tags', href: siteUrl(ctx.site, '/tags'), level: ctx.sidebar }, { title: name, current: true, level: ctx.sidebar }], null),
   });
@@ -189,8 +189,8 @@ function render404(ctx: SiteCtx, theme: Theme): string {
   return pageShell(ctx, theme, {
     page: null,
     main,
-    title: pageTitleHtml(ctx, 'Page not found'),
-    description: esc('Page not found'),
+    pageTitle: 'Page not found',
+    description: 'Page not found',
     canonical: absUrl(ctx.site, '/404.html'),
     breadcrumbs: '',
     robots: 'noindex, nofollow',

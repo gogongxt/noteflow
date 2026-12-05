@@ -86,6 +86,7 @@ description: optional page description for cards and the feed
 abbrlink: "796542b0"   # written into the page on its first build, never change it by hand
 date: 2026-09-12       # optional; enables archives, feed and the date display
 tags: [docker, ops]
+cover: https://example.com/share.png   # optional; the image of the page's link preview
 ---
 ```
 
@@ -111,6 +112,13 @@ tags: [docker, ops]
   them to stable `/posts/<abbrlink>` URLs and fails on any broken one.
 - `title` is the page title, so the body doesn't need an H1 of its own: headings
   inside the page start at `#` and read as the page's own outline.
+- Every page carries the tags a link preview reads (`og:title`, `og:description`,
+  `og:url` and their Twitter counterparts), so a shared link shows the page's
+  title and description. `cover` adds the picture: an `https:` URL is used as
+  written, and a path relative to the note must name a public png, jpg, gif,
+  webp or avif, which the build publishes with the page like its other images.
+  Any other form — plain `http:`, a root-absolute path, another file type, a
+  file under private content — fails the build naming the note.
 
 # Privacy
 

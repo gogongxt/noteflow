@@ -339,7 +339,7 @@ writeFile(PP_ROOT, '技术笔记/widgets/clock.js', '// demo widget\n');
 writeFile(PP_ROOT, '技术笔记/widgets/clock.css', '.w-clock{}\n');
 writeFile(PP_ROOT, '私人/widgets/secret.js', '// private widget\n');
 
-function pp(html: string, overrides = {}) {
+function ppCtx(overrides = {}) {
   const broken: unknown[] = [];
   const assets = makeAssetNamer(fs.realpathSync(PP_ROOT));
   const ctx = {
@@ -359,9 +359,41 @@ function pp(html: string, overrides = {}) {
     onBroken: (b: unknown) => broken.push(b),
     ...overrides,
   };
-  const r = postprocess(html, ctx as never);
+  return { ctx: ctx as never, broken };
+}
+
+function pp(html: string, overrides = {}) {
+  const { ctx, broken } = ppCtx(overrides);
+  const r = postprocess(html, ctx);
   return { html: r.html, toc: r.toc, broken, csp: r.csp };
 }
+
+test("cover: the author's https URL is used as written; a relative image is published like the note's own images; anything else is reported", async () => {
+  const { resolveCover } = await import('../src/render/postprocess.ts');
+  const run = (value: unknown, overrides = {}) => {
+    const { ctx, broken } = ppCtx(overrides);
+    return { cover: resolveCover(value, ctx), msgs: broken.map((b) => (b as { msg: string }).msg) };
+  };
+  assert.deepEqual(run(null), { cover: null, msgs: [] });
+  assert.deepEqual(run('  '), { cover: null, msgs: [] });
+  assert.deepEqual(run(' https://cdn.example.com/a.png '), { cover: 'https://cdn.example.com/a.png', msgs: [] });
+  assert.match(run('./媒体/cover.png').cover ?? '', /^\/assets\/p1\/cover\.[0-9a-f]{8}\.png$/);
+  assert.match(run('./媒体/cover.png', { basePath: '/blog' }).cover ?? '', /^\/blog\/assets\/p1\/cover\.[0-9a-f]{8}\.png$/);
+
+  const refused = (value: unknown, re: RegExp): void => {
+    const r = run(value);
+    assert.equal(r.cover, null, JSON.stringify(r));
+    assert.equal(r.msgs.length, 1, JSON.stringify(r));
+    assert.match(r.msgs[0], re);
+  };
+  for (const v of ['http://cdn.example.com/a.png', '//cdn.example.com/a.png', '/static/a.png', './媒体/clip.mp4', './媒体/x.svg', 'javascript:alert(1)', 'https://']) {
+    refused(v, /cover must be an https URL or a relative path to a png, jpg, gif, webp or avif image/);
+  }
+  refused(['./媒体/cover.png'], /cover must be an https URL or a relative path, not object/);
+  refused('../../outside.png', /cover escapes the content root/);
+  refused('./媒体/missing.png', /attachment not found/);
+  refused('../私人/img/secret.png', /cover is under private content/);
+});
 
 test('link rewriting: relative .md → /posts/xxx (extensionless), anchor preserved', () => {
   const { html, broken } = pp('<a href="./Kubernetes/%E6%9E%B6%E6%9E%84.md#控制平面">x</a>');
