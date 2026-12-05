@@ -26,8 +26,12 @@ export function initTheme(): void {
     sync();
   });
 
+  // Without a stored choice the page follows the system (theme-init.ts decides
+  // the same way), so a scheme change while the tab is open must repaint it.
   const onScheme = (): void => {
-    if (!readStore(localStorage, "theme")) sync();
+    const stored = readStore(localStorage, "theme");
+    if (stored !== "dark" && stored !== "light") root.dataset.theme = mqDark.matches ? "dark" : "light";
+    sync();
   };
   mqDark.addEventListener?.("change", onScheme);
 
