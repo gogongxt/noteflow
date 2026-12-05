@@ -8,7 +8,9 @@ import { BuildError, argPath, fatal, parseArgs } from '../core/util.ts';
 import { GitSync } from '../sync/git.ts';
 import { pushAbbrlinkPins } from '../sync/pins.ts';
 import { runBuildChild } from '../build/runner.ts';
+import { maybeHelp } from './help.ts';
 
+maybeHelp('sync');
 const args = parseArgs(process.argv.slice(2));
 const CONFIG_ARG = args.config ? argPath('--config', String(args.config), ROOT) : undefined;
 const CONTENT_ARG = typeof args.content === 'string' ? argPath('--content', args.content, ROOT) : undefined;

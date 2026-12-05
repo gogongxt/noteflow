@@ -5,7 +5,7 @@ description: site.config.mjs — every path and site setting resolves through he
 abbrlink: "5ec70f90"
 ---
 
-All configuration lives in `site.config.mjs`; CLI flags (`--content`, `--out`) and the `PANDOC_BIN` env var take precedence over it. Personal overrides go in a gitignored `site.config.local.mjs`, which merges on top.
+All configuration lives in `site.config.mjs`; CLI flags and environment variables (see [Command line](#command-line)) take precedence over it. Personal overrides go in a gitignored `site.config.local.mjs`, which merges on top.
 
 # Where the personal override lives
 
@@ -154,6 +154,104 @@ A missing `abbrlink` is written into the note's frontmatter by the first build t
 `./start.sh sync` runs one clone/fetch/reset/build/pin cycle and exits — enough for a cron job when you would rather not keep a process running. The ssh key and volume setup for the container are covered under [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#docker).
 
 The `sync` block itself must survive the reset it configures: keep it in the serving host's project-root `site.config.local.mjs` (or a named profile), or commit it to the notes repository — a block edited into the notes-tree local config but left uncommitted is discarded by the first reset. And arm the daemon (`--sync`) only on serving hosts: on a machine where you edit notes, it would keep resetting your work-in-progress away.
+
+# Command line
+
+`./start.sh <command>` is the entry point; the Node scripts behind it (`node src/cli/build.ts …`) take the same flags. `./start.sh <command> --help` (or `-h`) prints that command's flags and exits without reading config, and every command accepts `--config <file>` for a [named profile](#named-profiles). Two spellings work everywhere: `--flag=value` and `--no-flag` (which sets a boolean flag off).
+
+## build / check
+
+```bash
+./start.sh build [--config <file>] [--content <dir>] [--out <dir>] [flags]
+./start.sh check [flags]     # the same build with --check implied
+```
+
+`build` converts the content tree into `outDir` and writes missing abbrlinks (and a date, when a note has none) into the notes' frontmatter. A new note's slug is deterministic, so a later title edit cannot change its URL.
+
+| Flag | Meaning |
+| --- | --- |
+| `--config <file>` | Named profile; replaces the personal config stack. |
+| `--content <dir>` | Content tree (default: `contentDir`). |
+| `--out <dir>` | Output directory (default: `outDir`). |
+| `--manifest <file>` | Build manifest (default: `manifestFile`). |
+| `--check` | CI gate: writes `outDir`, but no abbrlinks, no render-cache entries and no network requests (missing abbrlinks are computed on the fly). `./start.sh check` implies this flag. |
+| `--reproducible` | Stamp the build from `SOURCE_DATE_EPOCH` (or epoch 0 when unset) instead of the current time. Setting `SOURCE_DATE_EPOCH` alone turns this on too. |
+| `--no-render-cache` | Re-convert every page; existing cache entries are left alone. |
+| `--no-mermaid` | Skip diagram prerendering (alias `--skip-mermaid`); diagrams show as source blocks. |
+| `--strict-mermaid` | Fail when Chromium is missing instead of degrading diagrams to source. |
+| `--skip-audit` | Waive only the CSP hash-coverage check, the one that proves every inline style, script and handler in the output has a published hash. Link and private-content findings still fail the build, and `gen-nginx` refuses such a manifest. |
+| `--allow-private-assets` | Publish attachments that sit under private content (prints a warning per file). Off by default. |
+| `--no-link-fetch` | Use cached link-card metadata only; never touch the network (`--check` implies it). |
+| `--refresh-links` | Refetch cached link-card metadata (needs the network). |
+| `--link-cache <dir>` | Link-card cache directory (default: `cacheDir/link-previews`). |
+
+## serve
+
+```bash
+./start.sh serve [port] [--config <file>] [--root <dir>] [--port <n>] [--sync]
+```
+
+Serves an existing build with production's CSP and cache policy, minus `upgrade-insecure-requests` (this is plain http). The positional `port` is the shorthand for `--port`.
+
+| Flag | Meaning |
+| --- | --- |
+| `--config <file>` | Named profile; resolves the site URL and base path. |
+| `--content <dir>` | Content tree the config resolves against. |
+| `--root <dir>` | Directory to serve (default: `outDir`). |
+| `--port <n>` | Listen port (default: `PORT`, else 7060). |
+| `--sync` | Also run the config's [`sync`](#git-mirroring-sync) block as a mirror daemon; requires one. |
+
+## watch
+
+```bash
+./start.sh watch [--config <file>] [--content <dir>] [build flags]
+```
+
+Rebuilds on changes under the content tree, the theme, `src/` and the config files, and previews the result. Every `build` flag is forwarded to each rebuild.
+
+## sync
+
+```bash
+./start.sh sync [--config <file>] [--content <dir>] [--out <dir>] [--build] [build flags]
+```
+
+One clone/fetch/reset/build/pin cycle — enough for cron; see [Git mirroring](#git-mirroring-sync). It requires a `sync` block.
+
+| Flag | Meaning |
+| --- | --- |
+| `--config <file>` | Named profile. |
+| `--content <dir>` | Content tree (the clone target; default: `contentDir`). |
+| `--out <dir>` | Output directory to check and build into (default: `outDir`). |
+| `--build` | Rebuild even when the remote is already up to date. |
+
+## clean
+
+```bash
+./start.sh clean [--config <file>] [--content <dir>] [--out <dir>]
+```
+
+Removes `outDir` and the builder's caches (`render`, `mermaid`, `link-previews`) under `cacheDir` — `cacheDir` itself only once nothing else is left in it. The same overlap guards as the build run first, so a mistyped path deletes nothing.
+
+## deploy / doctor
+
+`./start.sh deploy` builds, then runs `scripts/deploy.sh` (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)). `./start.sh doctor` checks node, pandoc, the content directory and Chromium.
+
+# Environment variables
+
+The builder reads these; flags win over them, and `start.sh` exports `PANDOC_BIN` from `PANDOC` for its child processes.
+
+| Variable | Meaning |
+| --- | --- |
+| `PANDOC_BIN` | pandoc executable to run (default: `pandoc` on `PATH`). |
+| `PANDOC` | `start.sh` only: pandoc binary to check and export as `PANDOC_BIN`. |
+| `PORT` | Preview port for `serve` (default: 7060), and the container's port (default: 8080). |
+| `MERMAID_CHROMIUM` | Explicit Chromium executable for diagram prerendering. |
+| `PLAYWRIGHT_BROWSERS_PATH` | Where playwright-core installed its browsers; where the build looks for Chromium when `MERMAID_CHROMIUM` is unset. |
+| `HOME` / `LOCALAPPDATA` | Also searched for a playwright Chromium (`~/.cache/ms-playwright`, `ms-playwright` on Windows). |
+| `SOURCE_DATE_EPOCH` | Unix seconds to use as the build time; setting it enables reproducible mode even without `--reproducible` (epoch 0 when it is not a positive integer), so the build stamp no longer depends on when the build ran. |
+| `BLOG_LOG_LEVEL=quiet` | Silence the builder's `info` lines (warnings and errors still print). |
+
+There are no `NOTEFLOW_*` variables — `__NOTEFLOW_SPA_CONFIG__` and `__NOTEFLOW_CSP__` are build-time placeholders in the output, not environment settings. The container entrypoint additionally reads `CONFIG` (a `site.config.*` profile) and `CONTENT_DIR` (see [Docker](https://gogongxt.github.io/noteflow/posts/211fd193#docker)); the deploy script reads `DEPLOY_HOST`, `DEPLOY_ROOT` and the optional snippet paths (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)).
 
 # Named profiles
 

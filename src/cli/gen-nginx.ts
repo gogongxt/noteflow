@@ -6,7 +6,9 @@ import path from 'node:path';
 import { basePathOf, loadConfig, repoPath, ROOT } from '../core/config.ts';
 import { argPath, fatal, parseArgs } from '../core/util.ts';
 import { buildCsp, hashesOf, type CspHashes } from '../core/csp.ts';
+import { maybeHelp } from './help.ts';
 
+maybeHelp('gen-nginx');
 const args = parseArgs(process.argv.slice(2));
 const cfg = await loadConfig(typeof args.config === 'string' ? argPath('--config', args.config, ROOT) : undefined).catch(fatal);
 const manifestFile = typeof args._[0] === 'string' ? argPath('<manifest>', args._[0], ROOT) : repoPath(cfg.manifestFile);

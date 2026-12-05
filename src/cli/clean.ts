@@ -6,7 +6,9 @@ import { displayPath, parseArgs, runCli } from '../core/util.ts';
 import { sitePaths } from '../core/config.ts';
 import { CACHE_DIRS } from '../core/caches.ts';
 import { assertOwnedDir, assertPreviousOutput } from '../build/owned-dir.ts';
+import { maybeHelp } from './help.ts';
 
+maybeHelp('clean');
 runCli(async () => {
   const { content, dist, cache, themeDir } = await sitePaths(parseArgs(process.argv.slice(2)));
   const guard = { content, themeDir };

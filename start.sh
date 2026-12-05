@@ -24,9 +24,10 @@
 #   of the personal stack, e.g. the docs site:
 #   ./start.sh build --config site.config.docs.mjs && ./start.sh serve --config site.config.docs.mjs
 #
+#   `./start.sh <command> --help` prints that command's flags and exits.
+#
 # Environment variables:
-#   CONTENT_DIR   content directory, default from site.config.mjs (contentDir)
-#   PORT          local preview port, default 7060
+#   PORT          local preview port, default 7060 (docker: 8080)
 #   PANDOC        path to the pandoc binary
 # =============================================================================
 set -euo pipefail
@@ -41,6 +42,19 @@ fi
 info() { printf '%s==>%s %s\n' "$BLUE" "$RESET" "$*"; }
 ok()   { printf '%s  ✓%s %s\n' "$GREEN" "$RESET" "$*"; }
 die()  { printf '%s  ✗%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
+
+# `./start.sh <command> --help` prints that command's flags and exits before any
+# config is read, so even a checkout with a broken config can explain itself.
+help_command=""
+case "${1:-}" in
+  build|check|serve|watch|sync|clean|doctor|deploy) help_command="$1" ;;
+esac
+[ "$help_command" = check ] && help_command=build
+if [ -n "$help_command" ]; then
+  for _a in "$@"; do
+    case "$_a" in -h|--help) exec node src/cli/help.ts "$help_command" ;; esac
+  done
+fi
 
 config_val() {
   # A named --config profile (e.g. site.config.docs.mjs) replaces the personal
@@ -304,5 +318,5 @@ case "${1:-all}" in
   deploy) do_deploy ;;
   clean)  shift; do_clean "$@" ;;
   all)    doctor; do_build; do_serve ;;
-  *)      die "unknown command: $1 (see ./start.sh --help)" ;;
+  *)      die "unknown command: ${1:-} (see ./start.sh --help)" ;;
 esac

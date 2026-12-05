@@ -14,7 +14,9 @@ import path from 'node:path';
 import { loadConfig, CONFIG_FILES, repoPath, ROOT, type AppConfig } from '../core/config.ts';
 import { argPath, fatal, parseArgs, underPath } from '../core/util.ts';
 import { BuildRunner } from '../build/runner.ts';
+import { maybeHelp } from './help.ts';
 
+maybeHelp('watch');
 const args = parseArgs(process.argv.slice(2));
 const DEBOUNCE_MS = 300;
 const RECURSIVE_OK = process.platform === 'darwin' || process.platform === 'win32';

@@ -43,6 +43,8 @@ npm run build:docs             # build the docs site (docs/, site.config.docs.mj
 npm test                       # full test suite (includes a real build)
 ```
 
+Every command answers `--help`; see [Command line](https://gogongxt.github.io/noteflow/posts/5ec70f90#command-line) for the full flag and environment-variable reference.
+
 Without a content directory of your own, the build falls back to `docs/` — this
 documentation tree, which doubles as the demo.
 
@@ -86,7 +88,7 @@ result, not to edit.)
 
 Everything lives in [`site.config.mjs`](./site.config.mjs): site name, URL, language, the content directory, page sizes, the optional giscus comments block, and the site footer (copyright, author credit, 备案号). Personal overrides go in a gitignored `site.config.local.mjs`, merged on top of `site.config.mjs`. It is the same plain-JavaScript shape, so `cp site.config.mjs site.config.local.mjs` is a working start — and the same file at the root of your **notes** directory works too, so the settings travel with the notes repo; a project-root copy still wins. An unknown key fails the build rather than being silently ignored.
 
-CLI flags and env vars take precedence: `--content <dir>`, `--out <dir>`, `PANDOC_BIN`.
+CLI flags and env vars take precedence: `--content <dir>`, `--out <dir>`, `PANDOC_BIN` (the full set is in [Command line](https://gogongxt.github.io/noteflow/posts/5ec70f90#command-line)).
 
 `--config <file>` builds from a standalone profile that replaces the personal stack
 entirely — that is how the docs site (`site.config.docs.mjs`) is built. The site's

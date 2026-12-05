@@ -5,7 +5,9 @@
 // One node boot per invocation, the builder's own resolution path.
 import { BuildError, argPath, boolArg, parseArgs, runCli } from '../core/util.ts';
 import { loadConfig, ROOT } from '../core/config.ts';
+import { maybeHelp } from './help.ts';
 
+maybeHelp('config-print');
 const args = parseArgs(process.argv.slice(2));
 
 runCli(async () => {

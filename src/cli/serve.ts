@@ -15,7 +15,9 @@ import { ATTACHMENT_TYPES } from '../render/attachments.ts';
 import { GitSync } from '../sync/git.ts';
 import { pushAbbrlinkPins } from '../sync/pins.ts';
 import { BuildRunner, runBuildChild } from '../build/runner.ts';
+import { maybeHelp } from './help.ts';
 
+maybeHelp('serve');
 const args = parseArgs(process.argv.slice(2));
 const CONFIG_ARG = args.config ? argPath('--config', String(args.config), REPO_ROOT) : undefined;
 const CONTENT_ARG = typeof args.content === 'string' ? argPath('--content', args.content, REPO_ROOT) : undefined;
