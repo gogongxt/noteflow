@@ -528,6 +528,25 @@ test('archives and RSS include only public notes with a date', async () => {
   assert.ok(/2026-0?9[\-\/?[\s\S]{0,400}Post 1: from notes to blog<\/span><\/a>/.test(archives));
 });
 
+test("the pager follows the sidebar's reading order: Previous/Next are a page's neighbours in the tree", async () => {
+  await shared;
+  const home = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
+  const aside = home.slice(home.indexOf('<aside id="sidebar"'), home.indexOf('</aside>'));
+  const order = [...aside.matchAll(/<a class="tree-link" href="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(order.length > 10, `expected the whole tree, got ${order.length} links`);
+  assert.equal(new Set(order).size, order.length, 'every page is listed once');
+  const neighbour = (href: string, dir: 'prev' | 'next'): string | null =>
+    fs.readFileSync(path.join(dist, href.slice(1), 'index.html'), 'utf8').match(new RegExp(`class="${dir}" rel="${dir}" href="([^"]+)"`))?.[1] ?? null;
+  order.forEach((href, i) => {
+    assert.equal(neighbour(href, 'prev'), order[i - 1] ?? null, `${href}: previous`);
+    assert.equal(neighbour(href, 'next'), order[i + 1] ?? null, `${href}: next`);
+  });
+  // Spelled out: the first note of a series leads to the second, not to
+  // whatever note is next by date, and a section page leads into its first child.
+  assert.equal(neighbour('/posts/d1b06489', 'next'), '/posts/16f9b6d1');
+  assert.equal(neighbour('/posts/682daffa', 'next'), '/posts/796542b0');
+});
+
 test('sitemap.xml lists every public page once, as absolute URLs, and nothing private', async () => {
   await shared;
   const xml = fs.readFileSync(path.join(dist, 'sitemap.xml'), 'utf8');

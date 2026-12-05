@@ -14,12 +14,27 @@ import { renderHome } from './home.ts';
 
 const COLLATOR = collator();
 
-/** Newest first; ties break by title. The one ordering shared by the pager, home, archives and feed. */
+/** Newest first; ties break by title. The one ordering shared by home, archives and feed. */
 export function byRecency(a: Page, b: Page): number {
   const da = datePart(a.date) ?? '';
   const db = datePart(b.date) ?? '';
   if (da !== db) return da < db ? 1 : -1;
   return COLLATOR.compare(titleOf(a), titleOf(b));
+}
+
+/** Every page, depth-first in the order the sidebar lists it — the reading
+ *  order the pager follows, so Previous/Next never leave the chapter. */
+export function readingOrder(sidebar: SidebarItem[], pageByRel: ReadonlyMap<string, Page>): Page[] {
+  const out: Page[] = [];
+  const walk = (items: SidebarItem[]): void => {
+    for (const it of items) {
+      const own = pageByRel.get(it.relPath);
+      if (own) out.push(own);
+      walk(it.children);
+    }
+  };
+  walk(sidebar);
+  return out;
 }
 
 function renderArchives(ctx: SiteCtx, theme: Theme): string {

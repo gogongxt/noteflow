@@ -20,7 +20,7 @@ import { prepareMermaid } from '../render/mermaid.ts';
 import { expandPageCards } from '../render/link-preview.ts';
 import { makeAssetNamer } from '../render/attachments.ts';
 import { buildSearchIndex } from '../render/search-index.ts';
-import { loadTheme, postHref, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, type SiteCtx } from '../site/index.ts';
+import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, type SiteCtx, type PrevNext } from '../site/index.ts';
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
 import { cspHash, writeDiff, writeMissing } from './outputs.ts';
@@ -77,10 +77,6 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     const r = nfc(rel);
     return privateRel.has(r) || [...privatePrefixes].some((pre) => r.startsWith(pre));
   };
-
-  const globalOrder = [...pages].sort(byRecency);
-  const prevNext = new Map<string, { prev: Page | null; next: Page | null }>();
-  globalOrder.forEach((p, i) => prevNext.set(p.href, { prev: globalOrder[i - 1] ?? null, next: globalOrder[i + 1] ?? null }));
 
   // ---- mermaid prerender ---------------------------------------------------
   const mermaid = await prepareMermaid({
@@ -175,6 +171,9 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   // ---- site assembly -------------------------------------------------------
   for (const p of pages) p.childPages = collectChildPages(p.node, pageByNode);
   const sidebar = buildSidebar(treeRoot, pageByRel);
+  const reading = readingOrder(sidebar, pageByRel);
+  const prevNext = new Map<string, PrevNext>();
+  reading.forEach((p, i) => prevNext.set(p.href, { prev: reading[i - 1] ?? null, next: reading[i + 1] ?? null }));
   const ancestorsOf = new Map<string, SidebarItem[]>();
   const indexAncestors = (items: SidebarItem[], chain: SidebarItem[]): void => {
     for (const it of items) {
@@ -197,7 +196,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     sidebar,
     ancestorsOf,
     prevNext,
-    home: globalOrder.slice(0, site.pageSize.home),
+    home: [...pages].sort(byRecency).slice(0, site.pageSize.home),
     counts: { published: pages.length },
     tagSlugs: buildTagSlugs(pages),
     themeInitSrc,
@@ -320,4 +319,3 @@ function buildTimeOf(args: CliArgs): Date {
   const epoch = Number(process.env.SOURCE_DATE_EPOCH);
   return Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date(0);
 }
-
