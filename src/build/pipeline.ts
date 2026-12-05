@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { loadConfig, siteHostOf, basePathOf, ROOT, type AppConfig, type SiteConfig } from '../core/config.ts';
-import { BuildError, argPath, boolArg, esc, log, nfc, realPath, toPosix, underPath, type CliArgs } from '../core/util.ts';
+import { siteHostOf, basePathOf, sitePaths, ROOT, type SiteConfig } from '../core/config.ts';
+import { BuildError, boolArg, esc, log, nfc, toPosix, type CliArgs } from '../core/util.ts';
 import { assertReserved, scanTree } from '../content/scan.ts';
 import { buildCsp, CSP_META_TAG } from '../core/csp.ts';
 import { buildSidebar, collectChildPages, resolveTree, rootHasIndex } from '../content/visibility.ts';
@@ -14,6 +14,8 @@ import type { BrokenLink } from '../render/postprocess-types.ts';
 import { RenderCache, renderCacheRoot } from './render-cache.ts';
 import { convertWorker } from './worker.ts';
 import { finishBuild } from './manifest.ts';
+import { CACHE_DIRS } from '../core/caches.ts';
+import { assertOwnedDir, assertPreviousOutput } from './owned-dir.ts';
 import { prepareMermaid } from '../render/mermaid.ts';
 import { expandPageCards } from '../render/link-preview.ts';
 import { makeAssetNamer } from '../render/attachments.ts';
@@ -29,15 +31,7 @@ const CONCURRENCY = 8;
 export async function buildSite({ args, root, t0 }: { args: CliArgs; root: string; t0: number }): Promise<void> {
   if (process.env.BLOG_LOG_LEVEL === 'quiet') log.info = () => {};
 
-  const contentArg = typeof args.content === 'string' ? argPath('--content', args.content, root) : undefined;
-  const cfg: AppConfig = await loadConfig(
-    args.config ? argPath('--config', String(args.config), root) : undefined,
-    contentArg,
-  );
-  const content = contentArg ?? path.resolve(root, cfg.contentDir);
-  const dist = args.out !== undefined ? argPath('--out', String(args.out), root) : path.resolve(root, cfg.outDir);
-  const manifestFile = args.manifest !== undefined ? argPath('--manifest', String(args.manifest), root) : path.resolve(root, cfg.manifestFile);
-  const themeDir = path.resolve(root, cfg.themeDir);
+  const { cfg, content, dist, manifestFile, themeDir } = await sitePaths(args, root);
   const fix = args.check !== true; // --fix by default; --check is read-only
   // Only the "style hashes are complete" claim, never the private-content probes.
   const skipAudit = args['skip-audit'] === true;
@@ -51,7 +45,8 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   const buildTime = buildTimeOf(args);
 
   if (!fs.existsSync(content)) throw new BuildError(`Content directory not found: ${content}`);
-  assertSafeOutput({ root, content, dist, themeDir });
+  assertOwnedDir('outDir', dist, { content, themeDir });
+  assertPreviousOutput(dist);
   const loc = new Intl.Collator('zh-CN').resolvedOptions().locale;
   if (loc !== 'zh-CN') throw new BuildError(`Node lacks full ICU (zh-CN locale unavailable, got ${loc})`);
 
@@ -116,7 +111,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     // --check is read-only; --no-render-cache converts every page.
     const cache = new RenderCache({
       read: boolArg(args['render-cache'], true),
-      dir: path.resolve(root, cfg.cacheDir, 'render'),
+      dir: path.resolve(root, cfg.cacheDir, CACHE_DIRS.render),
       root: renderCacheRoot({
         pandocVersion: pandoc.info?.version ?? '',
         versions: dependencyVersions(),
@@ -326,24 +321,3 @@ function buildTimeOf(args: CliArgs): Date {
   return Number.isFinite(epoch) && epoch > 0 ? new Date(epoch * 1000) : new Date(0);
 }
 
-/** writeDiff deletes everything in dist/ it did not just emit, so a mistyped
- *  outDir ('.', '/', the content tree, 'src') would erase the files the build
- *  reads. realPath resolves a not-yet-existing dist through its deepest
- *  existing ancestor, so a symlinked content dir cannot hide an overlap. */
-function assertSafeOutput({ root, content, dist, themeDir }: { root: string; content: string; dist: string; themeDir: string }): void {
-  const out = realPath(dist);
-  const label = path.relative(process.cwd(), dist) || dist;
-  // dist/ is normally inside the project, so only "outDir is the root or
-  // contains it" is fatal there; for the others either direction is unsafe.
-  const surrounds = (a: string, b: string): boolean => underPath(a, b) || underPath(b, a);
-  if (underPath(out, realPath(root))) {
-    throw new BuildError(`outDir contains the project root: ${label} (a build would delete this repository)`);
-  }
-  for (const [what, x] of [
-    ['the builder source', path.join(ROOT, 'src')],
-    ['the content directory', content],
-    ['the theme', themeDir],
-  ] as const) {
-    if (surrounds(out, realPath(x))) throw new BuildError(`outDir overlaps ${what}: ${label} (a build would delete its input files)`);
-  }
-}

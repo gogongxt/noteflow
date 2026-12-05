@@ -270,11 +270,15 @@ do_sync() {
 }
 
 do_clean() {
-  info "Cleaning build output"
-  local cache_dir
-  cache_dir="$(config_val cacheDir)"
-  rm -rf "$OUT_DIR" "$cache_dir"
-  ok "Removed $OUT_DIR/ and $cache_dir/"
+  need_node
+  info "Removing the build output and caches"
+  # With --config in argv the profile's own contentDir must win: no --content.
+  if [ "$HAS_CONFIG_ARG" = 1 ]; then
+    node src/cli/clean.ts "$@"
+  else
+    node src/cli/clean.ts --content "$CONTENT_DIR" "$@"
+  fi
+  ok "Clean complete"
 }
 
 usage() {
@@ -298,7 +302,7 @@ case "${1:-all}" in
   watch)  shift; do_watch "$@" ;;
   sync)   shift; do_sync "$@" ;;
   deploy) do_deploy ;;
-  clean)  do_clean ;;
+  clean)  shift; do_clean "$@" ;;
   all)    doctor; do_build; do_serve ;;
   *)      die "unknown command: $1 (see ./start.sh --help)" ;;
 esac

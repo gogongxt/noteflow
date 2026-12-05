@@ -39,6 +39,13 @@ export function toPosix(p: string): string {
   return p.split(path.sep).join('/');
 }
 
+/** A path as a reader expects it: relative to the working directory, absolute
+ *  when that would climb out of it. */
+export function displayPath(p: string): string {
+  const rel = path.relative(process.cwd(), p);
+  return rel.startsWith('..') ? p : rel;
+}
+
 export function nfc(s: string | null | undefined): string {
   return String(s ?? '').normalize('NFC');
 }

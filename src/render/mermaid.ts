@@ -6,6 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { BuildError, isInside, log } from '../core/util.ts';
+import { CACHE_DIRS } from '../core/caches.ts';
 import { ICON_CHECK_D, ICON_COPY_D } from './code-blocks.ts';
 import type { MermaidConfig, MermaidTheme } from '../core/config.ts';
 import type { Page } from '../core/types.ts';
@@ -843,7 +844,7 @@ export async function prepareMermaid(opts: {
   const renderer =
     noMermaid || !blocks.length
       ? null
-      : new PlaywrightMermaidRenderer({ cacheDir: path.resolve(root, cacheDir, 'mermaid'), themeDir, mermaidPath: mermaidBin, mermaid });
+      : new PlaywrightMermaidRenderer({ cacheDir: path.resolve(root, cacheDir, CACHE_DIRS.mermaid), themeDir, mermaidPath: mermaidBin, mermaid });
 
   let rendered: Map<string, RenderedDiagram> = empty();
   if (renderer) {

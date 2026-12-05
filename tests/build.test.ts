@@ -459,6 +459,28 @@ test('outDir overlapping the content, the source, or the theme is refused before
   assert.match(viaLink.stderr, /outDir overlaps the content directory/);
 });
 
+test('an outDir that is not a previous output is refused, and nothing in it is touched', async () => {
+  // writeDiff would delete whatever the build does not emit, so a directory
+  // holding anything else must never be taken over silently.
+  const copy = makeContentCopy();
+  const foreign = tmpDir('blog-foreign-');
+  const marker = path.join(foreign, 'README.md');
+  fs.writeFileSync(marker, 'keep me');
+  const refused = await runBuild(['--out', foreign, '--content', copy]);
+  assert.notEqual(refused.status, 0, 'a directory that is not a build output must be refused');
+  assert.match(refused.stderr, /outDir holds no noteflow output[\s\S]*README\.md/);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'keep me');
+
+  // An interrupted first build (hashed static files, no build-info.json written
+  // yet) is still ours, and so is a finished one with stray files added later.
+  const partial = tmpDir('blog-partial-');
+  writeFile(partial, 'static/js/app.0a1b2c3d.js', '');
+  writeFile(partial, '.DS_Store', 'x');
+  const resumed = await runBuild(['--out', partial, '--content', copy]);
+  assert.equal(resumed.status, 0, resumed.stderr);
+  assert.ok(!fs.existsSync(path.join(partial, '.DS_Store')), 'the build should have replaced the partial output');
+});
+
 test('--skip-audit waives only the style-hash claim, never a link or private-content finding', async () => {
   const copy = tmpDir('blog-skipaudit-');
   fs.mkdirSync(path.join(copy, 'pub'));

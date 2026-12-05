@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { BuildError } from './util.ts';
+import { argPath, BuildError, type CliArgs } from './util.ts';
 
 /** The project root (this file lives at <root>/src/core/config.ts). */
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -389,6 +389,34 @@ export async function loadConfig(
     merged.sync = { branch: 'master', intervalSec: 15, ...(merged.sync as Record<string, unknown>) };
   }
   return merged as unknown as AppConfig;
+}
+
+/** Where a build or a clean reads from and writes to. */
+export interface SitePaths {
+  cfg: AppConfig;
+  content: string;
+  dist: string;
+  cache: string;
+  themeDir: string;
+  manifestFile: string;
+}
+
+/** The config the command line selects, and the directories it names unless a
+ *  flag overrides them. The build and clean resolve them here, not each on its
+ *  own: what one writes is what the other removes. */
+export async function sitePaths(args: CliArgs, root: string = ROOT): Promise<SitePaths> {
+  const content = typeof args.content === 'string' ? argPath('--content', args.content, root) : undefined;
+  const cfg = await loadConfig(typeof args.config === 'string' ? argPath('--config', args.config, root) : undefined, content);
+  const at = (flag: string, value: unknown, configured: string): string =>
+    value !== undefined ? argPath(flag, String(value), root) : path.resolve(root, configured);
+  return {
+    cfg,
+    content: content ?? path.resolve(root, cfg.contentDir),
+    dist: at('--out', args.out, cfg.outDir),
+    cache: path.resolve(root, cfg.cacheDir),
+    themeDir: path.resolve(root, cfg.themeDir),
+    manifestFile: at('--manifest', args.manifest, cfg.manifestFile),
+  };
 }
 
 /** The site's own host:port, as the link policy compares against. `url` was

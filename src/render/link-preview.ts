@@ -6,6 +6,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import { parseFragment, serialize } from 'parse5';
 import { BITMAP_DATA_MIMES, boolArg, log, type CliArgs } from '../core/util.ts';
+import { CACHE_DIRS } from '../core/caches.ts';
 import { walk, textOf, element, text, append, classesOf, getAttr, setAttr, type P5Any } from '../core/dom.ts';
 import type { Page } from '../core/types.ts';
 import { isOffsiteHref, markExternal } from './links.ts';
@@ -640,7 +641,7 @@ export async function expandPageCards(
   const pageCards = pages.map((p) => ({ p, hrefs: collectLinkPreviewHrefs(p.html) })).filter((x) => x.hrefs.length > 0);
   if (!pageCards.length) return;
   const cacheArg = opts.args['link-cache'];
-  const cacheDir = typeof cacheArg === 'string' && cacheArg ? path.resolve(opts.root, cacheArg) : path.resolve(opts.root, opts.cacheDir, 'link-previews');
+  const cacheDir = typeof cacheArg === 'string' && cacheArg ? path.resolve(opts.root, cacheArg) : path.resolve(opts.root, opts.cacheDir, CACHE_DIRS.links);
   const { cards, notes } = await loadCards(pageCards.flatMap((x) => x.hrefs), {
     cacheDir,
     network: boolArg(opts.args['link-fetch'], opts.network ?? true),

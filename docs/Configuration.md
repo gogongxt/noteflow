@@ -31,7 +31,7 @@ comment at the top of the template gives editors autocomplete; `npx tsc
 | --- | --- |
 | `url` | Absolute site URL. Its **pathname is the base path**: `https://user.github.io/noteflow` makes every emitted link carry `/noteflow` (GitHub Pages project site); an empty path builds for a root deployment. |
 | `siteName` / `lang` / `description` | Site identity and HTML language. |
-| `contentDir` / `outDir` | Markdown tree and build output, repo-relative. `outDir` may not be, contain, or sit inside the content tree, `src/`, or the theme: a build deletes whatever it did not just emit, so that would erase its own input. |
+| `contentDir` / `outDir` | Markdown tree and build output, repo-relative. `outDir` may not be, contain, or sit inside the content tree, `src/` or the theme, and may not be or contain the project root or your home directory: a build deletes whatever it did not just emit, so that would erase its own input. It must also be empty or a previous build's output — the build refuses to take over any other directory, whatever it holds. `cacheDir` follows the same overlap rule. |
 | `themeDir` / `cacheDir` / `manifestFile` | Theme directory, caches (mermaid prerender, link-card metadata, per-page render results), and the build manifest. Path fields resolve against the project root; an absolute path is taken as-is, `~` is rejected (node never expands it). |
 | `postPattern` | URL shape of a note, `/posts/{abbrlink}` by default. |
 | `mermaid` | Diagram theme: `theme` (see below) and CSS-colour `themeVariables` overrides. |
@@ -79,6 +79,12 @@ To ignore it — for example to prove a suspicious page really is stale-proof �
 add `--no-render-cache`: every page converts, and existing entries are left
 alone (refreshed by a normal build). `./start.sh check --no-render-cache` is
 then a cold verification: nothing read, nothing written.
+
+`./start.sh clean` removes `outDir` and these three directories — and
+`cacheDir` itself only once nothing else is left in it, so a directory shared
+with other tools keeps their files. Both paths pass the overlap checks above
+first, so a mistyped `cacheDir` (the content tree, for instance) deletes
+nothing.
 
 # Footer
 
