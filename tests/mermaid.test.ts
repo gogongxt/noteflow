@@ -31,13 +31,17 @@ const SAMPLES: [string, string][] = [
     'sequence',
     [
       'sequenceDiagram',
-      '  participant P as 主进程',
+      '  participant P as P 主进程',
       '  participant R as 渲染进程',
-      '  P->>R: load',
-      '  activate R',
-      '  R-->>R: retry',
-      '  R-->>P: ready',
-      '  deactivate R',
+      // A `×` is half as wide again in the theme font as in a serif: nothing
+      // sized by another font's metrics fits it.
+      '  participant W as dp×cp×tp×pp 才 ready；之前全局 GET 503',
+      '  P->>W: load',
+      '  activate W',
+      '  W-->>W: retry',
+      '  W-->>P: ready',
+      '  deactivate W',
+      '  Note over R: 攒满 dp×cp×tp×pp 才 ready；之前全局 GET 503',
     ].join('\n'),
   ],
   [
@@ -54,6 +58,13 @@ const SAMPLES: [string, string][] = [
   ['state', ['stateDiagram-v2', '  [*] --> 待处理', '  待处理 --> 完成: 提交', '  完成 --> [*]'].join('\n')],
   ['er', ['erDiagram', '  USER ||--o{ ORDER : places', '  ORDER {', '    int id', '  }'].join('\n')],
 ];
+
+/** [box width, lines of its label] for every note and actor box of a sequence diagram. */
+const labelledBoxes = (svg: string): [number, string[]][] =>
+  [...svg.matchAll(/<rect([^>]*\bclass="(?:note|actor)\b[^>]*)><\/rect><text[^>]*>(.*?)<\/text>/g)].map((m) => [
+    Number(/ width="([\d.]+)"/.exec(m[1])?.[1]),
+    [...m[2].matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((t) => t[1]),
+  ]);
 
 interface PageLike {
   setContent(html: string, opts?: Record<string, unknown>): Promise<void>;
@@ -150,7 +161,7 @@ const compareWithMermaid = async ({
   return diffs;
 };
 
-test("mermaid: the lifted diagrams paint like mermaid's own render, in every theme, light and dark", async (t) => {
+test("mermaid: the lifted diagrams paint like mermaid's own render and the text fits its boxes, in every theme", async (t) => {
   const exe = process.env.MERMAID_CHROMIUM || findChromiumExecutable();
   if (!exe) return t.skip('Chromium is not installed: npx playwright-core install chromium');
   assert.ok(fs.existsSync(MERMAID), `mermaid not found: ${MERMAID}`);
@@ -171,6 +182,16 @@ test("mermaid: the lifted diagrams paint like mermaid's own render, in every the
     try {
       const hashFor = (b: (typeof blocks)[number]): string => diagramHash(b, version, renderer.fontStack, mermaid);
       const rendered = await renderer.render(blocks, hashFor);
+      // Boxes are sized from text measured in the prerender page: it has to
+      // measure in the font the text then ships in.
+      if (theme === themes[0]) {
+        const boxes = labelledBoxes(rendered.get('sequence')?.svg ?? '');
+        assert.ok(boxes.length >= 5, `expected the notes and actors of the sequence sample, found ${boxes.length}`);
+        for (const [box, lines] of boxes) {
+          const widest = Math.max(...(await Promise.all(lines.map((line) => renderer.textWidth(line)))));
+          assert.ok(box >= widest, `a ${box}px box for ${widest.toFixed(1)}px of text: ${lines.join(' / ')}`);
+        }
+      }
       const { css, typeOf } = mergeDiagramCss(rendered.values());
       lifted.push({
         theme,

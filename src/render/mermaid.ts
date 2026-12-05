@@ -33,7 +33,7 @@ export function renderTheme(fontFamily: string, theme: MermaidTheme = 'default',
 }
 
 /** Bump when the pre-render post-processing changes so cached SVGs are rebuilt. */
-const STYLE_REVISION = 'r8';
+const STYLE_REVISION = 'r9';
 
 export interface MermaidBlock {
   key: string;
@@ -444,17 +444,20 @@ export class PlaywrightMermaidRenderer {
     try {
       // Headless Chromium blocks file:// font loads, so the theme fonts ride a
       // throwaway local HTTP origin; with fallback metrics baked foreignObjects
-      // are too narrow and CJK labels clip.
-      let faces = '';
+      // are too narrow and CJK labels clip. The page also has to default to
+      // that font: mermaid measures some labels (sequence notes among them)
+      // in the page's default font while drawing them in the theme's, and the
+      // browser's default serif leaves their boxes too narrow.
+      let css = `body{font-family:${this.fontStack}}`;
       if (this.face) {
         const origin = await this.startFontServer();
-        faces = fs
+        css += fs
           .readFileSync(path.join(this.fontsDir, this.face.dir, 'faces.css'), 'utf8')
           .replace(/url\(\s*(['"]?)\.\//g, (_m, q: string) => `url(${q}${origin}/`)
           .replace(/<\/style/gi, '<\\/style');
       }
       await this.page.setContent(
-        `<!doctype html><html><head><meta charset="utf-8"><style>${faces}</style></head><body></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body></body></html>`,
         { waitUntil: 'load' },
       );
       await this.page.addScriptTag({ path: this.mermaidPath });
@@ -493,6 +496,27 @@ export class PlaywrightMermaidRenderer {
     const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : 0;
     return `http://127.0.0.1:${port}`;
+  }
+
+  /** Width of `text` set in the theme font, as the prerender page lays it out:
+   *  what every box drawn around it on the page has to allow for. */
+  async textWidth(text: string): Promise<number> {
+    if (!this.page) await this.launch();
+    return (await this.page!.evaluate(
+      async ([str, font]: [string, string]): Promise<number> => {
+        await document.fonts.load(`16px ${font}`, str);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        el.setAttribute('style', `font-family:${font};font-size:16px`);
+        el.textContent = str;
+        svg.appendChild(el);
+        document.body.appendChild(svg);
+        const width = el.getComputedTextLength();
+        svg.remove();
+        return width;
+      },
+      [text, this.fontStack] as [string, string],
+    )) as number;
   }
 
   async render(blocks: MermaidBlock[], hashFor: (block: MermaidBlock) => string): Promise<Map<string, RenderedDiagram>> {
