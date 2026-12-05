@@ -21,7 +21,7 @@ const DARK_TWIN: Record<MermaidTheme, string> = {
   neo: 'neo-dark',
 };
 
-function renderTheme(fontFamily: string, theme: MermaidTheme = 'default', vars: Record<string, string> = {}) {
+export function renderTheme(fontFamily: string, theme: MermaidTheme = 'default', vars: Record<string, string> = {}) {
   const shared = { ...vars, fontFamily, fontSize: '16px' };
   return {
     // The redux presets are drawn for the neo look; classic would stretch
@@ -33,7 +33,7 @@ function renderTheme(fontFamily: string, theme: MermaidTheme = 'default', vars: 
 }
 
 /** Bump when the pre-render post-processing changes so cached SVGs are rebuilt. */
-const STYLE_REVISION = 'r7';
+const STYLE_REVISION = 'r8';
 
 export interface MermaidBlock {
   key: string;
@@ -186,6 +186,10 @@ function escapeAttr(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
+/** `css` holds a diagram's own rules for the light page (some of them valid
+ *  on both), `cssDark` the dark-only ones; `typeCss`/`typeCssDark` are the
+ *  <style> blocks mermaid emitted per theme, as written (mergeDiagramCss
+ *  scopes them). */
 export interface RenderedDiagram {
   key: string;
   svg: string;
@@ -194,6 +198,9 @@ export interface RenderedDiagram {
   typeCss: string;
   typeCssDark: string;
 }
+
+type Rendered = Omit<RenderedDiagram, 'key'>;
+type InPageResult = Rendered & { error?: string };
 
 function copyButton(): string {
   return (
@@ -216,10 +223,10 @@ function sourcePanel(key: string, source: string, note = ''): string {
   );
 }
 
-function viewTabs(key: string, active: 'diagram' | 'source'): string {
+function viewTabs(key: string): string {
   const tab = (view: 'diagram' | 'source', label: string): string =>
     `<button class="diagram-tab" type="button" data-view="${view}" ` +
-    `aria-controls="diagram-src-${escapeAttr(key)}" aria-pressed="${active === view}">${label}</button>`;
+    `aria-controls="diagram-src-${escapeAttr(key)}" aria-pressed="${view === 'diagram'}">${label}</button>`;
   return `<div class="diagram-tools" role="group" aria-label="Diagram view">${tab('diagram', 'Diagram')}${tab('source', 'Source')}</div>`;
 }
 
@@ -230,7 +237,7 @@ export function figureHtml(
   const tagged = type ? svg.replace('<svg ', `<svg data-mmdt="${escapeAttr(type)}" `) : svg;
   return (
     `<figure class="diagram" id="diagram-${escapeAttr(key)}" data-view="diagram">\n` +
-    viewTabs(key, 'diagram') + '\n' +
+    viewTabs(key) + '\n' +
     `<div class="diagram-frame" data-mermaid-key="${escapeAttr(key)}">${tagged}</div>\n` +
     sourcePanel(key, source) + '\n' +
     (cap ? `<figcaption class="diagram-caption">${escapeHtml(cap)}</figcaption>\n` : '') +
@@ -238,39 +245,40 @@ export function figureHtml(
   );
 }
 
-export function mergeDiagramCss(rendered: Iterable<RenderedDiagram>): {
-  css: string;
-  typeOf: Map<string, string>;
-} {
+// The scope the lifted <style> block is written against, shared by every
+// diagram of a type; renderInPage rewrites mermaid's `#<svg id>` to it.
+const TYPE_SCOPE = 'svg[data-mmd]';
+
+export function mergeDiagramCss(rendered: Iterable<RenderedDiagram>): { css: string; typeOf: Map<string, string> } {
   const groups = new Map<string, { light: string; dark: string }>();
   const typeOf = new Map<string, string>();
   const perDiagram: string[] = [];
   for (const d of rendered) {
     if (!d.svg) continue;
-    const type = crypto
-      .createHash('sha1')
-      .update(d.typeCss)
-      .update('\0')
-      .update(d.typeCssDark)
-      .digest('hex')
-      .slice(0, 10);
+    const type = crypto.createHash('sha1').update(d.typeCss).update('\0').update(d.typeCssDark).digest('hex').slice(0, 10);
     typeOf.set(d.key, type);
     if (!groups.has(type)) groups.set(type, { light: d.typeCss, dark: d.typeCssDark });
     if (d.css.trim()) perDiagram.push(d.css.trim());
     if (d.cssDark.trim()) perDiagram.push(d.cssDark.trim());
   }
 
-  const blocks: string[] = [];
-  for (const [type, g] of groups) {
-    const sel = `svg[data-mmdt="${type}"]`;
-    // The two renderings emit different rule sets for the same selector; the
-    // light rules must not apply on a dark page (their higher specificity
-    // would win over the dark base rules).
-    const lightScope = `:root:not([data-theme="dark"]) ${sel}`;
-    blocks.push(g.light.split('svg[data-mmd]').join(lightScope).trim());
-    blocks.push(g.dark.split('svg[data-mmd]').join(sel).trim());
-  }
-  return { css: [...blocks, ...perDiagram].filter(Boolean).join('\n'), typeOf };
+  // Both themes write the same selectors, so each is gated to its own page:
+  // on a dark one the light rules would otherwise reach it and outspecify the
+  // dark ones.
+  const scoped = (css: string, gate: string, type: string): string =>
+    css.split(TYPE_SCOPE).join(`${gate}svg[data-mmdt="${type}"]`).trim();
+  const blocks = [
+    ...[...groups].flatMap(([type, g]) => [
+      scoped(g.light, ':root:not([data-theme="dark"]) ', type),
+      // The dark themes draw their drop shadows in opaque grey; shadow dark.
+      scoped(g.dark, '[data-theme="dark"] ', type).replace(
+        /drop-shadow\(\s*1px 2px 2px rgba\(\s*185,\s*185,\s*185,\s*1\s*\)\s*\)/g,
+        'drop-shadow(0 1px 2px rgba(0,0,0,0.55))',
+      ),
+    ]),
+    ...perDiagram,
+  ];
+  return { css: blocks.filter(Boolean).join('\n'), typeOf };
 }
 
 function escapeHtml(s: string): string {
@@ -291,235 +299,9 @@ export function diagramHash(block: MermaidBlock, version: string, fontStack = SY
   return h.digest('hex').slice(0, 20);
 }
 
-interface CacheEntry {
-  svg: string;
-  css: string;
-  cssDark: string;
-  typeCss: string;
-  typeCssDark: string;
-}
-
 interface RenderJob {
   hash: string;
   source: string;
-}
-
-interface MermaidRenderer {
-  render(blocks: MermaidBlock[], hashFor: (block: MermaidBlock) => string): Promise<Map<string, RenderedDiagram>>;
-  close(): Promise<void>;
-}
-
-export class PlaywrightMermaidRenderer implements MermaidRenderer {
-  private browser: BrowserLike | null = null;
-  private page: PageLike | null = null;
-  private launchError: string | null = null;
-  private readonly cacheDir: string;
-  private fontServer: http.Server | null = null;
-  private readonly themeDir: string;
-  private readonly mermaidPath: string;
-  private readonly executablePath: string | null;
-  readonly fontStack: string;
-  private readonly theme: MermaidTheme;
-  private readonly themeVars: Record<string, string>;
-
-  constructor({ cacheDir, themeDir, mermaidPath, executablePath = null, mermaid = {} }: {
-    cacheDir: string;
-    themeDir: string;
-    mermaidPath: string;
-    executablePath?: string | null;
-    mermaid?: MermaidConfig;
-  }) {
-    this.cacheDir = cacheDir;
-    this.themeDir = themeDir;
-    this.mermaidPath = mermaidPath;
-    this.executablePath = executablePath ?? process.env.MERMAID_CHROMIUM ?? null;
-    this.theme = mermaid.theme ?? 'default';
-    this.themeVars = mermaid.themeVariables ?? {};
-    const family = themeFontFace(themeDir)?.family ?? null;
-    this.fontStack = family ? `"${family}", ${SYSTEM_FONT_STACK}` : SYSTEM_FONT_STACK;
-  }
-
-  private themes() {
-    return renderTheme(this.fontStack, this.theme, this.themeVars);
-  }
-
-  private cacheFile(hash: string): string {
-    return path.join(this.cacheDir, hash + '.json');
-  }
-
-  private readCache(hash: string): CacheEntry | null {
-    try {
-      const e = JSON.parse(fs.readFileSync(this.cacheFile(hash), 'utf8')) as CacheEntry;
-      const ok =
-        typeof e?.svg === 'string' &&
-        typeof e?.css === 'string' &&
-        typeof e?.cssDark === 'string' &&
-        typeof e?.typeCss === 'string' &&
-        typeof e?.typeCssDark === 'string';
-      return ok ? e : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private writeCache(hash: string, entry: CacheEntry): void {
-    fs.mkdirSync(this.cacheDir, { recursive: true });
-    const dest = this.cacheFile(hash);
-    fs.writeFileSync(dest + '.tmp', JSON.stringify(entry));
-    fs.renameSync(dest + '.tmp', dest);
-  }
-
-  private async launch(): Promise<void> {
-    if (this.launchError) throw new BuildError(this.launchError);
-    try {
-      const mod = (await import('playwright-core')) as unknown as {
-        chromium: { launch(opts: Record<string, unknown>): Promise<BrowserLike> };
-      };
-      const opts: Record<string, unknown> = { headless: true, args: ['--font-render-hinting=none'] };
-      const exe = this.executablePath || findChromiumExecutable();
-      if (exe) opts.executablePath = exe;
-      this.browser = await mod.chromium.launch(opts);
-      this.page = await this.browser.newPage();
-    } catch (err) {
-      this.launchError =
-        `Mermaid prerendering needs Chromium, but launching it failed: ${(err as Error).message}\n` +
-        '  Install: npx playwright-core install chromium\n' +
-        '  Or set MERMAID_CHROMIUM=/path/to/chrome';
-      throw new BuildError(this.launchError);
-    }
-    try {
-      // Headless Chromium blocks file:// font loads, so the theme fonts ride a
-      // throwaway local HTTP origin; with fallback metrics baked foreignObjects
-      // are too narrow and CJK labels clip.
-      const face = themeFontFace(this.themeDir);
-      let boot = '<!doctype html><html><head><meta charset="utf-8"><style></style></head><body></body></html>';
-      if (face) {
-        const fontOrigin = await this.startFontServer();
-        const faces = fs
-          .readFileSync(path.join(this.fontDir(), face.dir, 'faces.css'), 'utf8')
-          .replace(/url\(\s*(['"]?)\.\//g, (_m, q: string) => `url(${q}${fontOrigin}/`);
-        boot = `<!doctype html><html><head><meta charset="utf-8"><style>${faces.replace(/<\/style/gi, '<\\/style')}</style></head><body></body></html>`;
-        // about:blank is a null origin; ACAO:* lets the @font-face loads pass.
-        await this.page.setContent(boot, { waitUntil: 'load' });
-        await this.page.evaluate(async (fontFamily: string) => {
-          await document.fonts.load(`16px ${fontFamily}`, 'noteflow字体宽度测量分配prefill任务');
-          await document.fonts.ready;
-        }, this.fontStack);
-      } else {
-        await this.page.setContent(boot, { waitUntil: 'load' });
-      }
-      await this.page.addScriptTag({ path: this.mermaidPath });
-    } catch (err) {
-      this.fontServer?.close();
-      this.fontServer = null;
-      this.launchError = `Mermaid prerender page failed to start: ${(err as Error).message}`;
-      throw new BuildError(this.launchError);
-    }
-  }
-
-  private fontDir(): string {
-    // faces.css references ./<family>/<file>; the server root is fonts/.
-    return path.resolve(this.themeDir, 'fonts');
-  }
-
-  private async startFontServer(): Promise<string> {
-    const dir = this.fontDir();
-    const server = http.createServer((req, res) => {
-      const send = (status: number, type: string, body: string | Buffer): void => {
-        // about:blank is a null origin; a CORS wildcard lets its fonts through.
-        res.writeHead(status, { 'content-type': type, 'access-control-allow-origin': '*' });
-        res.end(body);
-      };
-      try {
-        const name = path.normalize(decodeURIComponent((req.url || '').split('?')[0])).replace(/^([/\\])+/, '');
-        const full = path.join(dir, name);
-        if (!isInside(dir, full) || !fs.statSync(full, { throwIfNoEntry: false })?.isFile()) {
-          send(404, 'text/plain', 'not found');
-          return;
-        }
-        const type = full.endsWith('.css') ? 'text/css' : 'font/woff2';
-        send(200, type, fs.readFileSync(full));
-      } catch {
-        send(400, 'text/plain', 'bad request');
-      }
-    });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-    this.fontServer = server;
-    const addr = server.address();
-    const port = typeof addr === 'object' && addr ? addr.port : 0;
-    return `http://127.0.0.1:${port}`;
-  }
-
-  async render(blocks: MermaidBlock[], hashFor: (block: MermaidBlock) => string): Promise<Map<string, RenderedDiagram>> {
-    const out = new Map<string, RenderedDiagram>();
-    const pending: MermaidBlock[] = [];
-    const pendingHashes = new Set<string>();
-    for (const b of blocks) {
-      const hash = hashFor(b);
-      const cached = this.readCache(hash);
-      if (cached) out.set(b.key, { key: b.key, ...cached });
-      else if (!pendingHashes.has(hash)) {
-        pendingHashes.add(hash);
-        pending.push(b);
-      }
-    }
-    if (!pending.length) return out;
-    if (!this.page) await this.launch();
-
-    const jobs: RenderJob[] = pending.map((b) => ({ hash: hashFor(b), source: b.source }));
-    const results = (await this.page!.evaluate(renderInPage, {
-      jobs,
-      themes: this.themes(),
-      fontFamily: this.fontStack,
-    })) as InPageResult[];
-
-    for (let i = 0; i < jobs.length; i++) {
-      const r = results[i];
-      if (!r || r.error) {
-        throw new BuildError(
-          `Mermaid rendering failed (${pending[i].key}): ${r?.error ?? 'no output'}\n` +
-            '  Source:\n' +
-            pending[i].source
-              .split('\n')
-              .slice(0, 14)
-              .map((l) => '    ' + l)
-              .join('\n'),
-        );
-      }
-      const entry: CacheEntry = {
-        svg: r.svg,
-        css: r.css,
-        cssDark: r.cssDark,
-        typeCss: r.typeCss,
-        typeCssDark: r.typeCssDark,
-      };
-      this.writeCache(jobs[i].hash, entry);
-      for (const b of blocks) {
-        if (hashFor(b) === jobs[i].hash) out.set(b.key, { key: b.key, ...entry });
-      }
-    }
-    return out;
-  }
-
-  async close(): Promise<void> {
-    const page = this.page;
-    this.page = null;
-    if (page) await page.close().catch(() => {});
-    const browser = this.browser;
-    this.browser = null;
-    if (browser) await browser.close().catch(() => {});
-    this.fontServer?.close();
-    this.fontServer = null;
-  }
-}
-
-interface InPageResult {
-  svg: string;
-  css: string;
-  cssDark: string;
-  typeCss: string;
-  typeCssDark: string;
-  error?: string;
 }
 
 interface PageLike {
@@ -534,8 +316,7 @@ interface BrowserLike {
 }
 
 /** The theme's sans family and its `fonts/<dir>/faces.css` directory, if any. */
-function themeFontFace(themeDir: string): { family: string; dir: string } | null {
-  const fontsDir = path.join(themeDir, 'fonts');
+function themeFontFace(fontsDir: string): { family: string; dir: string } | null {
   let dirs: string[] = [];
   try {
     dirs = fs.readdirSync(fontsDir).filter((d) => fs.existsSync(path.join(fontsDir, d, 'faces.css'))).sort();
@@ -558,7 +339,7 @@ export function mermaidVersion(mermaidPath: string): string {
   }
 }
 
-function findChromiumExecutable(): string | null {
+export function findChromiumExecutable(): string | null {
   const rels = [
     'chrome-linux64/chrome',
     'chrome-linux/chrome',
@@ -587,8 +368,203 @@ function findChromiumExecutable(): string | null {
   return null;
 }
 
+export class PlaywrightMermaidRenderer {
+  private browser: BrowserLike | null = null;
+  private page: PageLike | null = null;
+  private launchError: string | null = null;
+  private fontServer: http.Server | null = null;
+  private readonly cacheDir: string;
+  private readonly fontsDir: string;
+  private readonly mermaidPath: string;
+  private readonly executablePath: string | null;
+  private readonly face: { family: string; dir: string } | null;
+  private readonly themes: ReturnType<typeof renderTheme>;
+  readonly fontStack: string;
+
+  constructor({ cacheDir, themeDir, mermaidPath, executablePath = null, mermaid = {} }: {
+    cacheDir: string;
+    themeDir: string;
+    mermaidPath: string;
+    executablePath?: string | null;
+    mermaid?: MermaidConfig;
+  }) {
+    this.cacheDir = cacheDir;
+    this.fontsDir = path.resolve(themeDir, 'fonts');
+    this.mermaidPath = mermaidPath;
+    this.executablePath = executablePath ?? process.env.MERMAID_CHROMIUM ?? null;
+    this.face = themeFontFace(this.fontsDir);
+    this.fontStack = this.face ? `"${this.face.family}", ${SYSTEM_FONT_STACK}` : SYSTEM_FONT_STACK;
+    this.themes = renderTheme(this.fontStack, mermaid.theme ?? 'default', mermaid.themeVariables ?? {});
+  }
+
+  private cacheFile(hash: string): string {
+    return path.join(this.cacheDir, hash + '.json');
+  }
+
+  private readCache(hash: string): Rendered | null {
+    try {
+      const e = JSON.parse(fs.readFileSync(this.cacheFile(hash), 'utf8')) as Rendered;
+      const ok =
+        typeof e?.svg === 'string' &&
+        typeof e?.css === 'string' &&
+        typeof e?.cssDark === 'string' &&
+        typeof e?.typeCss === 'string' &&
+        typeof e?.typeCssDark === 'string';
+      return ok ? e : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private writeCache(hash: string, entry: Rendered): void {
+    fs.mkdirSync(this.cacheDir, { recursive: true });
+    const dest = this.cacheFile(hash);
+    fs.writeFileSync(dest + '.tmp', JSON.stringify(entry));
+    fs.renameSync(dest + '.tmp', dest);
+  }
+
+  private async launch(): Promise<void> {
+    if (this.launchError) throw new BuildError(this.launchError);
+    try {
+      const mod = (await import('playwright-core')) as unknown as {
+        chromium: { launch(opts: Record<string, unknown>): Promise<BrowserLike> };
+      };
+      const opts: Record<string, unknown> = { headless: true, args: ['--font-render-hinting=none'] };
+      const exe = this.executablePath || findChromiumExecutable();
+      if (exe) opts.executablePath = exe;
+      this.browser = await mod.chromium.launch(opts);
+      this.page = await this.browser.newPage();
+    } catch (err) {
+      this.launchError =
+        `Mermaid prerendering needs Chromium, but launching it failed: ${(err as Error).message}\n` +
+        '  Install: npx playwright-core install chromium\n' +
+        '  Or set MERMAID_CHROMIUM=/path/to/chrome';
+      throw new BuildError(this.launchError);
+    }
+    try {
+      // Headless Chromium blocks file:// font loads, so the theme fonts ride a
+      // throwaway local HTTP origin; with fallback metrics baked foreignObjects
+      // are too narrow and CJK labels clip.
+      let faces = '';
+      if (this.face) {
+        const origin = await this.startFontServer();
+        faces = fs
+          .readFileSync(path.join(this.fontsDir, this.face.dir, 'faces.css'), 'utf8')
+          .replace(/url\(\s*(['"]?)\.\//g, (_m, q: string) => `url(${q}${origin}/`)
+          .replace(/<\/style/gi, '<\\/style');
+      }
+      await this.page.setContent(
+        `<!doctype html><html><head><meta charset="utf-8"><style>${faces}</style></head><body></body></html>`,
+        { waitUntil: 'load' },
+      );
+      await this.page.addScriptTag({ path: this.mermaidPath });
+    } catch (err) {
+      this.fontServer?.close();
+      this.fontServer = null;
+      this.launchError = `Mermaid prerender page failed to start: ${(err as Error).message}`;
+      throw new BuildError(this.launchError);
+    }
+  }
+
+  // faces.css references ./<family>/<file>, so this serves fonts/.
+  private async startFontServer(): Promise<string> {
+    const dir = this.fontsDir;
+    const server = http.createServer((req, res) => {
+      const send = (status: number, type: string, body: string | Buffer): void => {
+        // The prerender page is about:blank, a null origin.
+        res.writeHead(status, { 'content-type': type, 'access-control-allow-origin': '*' });
+        res.end(body);
+      };
+      try {
+        const name = path.normalize(decodeURIComponent((req.url || '').split('?')[0])).replace(/^([/\\])+/, '');
+        const full = path.join(dir, name);
+        if (!isInside(dir, full) || !fs.statSync(full, { throwIfNoEntry: false })?.isFile()) {
+          send(404, 'text/plain', 'not found');
+          return;
+        }
+        const type = full.endsWith('.css') ? 'text/css' : 'font/woff2';
+        send(200, type, fs.readFileSync(full));
+      } catch {
+        send(400, 'text/plain', 'bad request');
+      }
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    this.fontServer = server;
+    const addr = server.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    return `http://127.0.0.1:${port}`;
+  }
+
+  async render(blocks: MermaidBlock[], hashFor: (block: MermaidBlock) => string): Promise<Map<string, RenderedDiagram>> {
+    const out = new Map<string, RenderedDiagram>();
+    const hashOf = new Map<string, string>();
+    const todo = new Map<string, MermaidBlock>();
+    for (const b of blocks) {
+      const hash = hashFor(b);
+      hashOf.set(b.key, hash);
+      const cached = this.readCache(hash);
+      if (cached) out.set(b.key, { key: b.key, ...cached });
+      else todo.set(hash, b);
+    }
+    if (!todo.size) return out;
+    if (!this.page) await this.launch();
+
+    const queue = [...todo];
+    const results = (await this.page!.evaluate(renderInPage, {
+      jobs: queue.map(([hash, { source }]) => ({ hash, source })),
+      themes: this.themes,
+      fontFamily: this.fontStack,
+    })) as InPageResult[];
+
+    for (const [i, [hash, b]] of queue.entries()) {
+      const r = results[i];
+      if (!r || r.error) {
+        throw new BuildError(
+          `Mermaid rendering failed (${b.key}): ${r?.error ?? 'no output'}\n` +
+            '  Source:\n' +
+            b.source
+              .split('\n')
+              .slice(0, 14)
+              .map((l) => '    ' + l)
+              .join('\n'),
+        );
+      }
+      const entry: Rendered = {
+        svg: r.svg,
+        css: r.css,
+        cssDark: r.cssDark,
+        typeCss: r.typeCss,
+        typeCssDark: r.typeCssDark,
+      };
+      this.writeCache(hash, entry);
+      for (const [key, h] of hashOf) {
+        if (h === hash) out.set(key, { key, ...entry });
+      }
+    }
+    return out;
+  }
+
+  async close(): Promise<void> {
+    const page = this.page;
+    this.page = null;
+    if (page) await page.close().catch(() => {});
+    const browser = this.browser;
+    this.browser = null;
+    if (browser) await browser.close().catch(() => {});
+    this.fontServer?.close();
+    this.fontServer = null;
+  }
+}
+
 // Serialized via toString() and run in the browser page: no module scope.
 
+// A diagram is rendered in both themes and shipped once, as a tree plus
+// stylesheet rules — the CSP admits neither the <style> nor the style=""
+// mermaid emits. The light tree is the one that ships; the dark render only
+// feeds the rules.
+//   <style>   lifted whole and shared by diagram type (mergeDiagramCss)
+//   style=""  a per-diagram class that keeps inline priority (!important)
+//   attribute left alone; one the themes disagree on gets a dark override
 async function renderInPage({
   jobs,
   themes,
@@ -610,6 +586,11 @@ async function renderInPage({
   }).mermaid;
 
   const PAINT = ['fill', 'stroke', 'stop-color', 'flood-color', 'color'];
+  const DECORATIVE = new Set(['defs', 'linearGradient', 'stop', 'radialGradient', 'pattern']);
+  const TYPE_SCOPE = 'svg[data-mmd]';
+  const LIGHT = ':root:not([data-theme="dark"]) ';
+  const DARK = '[data-theme="dark"] ';
+  const URL_REF = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/g;
 
   const warm = document.createElement('div');
   warm.textContent = jobs.map((j) => j.source).join('\n');
@@ -622,157 +603,166 @@ async function renderInPage({
   // glyphs ready before mermaid's first getBBox.
   await document.fonts.load(`16px ${fontFamily}`, warm.textContent || '');
 
-  const parse = (raw: string): SVGSVGElement => {
+  const render = async (theme: { name: string; vars: Record<string, string> }, id: string, source: string): Promise<SVGSVGElement> => {
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: theme.name,
+      look: themes.look,
+      themeVariables: theme.vars,
+      flowchart: { htmlLabels: true, useMaxWidth: false },
+      sequence: { useMaxWidth: false },
+      gantt: { useMaxWidth: false },
+    });
     const host = document.createElement('div');
-    host.innerHTML = raw;
+    host.innerHTML = (await mermaid.render(id, source)).svg;
     const svg = host.querySelector('svg');
     if (!svg) throw new Error('mermaid produced no <svg>');
     return svg as unknown as SVGSVGElement;
   };
 
-  const all = (root: Element): Element[] => [root, ...root.querySelectorAll('*')];
-
-  const liftStyles = (svg: SVGSVGElement, scope: string): string => {
+  // The block is rewritten from `#<svg id>` to the scope every diagram of the
+  // type shares, which leaves its `url(#<svg id>…)` references naming nothing.
+  // `refs` lists them (selector, property, id suffix) for restating per diagram.
+  const liftStyles = (svg: SVGSVGElement): { css: string; refs: [string, string, string][] } => {
     let css = '';
-    for (const s of [...svg.querySelectorAll('style')]) {
+    for (const s of svg.querySelectorAll('style')) {
       css += (s.textContent || '') + '\n';
       s.remove();
     }
-    const id = svg.getAttribute('id') || '';
-    if (id) css = css.split('#' + id).join(scope);
-    return css;
+    const id = svg.id;
+    const refs: [string, string, string][] = [];
+    for (const m of css.matchAll(/([-\w]+)\s*:\s*url\(\s*(['"]?)#([^'")\s]+)\2\s*\)/g)) {
+      if (!id || !m[3].startsWith(id)) continue;
+      const open = css.lastIndexOf('{', m.index);
+      const selector = css.slice(css.lastIndexOf('}', open) + 1, open).replace(/\/\*[\s\S]*?\*\//g, ' ').trim();
+      refs.push([selector.split('#' + id).join(TYPE_SCOPE), m[1], m[3].slice(id.length)]);
+    }
+    if (id) css = css.split('#' + id).join(TYPE_SCOPE);
+    return { css, refs };
   };
 
-  const extractStyles = (svg: SVGSVGElement, scope: string, into: string[]): void => {
-    const seen = new Map<string, string>();
-    let n = 0;
-    for (const el of [...svg.querySelectorAll('[style]')]) {
-      const raw = el.getAttribute('style') || '';
-      el.removeAttribute('style');
-      const decls = raw
-        .split(';')
-        .map((d) => d.trim())
-        .filter((d) => d && d.indexOf(':') > 0 && !/^undefined$/i.test(d) && !/NaN/.test(d));
-      if (!decls.length) continue;
-      const key = decls.join(';');
-      let cls = seen.get(key);
-      if (!cls) {
-        cls = 'ms' + n++;
-        seen.set(key, cls);
-        into.push(scope + ' .' + cls + '{' + key + '}');
-      }
-      el.classList.add(cls);
-    }
+  // The declarations of a style="", which the element loses on the way out.
+  const declsOf = (el: Element): string[] => {
+    const decls = (el.getAttribute('style') || '')
+      .split(';')
+      .map((d) => d.trim())
+      .filter((d) => d.indexOf(':') > 0 && !/NaN/.test(d));
+    el.removeAttribute('style');
+    return decls;
   };
+
+  // One class per distinct key; true when the class is new.
+  const classifier = (prefix: string) => {
+    const seen = new Map<string, string>();
+    return (key: string): [string, boolean] => {
+      const cls = seen.get(key);
+      if (cls) return [cls, false];
+      const name = prefix + seen.size;
+      seen.set(key, name);
+      return [name, true];
+    };
+  };
+
+  const important = (decls: string[]): string =>
+    decls.map((d) => (/!important\s*$/i.test(d) ? d : d + ' !important')).join(';');
 
   const results: InPageResult[] = [];
   for (const job of jobs) {
     try {
-      const scope = 'svg[data-mmd="' + job.hash + '"]';
-      const render = async (themeName: string, vars: Record<string, string | boolean>, id: string): Promise<SVGSVGElement> => {
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: themeName,
-          // The redux themes are a preset that also switches the node shape
-          // language; passing the theme alone draws the old look in new colours.
-          look: (themes.look ?? 'classic') as 'classic' | 'handDrawn' | 'neo',
-          themeVariables: vars,
-          flowchart: { htmlLabels: true, useMaxWidth: false },
-          sequence: { useMaxWidth: false },
-          gantt: { useMaxWidth: false },
-        });
-        return parse((await mermaid.render(id, job.source)).svg);
+      const scope = `svg[data-mmd="${job.hash}"]`;
+      const light = await render(themes.light, 'mmd-l-' + job.hash, job.source);
+      const dark = await render(themes.dark, 'mmd-d-' + job.hash, job.source);
+      const lightLift = liftStyles(light);
+      const darkLift = liftStyles(dark);
+
+      // Only the light tree ships: a reference resolves against its defs or
+      // not at all (`fill: url(#missing)` hides the element).
+      const shipId = 'mmd-l-' + job.hash;
+      const shipIds = new Set([...light.querySelectorAll('[id]')].map((el) => el.id));
+      const toShip = (decl: string): string | null => {
+        const back = decl.split('#mmd-d-' + job.hash).join('#' + shipId);
+        return [...back.matchAll(URL_REF)].every((m) => shipIds.has(m[1])) ? back : null;
       };
 
-      const lightSvg = await render(themes.light.name, themes.light.vars, 'mmd-l-' + job.hash);
-      const darkSvg = await render(themes.dark.name, themes.dark.vars, 'mmd-d-' + job.hash);
+      const lightAt = LIGHT + scope;
+      const darkAt = DARK + scope;
+      const both: string[] = [];
+      // The shared block keeps its (inert) copy of these: restate them against
+      // the defs of the tree that ships, each comma part on its own page.
+      const restated = ({ refs }: typeof lightLift, gate: string): string[] =>
+        refs.flatMap(([selector, prop, rest]) => {
+          if (!shipIds.has(shipId + rest)) return [];
+          const at = selector.split(TYPE_SCOPE).join(scope).split(',').map((s) => gate + s.trim());
+          return [at.join(',') + `{${prop}:url(#${shipId}${rest})}`];
+        });
+      const lightRules = restated(lightLift, LIGHT);
+      const darkRules = restated(darkLift, DARK);
 
-      const typeScope = 'svg[data-mmd]';
-      const lightType = liftStyles(lightSvg, typeScope);
-      const darkType = liftStyles(darkSvg, typeScope)
-        .replace(/drop-shadow\(\s*1px 2px 2px rgba\(\s*185,\s*185,\s*185,\s*1\s*\)\s*\)/g, 'drop-shadow(0 1px 2px rgba(0,0,0,0.55))')
-        .split(typeScope)
-        .join('[data-theme="dark"] ' + typeScope);
-      // The dark theme adds decorative paint-server nodes (linearGradient and
-      // stops) the default theme lacks; skip them when pairing elements.
-      const isDecorative = (el: Element): boolean =>
-        el.tagName === 'linearGradient' || el.tagName === 'stop' || el.tagName === 'radialGradient' || el.tagName === 'pattern';
-      const lightEls = all(lightSvg).filter((el) => !isDecorative(el));
-      const darkEls = all(darkSvg).filter((el) => !isDecorative(el));
-      // Stock themes can diverge structurally beyond the decorative cases;
-      // keep a light-only diagram rather than abort the build over cosmetics.
-      const pairable =
-        lightEls.length === darkEls.length && lightEls.every((el, i) => el.tagName === darkEls[i].tagName);
-
-      const darkScope = '[data-theme="dark"] ' + scope;
-      const lightRules: string[] = [];
-      const darkRules: string[] = [];
-      const paintClass = new Map<string, string>();
-      let paintN = 0;
-
-      for (let i = 0; pairable && i < lightEls.length; i++) {
-        const le = lightEls[i];
-        const de = darkEls[i];
-        if (le.tagName.toLowerCase() === 'svg') continue;
-
-        const lightPaint: string[] = [];
+      // The dark themes add paint servers (defs, gradients, stops) between
+      // siblings; the rest is expected to line up one for one.
+      const tree = (svg: SVGSVGElement): Element[] => [...svg.querySelectorAll('*')].filter((el) => !DECORATIVE.has(el.tagName));
+      const lightEls = tree(light);
+      const darkEls = tree(dark);
+      const pairable = lightEls.length === darkEls.length && lightEls.every((el, i) => el.tagName === darkEls[i].tagName);
+      const attrs = classifier('mp');
+      const inline = classifier('ms');
+      // Stock themes can diverge structurally: keep a light-only diagram
+      // rather than abort the build over cosmetics.
+      const pairs: [Element, Element | null][] = pairable
+        ? lightEls.map((el, i) => [el, darkEls[i]])
+        : [...light.querySelectorAll('[style]')].map((el) => [el, null]);
+      for (const [el, twin] of pairs) {
         const darkPaint: string[] = [];
-        for (const a of [...le.attributes]) {
-          if (PAINT.indexOf(a.name) < 0) continue;
-          const lv = a.value;
-          const dv = de.getAttribute(a.name) || a.value;
-          lightPaint.push(a.name + ':' + lv);
-          darkPaint.push(a.name + ':' + dv);
+        for (const name of PAINT) {
+          const value = twin?.getAttribute(name) ?? null;
+          if (value !== null && value !== el.getAttribute(name)) darkPaint.push(`${name}:${value}`);
         }
-        if (!lightPaint.length) continue;
-
-        if (lightPaint.join(';') === darkPaint.join(';')) {
-          // identical paints in both themes stay as plain attributes
-          continue;
+        if (darkPaint.length) {
+          const decls = darkPaint.join(';');
+          const [cls, fresh] = attrs(decls);
+          if (fresh) darkRules.push(`${darkAt} .${cls}{${decls}}`);
+          el.classList.add(cls);
         }
 
-        const key = lightPaint.join(';') + '|' + darkPaint.join(';');
-        let cls = paintClass.get(key);
-        if (!cls) {
-          cls = 'mp' + paintN++;
-          paintClass.set(key, cls);
-          lightRules.push(scope + ' .' + cls + '{' + lightPaint.join(';') + '}');
-          darkRules.push(darkScope + ' .' + cls + '{' + darkPaint.join(';') + '}');
+        const mine = declsOf(el);
+        const theirs = twin ? declsOf(twin).flatMap((d) => toShip(d) ?? []) : [];
+        const a = mine.join(';');
+        const b = theirs.join(';');
+        if (!a && !b) continue;
+        const [cls, fresh] = inline(a + '|' + b);
+        if (fresh) {
+          // An inline style outranks every stylesheet rule, and so must the
+          // class standing in for it.
+          if (twin && a === b) both.push(`${scope} .${cls}{${important(mine)}}`);
+          else {
+            if (a) lightRules.push(`${lightAt} .${cls}{${important(mine)}}`);
+            if (b) darkRules.push(`${darkAt} .${cls}{${important(theirs)}}`);
+            else if (!twin) both.push(`${scope} .${cls}{${a}}`);
+          }
         }
-        le.classList.add(cls);
-        for (const a of [...le.attributes]) if (PAINT.indexOf(a.name) >= 0) le.removeAttribute(a.name);
+        el.classList.add(cls);
       }
+      light.removeAttribute('style');
 
-      const styleRules: string[] = [];
-      extractStyles(lightSvg, scope, styleRules);
-      lightSvg.removeAttribute('style');
-
-      const vb = lightSvg.viewBox.baseVal;
+      const vb = light.viewBox.baseVal;
       if (vb && vb.width && vb.height) {
-        lightSvg.setAttribute('width', String(Math.ceil(vb.width)));
-        lightSvg.setAttribute('height', String(Math.ceil(vb.height)));
-        lightSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        light.setAttribute('width', String(Math.ceil(vb.width)));
+        light.setAttribute('height', String(Math.ceil(vb.height)));
+        light.setAttribute('preserveAspectRatio', 'xMidYMid meet');
       }
-      lightSvg.setAttribute('data-mmd', job.hash);
-      lightSvg.removeAttribute('id');
+      light.setAttribute('data-mmd', job.hash);
+      light.removeAttribute('id');
 
       results.push({
-        svg: lightSvg.outerHTML,
-        css: lightRules.join('\n') + '\n' + styleRules.join('\n'),
+        svg: light.outerHTML,
+        css: [...lightRules, ...both].join('\n'),
         cssDark: darkRules.join('\n'),
-        typeCss: lightType,
-        typeCssDark: darkType,
+        typeCss: lightLift.css,
+        typeCssDark: darkLift.css,
       });
     } catch (err) {
-      results.push({
-        svg: '',
-        css: '',
-        cssDark: '',
-        typeCss: '',
-        typeCssDark: '',
-        error: String((err as Error).message || err),
-      });
+      results.push({ svg: '', css: '', cssDark: '', typeCss: '', typeCssDark: '', error: String((err as Error).message || err) });
     }
   }
   warm.remove();

@@ -1206,25 +1206,40 @@ test('mermaid extraction: examples inside .demo and nested fences are not diagra
   assert.deepEqual(blocks.map((b) => b.source), ['X --> Y']);
 });
 
-test('mermaid CSS: per-type shared rules emitted once, per-diagram rules stay hash-scoped', () => {
-  const base = { key: 'a', svg: '<svg data-mmd="h1"/>', cssDark: '', typeCssDark: '[data-theme="dark"] svg[data-mmd] .n{fill:#888}' };
-  const one: RenderedDiagram = { ...base, css: 'svg[data-mmd="h1"] .ms0{stroke-width:1}', typeCss: 'svg[data-mmd] .n{fill:#111}' };
+test('mermaid CSS: per-type shared rules emitted once and gated per theme, per-diagram rules stay hash-scoped', () => {
+  const one: RenderedDiagram = {
+    key: 'a',
+    svg: '<svg data-mmd="h1"/>',
+    css: 'svg[data-mmd="h1"] .ms0{stroke-width:1}',
+    cssDark: '[data-theme="dark"] svg[data-mmd="h1"] .mp0{fill:#222}',
+    typeCss: 'svg[data-mmd] .n{fill:#111}',
+    typeCssDark: 'svg[data-mmd] .n{fill:#888} svg[data-mmd] .actor{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1))}',
+  };
   const two: RenderedDiagram = {
     ...one,
     key: 'b',
     svg: '<svg data-mmd="h2"/>',
     css: 'svg[data-mmd="h2"] .ms0{stroke-width:2}',
+    cssDark: '',
   };
   const { css, typeOf } = mergeDiagramCss([one, two]);
+  const type = String(typeOf.get('a'));
 
-  assert.equal(typeOf.size, 2);
   assert.equal(typeOf.get('a'), typeOf.get('b'), 'same diagram type should share one type id');
-  // The shared block is emitted once per theme, not once per diagram.
+  // The shared block is emitted once per theme, each on its own page only.
+  assert.ok(css.includes(`:root:not([data-theme="dark"]) svg[data-mmdt="${type}"] .n{fill:#111}`), css);
+  assert.ok(
+    // The dark themes shadow sequence actors in opaque grey; the site restyles it.
+    css.includes(`[data-theme="dark"] svg[data-mmdt="${type}"] .n{fill:#888}`) &&
+      css.includes(`[data-theme="dark"] svg[data-mmdt="${type}"] .actor{filter:drop-shadow(0 1px 2px rgba(0,0,0,0.55))}`),
+    css,
+  );
   assert.equal(css.split('fill:#111').length - 1, 1, css);
-  assert.equal(css.split('[data-theme="dark"] svg[data-mmdt').length - 1, 1, css);
+  assert.equal(css.split('fill:#888').length - 1, 1, css);
   // Per-drawing rules stay under their own hash.
   assert.ok(css.includes('svg[data-mmd="h1"] .ms0'));
   assert.ok(css.includes('svg[data-mmd="h2"] .ms0'));
+  assert.ok(css.includes('[data-theme="dark"] svg[data-mmd="h1"] .mp0'));
   assert.ok(!css.includes('svg[data-mmd]'), 'a bare data-mmd selector should not remain');
 });
 
