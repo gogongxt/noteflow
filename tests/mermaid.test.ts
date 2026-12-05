@@ -14,6 +14,7 @@ import {
   figureHtml,
   mergeDiagramCss,
   mermaidVersion,
+  pageColorsOf,
   renderTheme,
 } from '../src/render/mermaid.ts';
 import { cleanupTmpDirs, tmpDir } from './helpers.ts';
@@ -91,23 +92,123 @@ const compareWithMermaid = async ({
   lifted,
   dark,
   fontFamily,
+  darkBg,
 }: {
   lifted: Lifted[];
   dark: Record<string, string>;
   fontFamily: string;
+  darkBg: string;
 }): Promise<string[]> => {
   const mermaid = (globalThis as unknown as { mermaid: { initialize(cfg: unknown): void; render(id: string, src: string): Promise<{ svg: string }> } }).mermaid;
   const DECORATIVE = new Set(['style', 'defs', 'linearGradient', 'stop', 'radialGradient', 'pattern']);
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const MIN = 4.5;
+
+  const parseColor = (s: string): [number, number, number, number] | null => {
+    const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,\/]\s*([\d.]+))?\s*\)/.exec(s || '');
+    if (!m) return null;
+    return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+  };
+  const luminance = ([r, g, b]: number[]): number => {
+    const f = (v: number): number => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrast = (a: number[], b: number[]): number => {
+    const l1 = luminance(a);
+    const l2 = luminance(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  interface Painted {
+    tag: string;
+    paint: string;
+    /** A text leaf's colour and box, when this element carries text. */
+    text?: { el: Element; kind: 'svg' | 'html'; color: string; size: number; box: number[] };
+  }
   // fill, stroke and filter of every drawn element; a reference into the
   // element's own tree is written as SELF so two trees can be compared.
-  const paintOf = (svg: Element, own: string): string[] =>
+  const describe = (svg: Element, own: string): Painted[] =>
     [...svg.querySelectorAll('*')]
       .filter((el) => !DECORATIVE.has(el.tagName))
       .map((el) => {
         const cs = getComputedStyle(el);
-        return el.tagName + ' ' + [cs.fill, cs.stroke, cs.filter].map((v) => v.split(own).join('SELF')).join(' | ');
+        const paint = el.tagName + ' ' + [cs.fill, cs.stroke, cs.filter].map((v) => v.split(own).join('SELF')).join(' | ');
+        const leaf = [...el.childNodes].some((nd) => nd.nodeType === 3 && (nd.textContent ?? '').trim());
+        if (!leaf) return { tag: el.tagName, paint };
+        const r = el.getBoundingClientRect();
+        return {
+          tag: el.tagName,
+          paint,
+          text: {
+            el,
+            kind: el.namespaceURI === SVG_NS ? 'svg' : 'html',
+            // SVG text paints with fill; HTML text with color.
+            color: el.namespaceURI === SVG_NS ? cs.fill : cs.color,
+            size: parseFloat(cs.fontSize) || 16,
+            box: [r.left, r.top, r.width, r.height],
+          },
+        };
       });
-  const reference = async (source: string, theme: string, look: string, id: string): Promise<string[]> => {
+  // What the browser paints under each text leaf, measured the way the build
+  // does: a raster of mermaid's own tree with glyphs hidden (markers included,
+  // they paint from <defs>), the dark page behind it, and HTML label
+  // backgrounds composited on top, outermost box first.
+  const backgrounds = async (svg: Element, leaves: { el: Element; box: number[] }[]): Promise<number[][]> => {
+    const r = svg.getBoundingClientRect();
+    const w = Math.max(1, Math.ceil(r.width));
+    const h = Math.max(1, Math.ceil(r.height));
+    const clone = svg.cloneNode(true) as Element;
+    for (const fo of clone.querySelectorAll('foreignObject')) fo.remove();
+    const style = document.createElementNS(SVG_NS, 'style');
+    style.textContent = 'text,text *{visibility:hidden !important}';
+    clone.insertBefore(style, clone.firstChild);
+    clone.setAttribute('width', String(w));
+    clone.setAttribute('height', String(h));
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) throw new Error('no 2d context');
+    ctx.fillStyle = darkBg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
+    URL.revokeObjectURL(url);
+    const over = ([tr, tg, tb, ta]: number[], [ur, ug, ub]: number[]): number[] => [tr * ta + ur * (1 - ta), tg * ta + ug * (1 - ta), tb * ta + ub * (1 - ta)];
+    const out: number[][] = [];
+    for (const leaf of leaves) {
+      const counts = new Map<string, number>();
+      for (const fx of [0.25, 0.5, 0.75]) {
+        for (const fy of [0.25, 0.5, 0.75]) {
+          const x = Math.min(w - 1, Math.max(0, Math.round(leaf.box[0] - r.left + fx * leaf.box[2])));
+          const y = Math.min(h - 1, Math.max(0, Math.round(leaf.box[1] - r.top + fy * leaf.box[3])));
+          const d = ctx.getImageData(x, y, 1, 1).data;
+          let bg = [d[0], d[1], d[2]];
+          // The leaf's HTML ancestors paint above the raster, outermost first.
+          const boxes: Element[] = [];
+          for (let e: Element | null = leaf.el; e && e !== svg; e = e.parentElement) boxes.push(e);
+          for (const e of boxes.reverse()) {
+            const p = parseColor(getComputedStyle(e).backgroundColor);
+            if (p && p[3] > 0) bg = over(p, bg);
+          }
+          const key = bg.map(Math.round).join(',');
+          counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+      }
+      let best = '';
+      let bestN = 0;
+      for (const [k, c] of counts) if (c > bestN) { best = k; bestN = c; }
+      out.push([...best.split(',').map(Number), 1]);
+    }
+    return out;
+  };
+  // Mount mermaid's own render and return both its paint and the tree.
+  const reference = async (source: string, theme: string, look: string, id: string): Promise<{ paint: Painted[]; svg: Element }> => {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
@@ -121,12 +222,12 @@ const compareWithMermaid = async ({
     const host = document.createElement('div');
     host.innerHTML = (await mermaid.render(id, source)).svg;
     document.body.appendChild(host);
-    const paint = paintOf(host.querySelector('svg') as Element, id);
-    host.remove();
-    return paint;
+    const svg = host.querySelector('svg') as Element;
+    return { paint: describe(svg, id), svg };
   };
 
   const diffs: string[] = [];
+  const darkRepairs = new Map<string, number>();
   let n = 0;
   for (const set of lifted) {
     const style = document.createElement('style');
@@ -141,23 +242,56 @@ const compareWithMermaid = async ({
     for (const mode of ['light', 'dark']) {
       document.documentElement.setAttribute('data-theme', mode);
       for (const [i, it] of set.items.entries()) {
-        const want = await reference(it.source, mode === 'dark' ? dark[set.theme] : set.theme, set.look, `ref-${n++}`);
-        const got = paintOf(hosts[i].querySelector('svg') as Element, 'mmd-l-' + it.hash);
+        const { paint: want, svg: refSvg } = await reference(it.source, mode === 'dark' ? dark[set.theme] : set.theme, set.look, `ref-${n++}`);
+        const svg = hosts[i].querySelector('svg') as Element;
+        const got = describe(svg, 'mmd-l-' + it.hash);
         if (want.length !== got.length) {
           diffs.push(`${set.theme} ${mode} ${it.key}: ${want.length} elements in mermaid's render, ${got.length} on the page`);
         }
+        // Leaves whose colour the page changed from mermaid's own render.
+        const repaired: { k: number; w: Painted; g: Painted }[] = [];
         for (const [k, w] of want.entries()) {
+          const g = got[k];
+          if (!g) continue;
           // The dark themes shadow sequence actors in opaque grey; the site
           // restyles that one shadow, on the dark page only.
           const shadow = (paint: string): string =>
             mode === 'dark' ? paint.replace(/drop-shadow\((?:rgba\(0, 0, 0, 0\.55\) 0px 1px 2px|rgb\(185, 185, 185\) 1px 2px 2px)\)/g, 'drop-shadow(SHADOW)') : paint;
-          if (got[k] && shadow(w) !== shadow(got[k])) diffs.push(`${set.theme} ${mode} ${it.key} #${k}: mermaid ${w} — page ${got[k]}`);
+          if (mode === 'dark' && w.text && g.text && w.text.color !== g.text.color) repaired.push({ k, w, g });
+          else if (shadow(w.paint) !== shadow(g.paint)) diffs.push(`${set.theme} ${mode} ${it.key} #${k}: mermaid ${w.paint} — page ${g.paint}`);
+        }
+        if (repaired.length) {
+          // Backgrounds come from mermaid's own tree: same markup, same boxes,
+          // and the dark page on the canvas.
+          const refText = describe(refSvg, 'ref');
+          const bgs = await backgrounds(refSvg, repaired.map(({ k }) => refText[k].text!));
+          for (const [j, { k, w, g }] of repaired.entries()) {
+            const wantFg = parseColor(w.text!.color);
+            const pageFg = parseColor(g.text!.color);
+            if (!wantFg || !pageFg) continue;
+            const bg = bgs[j];
+            const threshold = g.text!.size >= 24 ? 3 : MIN;
+            const pageReads = contrast(pageFg, bg);
+            const mermaidReads = contrast(wantFg, bg);
+            if (pageReads < threshold) {
+              diffs.push(`${set.theme} ${mode} ${it.key} #${k}: page text ${g.text!.color} on ${bg.slice(0, 3).join(',')} reads ${pageReads.toFixed(2)}:1`);
+            }
+            // Only text mermaid itself drew below AA may be touched.
+            if (mermaidReads >= threshold) {
+              diffs.push(`${set.theme} ${mode} ${it.key} #${k}: page re-coloured ${g.text!.color} over mermaid's ${w.text!.color}, which already read ${mermaidReads.toFixed(2)}:1`);
+            }
+          }
+          darkRepairs.set(set.theme, (darkRepairs.get(set.theme) ?? 0) + repaired.length);
         }
       }
     }
     style.remove();
     for (const host of hosts) host.remove();
   }
+  // The `default` dark theme's note text sits below AA on its own note fill;
+  // if the build stops repairing text, the checks above would pass vacuously.
+  const repaired = darkRepairs.get('default') ?? 0;
+  if (repaired === 0) diffs.push('default dark: nothing was repaired, though its note text reads below AA');
   return diffs;
 };
 
@@ -218,6 +352,7 @@ test("mermaid: the lifted diagrams paint like mermaid's own render and the text 
       lifted,
       dark: Object.fromEntries(themes.map((theme) => [theme, renderTheme('', theme).dark.name])),
       fontFamily: 'sans-serif',
+      darkBg: pageColorsOf(THEME_DIR).darkBg,
     })) as string[];
     assert.deepEqual(diffs.slice(0, 12), [], `${diffs.length} painted elements differ from mermaid's own render`);
   } finally {

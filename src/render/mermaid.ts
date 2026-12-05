@@ -35,7 +35,40 @@ export function renderTheme(fontFamily: string, theme: MermaidTheme = 'default',
 }
 
 /** Bump when the pre-render post-processing changes so cached SVGs are rebuilt. */
-const STYLE_REVISION = 'r9';
+const STYLE_REVISION = 'r10';
+
+/** Fallbacks for the theme tokens the dark render is measured against
+ *  (`themes/default/css/tokens.css`: the light `--fg` and the dark `--bg`/`--fg`). */
+const PAGE_COLORS = { lightFg: '#1d1d1f', darkBg: '#0a0a0b', darkFg: '#f5f5f7' };
+
+/** The theme's `--bg`/`--fg` for the two page modes: text the dark render paints
+ *  nowhere near a shape is read against `--bg`, and a colour the prerender page
+ *  gives it by inheritance is the dark page's `--fg`. */
+export function pageColorsOf(themeDir: string): typeof PAGE_COLORS {
+  let css = '';
+  try {
+    css = fs.readFileSync(path.join(themeDir, 'css', 'tokens.css'), 'utf8');
+  } catch {
+    return { ...PAGE_COLORS };
+  }
+  const block = (test: RegExp): string => {
+    for (const m of css.matchAll(/([^{}]*)\{([^}]*)\}/g)) {
+      if (test.test(m[1])) return m[2];
+    }
+    return '';
+  };
+  const token = (decls: string, name: string): string | null => {
+    const m = new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+);`).exec(decls);
+    return m ? m[1].trim() : null;
+  };
+  const light = block(/(?:^|,)\s*:root\s*(?:,|$)/);
+  const dark = block(/\[data-theme="dark"\]/);
+  return {
+    lightFg: token(light, '--fg') ?? PAGE_COLORS.lightFg,
+    darkBg: token(dark, '--bg') ?? PAGE_COLORS.darkBg,
+    darkFg: token(dark, '--fg') ?? PAGE_COLORS.darkFg,
+  };
+}
 
 export interface MermaidBlock {
   key: string;
@@ -381,6 +414,7 @@ export class PlaywrightMermaidRenderer {
   private readonly executablePath: string | null;
   private readonly face: { family: string; dir: string } | null;
   private readonly themes: ReturnType<typeof renderTheme>;
+  private readonly pageColors: typeof PAGE_COLORS;
   readonly fontStack: string;
 
   constructor({ cacheDir, themeDir, mermaidPath, executablePath = null, mermaid = {} }: {
@@ -397,6 +431,7 @@ export class PlaywrightMermaidRenderer {
     this.face = themeFontFace(this.fontsDir);
     this.fontStack = this.face ? `"${this.face.family}", ${SYSTEM_FONT_STACK}` : SYSTEM_FONT_STACK;
     this.themes = renderTheme(this.fontStack, mermaid.theme ?? 'default', mermaid.themeVariables ?? {});
+    this.pageColors = pageColorsOf(themeDir);
   }
 
   private cacheFile(hash: string): string {
@@ -540,6 +575,7 @@ export class PlaywrightMermaidRenderer {
       jobs: queue.map(([hash, { source }]) => ({ hash, source })),
       themes: this.themes,
       fontFamily: this.fontStack,
+      pageColors: this.pageColors,
     })) as InPageResult[];
 
     for (const [i, [hash, b]] of queue.entries()) {
@@ -591,10 +627,13 @@ export class PlaywrightMermaidRenderer {
 //   <style>   lifted whole and shared by diagram type (mergeDiagramCss)
 //   style=""  a per-diagram class that keeps inline priority (!important)
 //   attribute left alone; one the themes disagree on gets a dark override
+//   text      the dark render is measured and re-coloured where mermaid's own
+//             colour misses the panel (measureDarkText)
 async function renderInPage({
   jobs,
   themes,
   fontFamily,
+  pageColors,
 }: {
   jobs: RenderJob[];
   themes: {
@@ -603,6 +642,7 @@ async function renderInPage({
     dark: { name: string; vars: Record<string, string> };
   };
   fontFamily: string;
+  pageColors: { lightFg: string; darkBg: string; darkFg: string };
 }): Promise<InPageResult[]> {
   const mermaid = (globalThis as unknown as {
     mermaid: {
@@ -617,6 +657,8 @@ async function renderInPage({
   const LIGHT = ':root:not([data-theme="dark"]) ';
   const DARK = '[data-theme="dark"] ';
   const URL_REF = /url\(\s*['"]?#([^'")\s]+)['"]?\s*\)/g;
+  // WCAG AA: 4.5:1 for body text, 3:1 once it is large.
+  const MIN_CONTRAST = 4.5;
 
   const warm = document.createElement('div');
   warm.textContent = jobs.map((j) => j.source).join('\n');
@@ -693,12 +735,187 @@ async function renderInPage({
   const important = (decls: string[]): string =>
     decls.map((d) => (/!important\s*$/i.test(d) ? d : d + ' !important')).join(';');
 
+  // A dark theme draws its text on its own idea of a page. The prerender page
+  // has no site CSS, so the dark render is measured against the dark page's
+  // actual background — a label mermaid paints `#ccc` on the site's light band
+  // is fine there, and invisible on the real page.
+  const parseColor = (s: string): [number, number, number, number] | null => {
+    const src = (s || '').trim();
+    // The theme's tokens are hex (`--fg: #1d1d1f`); computed styles are rgb().
+    const hex = /^#([0-9a-f]{3,8})$/i.exec(src);
+    if (hex) {
+      const h = hex[1].length <= 4 ? [...hex[1]].map((ch) => ch + ch).join('') : hex[1];
+      if (h.length !== 6 && h.length !== 8) return null;
+      const n = (i: number): number => parseInt(h.slice(i, i + 2), 16);
+      return [n(0), n(2), n(4), h.length === 8 ? n(6) / 255 : 1];
+    }
+    const m = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,\/]\s*([\d.]+))?\s*\)/.exec(src);
+    if (!m) return null;
+    const a = m[4] === undefined ? 1 : +m[4];
+    return [+m[1], +m[2], +m[3], a];
+  };
+  const luminance = ([r, g, b]: number[]): number => {
+    const f = (v: number): number => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrast = (a: number[], b: number[]): number => {
+    const l1 = luminance(a);
+    const l2 = luminance(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  // `top` with alpha over `under`; both opaque triples out.
+  const over = (top: number[], under: number[]): number[] => {
+    const a = top[3];
+    return [0, 1, 2].map((i) => Math.round(top[i] * a + under[i] * (1 - a)));
+  };
+  // The first of the site's own text colours that reads on `bg`, else whichever
+  // of black/white does — one of them always reaches 4.5:1.
+  const readable = (bg: number[]): string => {
+    const dark = parseColor(pageColors.lightFg) ?? [0, 0, 0, 1];
+    const light = parseColor(pageColors.darkFg) ?? [255, 255, 255, 1];
+    const candidates = luminance(bg) < 0.18
+      ? [light, [255, 255, 255, 1], dark, [0, 0, 0, 1]]
+      : [dark, [0, 0, 0, 1], light, [255, 255, 255, 1]];
+    for (const c of candidates) if (contrast(c, bg) >= MIN_CONTRAST) return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+    return contrast(candidates[0], bg) >= contrast(candidates[1], bg) ? '#ffffff' : '#000000';
+  };
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const hasText = (el: Element): boolean => [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent || '').trim() !== '');
+
+  // The dark page's background, as the browser will actually paint what is
+  // under each text box. Markers and filters paint from <defs> at a use site,
+  // so a raster is the only faithful reading; foreignObject is stripped from
+  // the raster (it taints the canvas) and its HTML layers are composited in.
+  const rasterDark = (svg: SVGSVGElement): Promise<{ data: Uint8ClampedArray; w: number; h: number } | null> => {
+    const r = svg.getBoundingClientRect();
+    const w = Math.max(1, Math.ceil(r.width));
+    const h = Math.max(1, Math.ceil(r.height));
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    for (const fo of clone.querySelectorAll('foreignObject')) fo.remove();
+    const style = document.createElementNS(SVG_NS, 'style');
+    style.textContent = 'text,text *{visibility:hidden !important}';
+    clone.insertBefore(style, clone.firstChild);
+    clone.removeAttribute('style');
+    clone.setAttribute('width', String(w));
+    clone.setAttribute('height', String(h));
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type: 'image/svg+xml' }));
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return resolve(null);
+          ctx.fillStyle = pageColors.darkBg;
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve({ data: ctx.getImageData(0, 0, w, h).data, w, h });
+        } catch {
+          resolve(null);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  };
+
+  /** The declaration that makes each failing dark-render text leaf readable,
+   *  keyed by the (dark) element. Only leaves below AA are returned; what
+   *  mermaid got right stays its own colour. */
+  const measureDarkText = async (svg: SVGSVGElement): Promise<Map<Element, { prop: string; value: string }>> => {
+    const stage = document.createElement('div');
+    stage.setAttribute(
+      'style',
+      `position:fixed;left:0;top:0;z-index:2147483647;background:${pageColors.darkBg};color:${pageColors.darkFg};font-family:${fontFamily};`,
+    );
+    document.body.appendChild(stage);
+    stage.appendChild(svg);
+    try {
+      const raster = await rasterDark(svg);
+      if (!raster) return new Map();
+      const sr = svg.getBoundingClientRect();
+      const pixel = (x: number, y: number): number[] => {
+        const ix = Math.min(raster.w - 1, Math.max(0, Math.round(x)));
+        const iy = Math.min(raster.h - 1, Math.max(0, Math.round(y)));
+        const o = (iy * raster.w + ix) * 4;
+        return [raster.data[o], raster.data[o + 1], raster.data[o + 2], raster.data[o + 3] / 255];
+      };
+
+      interface Leaf { el: Element; kind: 'svg' | 'html'; fg: number[]; threshold: number }
+      const leaves: Leaf[] = [];
+      const collect = (el: Element, kind: 'svg' | 'html'): void => {
+        const cs = getComputedStyle(el);
+        if (cs.visibility === 'hidden' || cs.display === 'none') return;
+        const fg = parseColor(kind === 'svg' ? cs.fill : cs.color);
+        if (!fg || fg[3] < 0.5) return;
+        const fs = parseFloat(cs.fontSize) || 16;
+        leaves.push({ el, kind, fg, threshold: fs >= 24 || (fs >= 18.66 && Number(cs.fontWeight) >= 700) ? 3 : MIN_CONTRAST });
+      };
+      for (const text of svg.querySelectorAll('text')) {
+        const spans = [...text.querySelectorAll('tspan')].filter(hasText);
+        for (const el of spans.length ? spans : [text]) if (hasText(el)) collect(el, 'svg');
+      }
+      for (const fo of svg.querySelectorAll('foreignObject')) {
+        for (const el of fo.querySelectorAll('*')) if (hasText(el)) collect(el, 'html');
+      }
+
+      const fixes = new Map<Element, { prop: string; value: string }>();
+      for (const leaf of leaves) {
+        const r = leaf.el.getBoundingClientRect();
+        if (r.width < 0.5 || r.height < 0.5) continue;
+        const counts = new Map<string, number>();
+        for (const fx of [0.25, 0.5, 0.75]) {
+          for (const fy of [0.25, 0.5, 0.75]) {
+            let bg = pixel(r.left - sr.left + fx * r.width, r.top - sr.top + fy * r.height);
+            // HTML backgrounds paint below their children: outermost first, so
+            // a label's own box ends up on top.
+            const boxes = [];
+            for (let e: Element | null = leaf.el; e && e !== svg; e = e.parentElement) boxes.push(e);
+            for (const e of boxes.reverse()) {
+              const p = parseColor(getComputedStyle(e).backgroundColor);
+              if (p && p[3] > 0) bg = over(p, bg);
+            }
+            const key = bg.slice(0, 3).join(',');
+            counts.set(key, (counts.get(key) || 0) + 1);
+          }
+        }
+        let best: number[] | null = null;
+        let bestN = 0;
+        for (const [k, n] of counts) {
+          if (n > bestN) {
+            best = [...k.split(',').map(Number), 1];
+            bestN = n;
+          }
+        }
+        if (!best) continue;
+        const fg = leaf.fg[3] < 1 ? [...over(leaf.fg, best), 1] : leaf.fg;
+        if (contrast(fg, best) >= leaf.threshold) continue;
+        fixes.set(leaf.el, { prop: leaf.kind === 'svg' ? 'fill' : 'color', value: readable(best) });
+      }
+      return fixes;
+    } finally {
+      stage.remove();
+    }
+  };
+
   const results: InPageResult[] = [];
   for (const job of jobs) {
     try {
       const scope = `svg[data-mmd="${job.hash}"]`;
       const light = await render(themes.light, 'mmd-l-' + job.hash, job.source);
       const dark = await render(themes.dark, 'mmd-d-' + job.hash, job.source);
+      const textFixes = await measureDarkText(dark);
       const lightLift = liftStyles(light);
       const darkLift = liftStyles(dark);
 
@@ -733,6 +950,21 @@ async function renderInPage({
       const pairable = lightEls.length === darkEls.length && lightEls.every((el, i) => el.tagName === darkEls[i].tagName);
       const attrs = classifier('mp');
       const inline = classifier('ms');
+      const textCls = classifier('mt');
+
+      // A text colour is a paint of the dark render, but the element it lands
+      // on ships from the light one; the two trees line up when pairable.
+      if (pairable && textFixes.size) {
+        const at = new Map(darkEls.map((el, i) => [el, i]));
+        for (const [darkEl, fix] of textFixes) {
+          const i = at.get(darkEl);
+          const el = i === undefined ? undefined : lightEls[i];
+          if (!el) continue;
+          const [cls, fresh] = textCls(`${fix.prop}:${fix.value}`);
+          if (fresh) darkRules.push(`${darkAt} .${cls}{${fix.prop}:${fix.value} !important}`);
+          el.classList.add(cls);
+        }
+      }
       // Stock themes can diverge structurally: keep a light-only diagram
       // rather than abort the build over cosmetics.
       const pairs: [Element, Element | null][] = pairable
