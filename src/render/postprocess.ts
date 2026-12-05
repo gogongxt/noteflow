@@ -8,6 +8,8 @@ import { reportBroken } from './broken.ts';
 import { HANDLER_ATTR, INERT_SCRIPT_TYPE, sanitize } from './sanitize.ts';
 import { cssValueUnsafe } from './css-safety.ts';
 import { normalizeCodeBlock } from './code-blocks.ts';
+import { normalizeTableStyle, TABLE_TAGS } from './table-styles.ts';
+import { strings } from '../site/strings.ts';
 import { normalizeCallout } from './callouts.ts';
 import { assertNoRawRefs, numberEquations, rewriteMathRefs } from './math.ts';
 import { ATTACHMENT_PATH, isOffsiteHref, markExternal } from './links.ts';
@@ -15,6 +17,7 @@ import type { AssetRef, PostprocessCtx, PostprocessResult } from './postprocess-
 import type { TocItem } from '../core/types.ts';
 
 export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessResult {
+  const t = ctx.strings ?? strings('en');
   const cleaned = sanitize(fragment);
   const root = parseFragment(cleaned) as unknown as P5Any;
   const toc: TocItem[] = [];
@@ -42,6 +45,10 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
       rewriteWidgetScript(node, ctx, scripts);
       return SKIP; // raw text children must not be visited
     }
+    // Pandoc's structural table styling becomes classes before the style scan:
+    // the generated rules ship in the theme sheet, so these bytes never enter
+    // the CSP hash list. A note's own style value does not match and stays.
+    if (TABLE_TAGS.test(name)) normalizeTableStyle(node);
     const style = getAttr(node, 'style');
     if (style !== undefined) {
       // Escape sequences are decoded before the check: `u\72l(…)` is url().
@@ -69,7 +76,7 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
     else if (name === 'div') normalizeCallout(node);
     else if (name === 'input') floorTaskListCheckbox(node);
     else if (name === 'pre') {
-      normalizeCodeBlock(node);
+      normalizeCodeBlock(node, t);
       return SKIP;
     }
     return undefined;

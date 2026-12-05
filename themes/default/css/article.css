@@ -837,6 +837,21 @@ article.page-post {
   vertical-align: top;
 }
 
+/* Pandoc's cell alignment, as classes (postprocess turns
+   `style="text-align: …"` into these; the width classes are generated in
+   src/render/table-styles.ts). Both beat the table's `text-align: left`. */
+.post-body .ta-l {
+  text-align: left;
+}
+
+.post-body .ta-c {
+  text-align: center;
+}
+
+.post-body .ta-r {
+  text-align: right;
+}
+
 .post-body th:not(:last-child),
 .post-body td:not(:last-child) {
   border-right: 1px solid var(--border);

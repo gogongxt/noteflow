@@ -5,6 +5,7 @@ import path from 'node:path';
 import { hash8, hashedName, staticUrl } from '../core/util.ts';
 import type { AssetUrls } from '../core/types.ts';
 import { strings } from '../site/strings.ts';
+import { tableCss } from '../render/table-styles.ts';
 
 interface StaticBundle {
   /** dist-relative path → bytes (URLs under `/static/`). */
@@ -135,8 +136,6 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
   }
   sources.set('spa.js', spaSource.replace(SPA_DEFINE + SPA_PLACEHOLDER, SPA_DEFINE + JSON.stringify({ basePath: input.basePath }, null, 2)));
   const stringsSource = sources.get('strings.js');
-  // Exactly once: a second mention would leave the placeholder in the shipped
-  // module, and its JSON.parse would throw at the first UI call.
   if (stringsSource === undefined || stringsSource.split(UI_STRINGS_PLACEHOLDER).length !== 2) {
     throw new Error('the theme has no UI string module: js/strings.ts must carry its fallback-table placeholder exactly once');
   }
@@ -149,7 +148,10 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
     urls.set(base, url);
   }
 
-  const cssBuf = themeCss(input.themeDir);
+  // One sheet: the theme layers, then the generated width classes for the
+  // table styles postprocess folds out of `style=""` (style-src allows no
+  // second same-origin link beyond the theme/user sheets, so no extra file).
+  const cssBuf = themeCss(input.themeDir) + tableCss();
   const styleUrl = add(hashedName('style.css', hash8(cssBuf)), cssBuf);
 
   // The icon set is one square raster artwork at three sizes: the header/footer
