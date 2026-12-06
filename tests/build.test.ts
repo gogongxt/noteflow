@@ -747,6 +747,7 @@ test('giscus: comments render only when configured; the container carries config
   const bare = fs.readFileSync(path.join(dist, 'posts/12341234/index.html'), 'utf8');
   assert.ok(!bare.includes('data-giscus'), 'no comments without a giscus block in the config');
   assert.ok(!bare.includes('data-scroll-comments'), 'the TOC rail entry must disappear too');
+  assert.ok(bare.includes('data-scroll-top'), 'the title\'s way back to the top stays without comments');
 
   // Configured via a profile: config attributes only; the iframe is created on demand.
   const profile = path.join(manifestDir, `giscus-${buildSeq++}.mjs`);

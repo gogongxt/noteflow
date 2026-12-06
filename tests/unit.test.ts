@@ -8,6 +8,7 @@ import { computeAbbrlink, rawDateString } from '../src/content/abbrlink.ts';
 import { boolArg, crc32Hex, datePart } from '../src/core/util.ts';
 import { sanitize } from '../src/render/sanitize.ts';
 import { strings } from '../src/site/strings.ts';
+import { tocNav, tocRail } from '../src/site/toc.ts';
 import { postprocess } from '../src/render/postprocess.ts';
 import { scanTree, assertReserved, collectNodes, assertNoCaseCollision } from '../src/content/scan.ts';
 import { collectChildPages, pageAt, resolveTree, rootHasIndex } from '../src/content/visibility.ts';
@@ -855,6 +856,18 @@ test('TOC: a body H1 is an entry, keyed on its section id', () => {
     { level: 1, id: '正文标题', text: '正文标题' },
     { level: 2, id: '背景', text: '背景' },
   ]);
+});
+
+test('TOC rail: the title is a button that leads back to the top, with or without comments', () => {
+  const t = strings('en');
+  const toc = tocNav(t, [{ level: 1, id: 'one', text: 'One' }]);
+  const withComments = tocRail(t, toc, '', true);
+  const bare = tocRail(t, toc, '', false);
+  assert.match(bare, /<div class="toc-head">\n<button type="button" class="toc-title" data-scroll-top><svg class="icon i-list"[^]*?<\/svg><span class="toc-title-label"><span class="toc-title-name">On this page<\/span><span class="toc-title-action">Jump to top<\/span><\/span><\/button>\n/, 'the icon and both labels are one button: the name it shows, and what it does when pointed at');
+  assert.match(withComments, /<button type="button" class="toc-title" data-scroll-top>/, 'the comments do not decide whether it is there');
+  assert.match(withComments, /\n<div class="toc-foot"><a class="toc-comments" href="#comments" data-scroll-comments><span class="toc-comments-label">Jump to comments<\/span><\/a><\/div>/);
+  assert.ok(!bare.includes('data-scroll-comments'), 'no comments entry without comments');
+  assert.match(tocRail(strings('zh'), toc, '', true), /<span class="toc-title-name">本页内容<\/span><span class="toc-title-action">跳转到顶部<\/span>/);
 });
 
 test('mermaid placeholder keeps its class and key through sanitize', () => {

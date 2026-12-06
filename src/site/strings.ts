@@ -81,6 +81,7 @@ const EN = {
   tocCollapse: 'Collapse table of contents',
   tocPin: 'Pin as sidebar table of contents',
   onThisPage: 'On this page',
+  jumpToTop: 'Jump to top',
   jumpToComments: 'Jump to comments',
 
   copy: 'Copy',
@@ -210,6 +211,7 @@ const ZH_CN: UiStrings = {
   tocCollapse: '收起目录',
   tocPin: '固定为侧边栏目录',
   onThisPage: '本页内容',
+  jumpToTop: '跳转到顶部',
   jumpToComments: '跳转到评论',
 
   copy: '复制',

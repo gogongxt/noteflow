@@ -1,4 +1,6 @@
-// TOC: scrollspy tracking, pin/expand state, and the phone drawer.
+// TOC: scrollspy tracking, pin/expand state, the way back to the top, and the
+// phone drawer.
+import { glideToY } from "./anchor.js";
 import { readStore, writeStore } from "./store.js";
 import { onNavigate } from "./spa.js";
 import { uiStrings } from "./strings.js";
@@ -15,12 +17,17 @@ let scrollspyObserver: IntersectionObserver | null = null;
 let scrollspyRailObserver: MutationObserver | null = null;
 const scrollspyCleanups: (() => void)[] = [];
 
+/** Lights the heading the window is at. The scrollspy of a page with headings
+ *  supplies it; it lights nothing where there is none. */
+let lightCurrent = (): void => {};
+
 function teardownScrollspy(): void {
   scrollspyObserver?.disconnect();
   scrollspyObserver = null;
   scrollspyRailObserver?.disconnect();
   scrollspyRailObserver = null;
   while (scrollspyCleanups.length) scrollspyCleanups.pop()!();
+  lightCurrent = () => {};
 }
 
 export function setupScrollspy(): void {
@@ -119,6 +126,7 @@ export function setupScrollspy(): void {
     for (const h of headings) if (h.el.getBoundingClientRect().top <= line) current = h;
     return current ? current.id : null;
   };
+  lightCurrent = () => activate(findByBand());
 
   let locked = false;
   let lockTimer = 0;
@@ -190,6 +198,21 @@ export function setupScrollspy(): void {
   scrollspyCleanups.push(() => window.removeEventListener("scrollend", onRailScrollEnd));
 }
 
+/** The rail's title jumps to the top of the page. Delegated at document
+ *  level: soft navigation replaces the rail. */
+export function initJumpToTop(): void {
+  document.addEventListener("click", (e) => {
+    if (!(e.target as Element).closest?.("[data-scroll-top]")) return;
+    // The entry is where the page stands, for Back and Forward to return to.
+    try {
+      history.replaceState({ ...history.state, y: 0 }, "", location.href.split("#")[0]);
+    } catch {}
+    // The scrollspy lights a heading only as one crosses into its band, which
+    // need not be what stands at the top: say it once the window rests.
+    void glideToY(0).then(() => lightCurrent());
+  });
+}
+
 // Phone TOC drawer, mirroring the sidebar's. Delegated at document level:
 // soft navigation replaces the header (and the rail) wholesale.
 export function initTocDrawer(): void {
@@ -226,7 +249,7 @@ export function initTocDrawer(): void {
     if (!isOpen()) return;
     // Entry taps navigate in-page; anything outside the drawer closes it.
     if (!target?.closest?.(".toc-rail")) close();
-    else if (target?.closest?.('.toc a[href^="#"]')) close(false);
+    else if (target?.closest?.('.toc a[href^="#"], [data-scroll-top]')) close(false);
   });
 
   document.addEventListener("keydown", (e) => {

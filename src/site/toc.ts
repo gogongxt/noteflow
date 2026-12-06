@@ -49,7 +49,8 @@ export function tocRail(t: UiStrings, toc: string, marks: string, comments: bool
   const tocTitle = esc(t.tableOfContents);
   return (
     '<aside class="toc-rail">\n' +
-    `<div class="toc-head">\n<p class="toc-title">${ICON_TOC_LIST}${esc(t.onThisPage)}</p>\n` +
+    `<div class="toc-head">\n<button type="button" class="toc-title" data-scroll-top>${ICON_TOC_LIST}` +
+    `<span class="toc-title-label"><span class="toc-title-name">${esc(t.onThisPage)}</span><span class="toc-title-action">${esc(t.jumpToTop)}</span></span></button>\n` +
     `<button type="button" class="toc-toggle" aria-label="${esc(t.tocExpand)}" aria-expanded="true" aria-controls="toc-panel" title="${tocTitle}">${marks}${ICON_TOC_CHEVRON}</button>\n` +
     '</div>\n' +
     `<button type="button" class="toc-pin" aria-label="${esc(t.tocPin)}" aria-controls="toc-panel" title="${esc(t.tocPin)}">${ICON_TOC_PIN}</button>\n` +

@@ -23,12 +23,48 @@
   align-items: center;
   gap: 0.4em;
   margin: 0;
-  padding-left: 0.75rem;
+  padding: 0 0.5rem 0 0.75rem;
   font-size: 0.6875rem;
   font-weight: 650;
   letter-spacing: 0.06em;
+  text-align: left;
   text-transform: uppercase;
   color: var(--toc-fg);
+  background: none;
+  border: 0;
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+
+.toc-title:hover {
+  color: var(--fg);
+  background: var(--bg-subtle);
+}
+
+/* Both labels share one cell, so the title keeps its width when they change
+   places; visibility hides a label from screen readers as well. */
+.toc-title-label {
+  display: inline-grid;
+}
+
+.toc-title-label > span {
+  grid-area: 1 / 1;
+  white-space: nowrap;
+}
+
+.toc-title-action {
+  visibility: hidden;
+}
+
+.toc-title:hover .toc-title-name,
+.toc-title:focus-visible .toc-title-name {
+  visibility: hidden;
+}
+
+.toc-title:hover .toc-title-action,
+.toc-title:focus-visible .toc-title-action {
+  visibility: visible;
 }
 
 /* The list paths are lines: without a stroke they fill to zero height. */

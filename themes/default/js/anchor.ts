@@ -35,12 +35,17 @@ const INTERRUPTS: (keyof WindowEventMap)[] = ["wheel", "touchstart", "pointerdow
 
 let cancelGlide: (() => void) | null = null;
 
-/** Glide to `target` over at most GLIDE_MAX_MS. Resolves true when it landed
- *  and false when reader input took over mid-flight. */
+/** Glide to an in-page anchor. */
 export function glideTo(target: Element, opts: AnchorOpts = {}): Promise<boolean> {
+  return glideToY(topOf(target, opts));
+}
+
+/** Glide to an offset from the top of the document over at most GLIDE_MAX_MS.
+ *  Resolves true when it landed and false when reader input took over
+ *  mid-flight. */
+export function glideToY(to: number): Promise<boolean> {
   cancelGlide?.();
   const from = window.scrollY;
-  const to = topOf(target, opts);
   if (mqReduced.matches || from === to) {
     window.scrollTo({ top: to, behavior: INSTANT });
     return Promise.resolve(true);

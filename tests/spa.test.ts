@@ -128,8 +128,8 @@ suite('the built site in a browser', { skip: CHROMIUM ? false : 'Chromium is not
   }
 
   /** A fresh tab: light scheme, no motion, and a record of everything that goes wrong. */
-  async function open(): Promise<Tab> {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  async function open(viewport: { width: number; height: number } = { width: 1280, height: 800 }): Promise<Tab> {
+    const page = await browser.newPage({ viewport });
     await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
     await page.addInitScript(() => {
       const w = window as unknown as { swaps: number; violations: string[] };
@@ -357,5 +357,112 @@ suite('the built site in a browser', { skip: CHROMIUM ? false : 'Chromium is not
     assert.deepEqual(await where(), before);
     assert.deepEqual(documents, [A]);
     assert.deepEqual(errors, []);
+  });
+
+  test('the title of the table of contents returns to the top of the page', async () => {
+    /** The heading the rail has lit, or nothing where none is. */
+    const lit = (page: Page): Promise<string | null> => page.evaluate(() => document.querySelector('.toc a.active')?.textContent ?? null);
+    const hash = (page: Page): Promise<string> => page.evaluate(() => location.hash);
+    const entries = (page: Page): Promise<number> => page.evaluate(() => history.length);
+    const drawerOpen = (page: Page): Promise<boolean> => page.evaluate(() => document.documentElement.dataset.tocOpen === 'true');
+    const violations = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { violations: string[] }).violations);
+    // The title is shown in two forms: the pinned column, and the phone drawer.
+    // The first click lands on the icon, the second on the words.
+    for (const [form, viewport, target] of [
+      ['pinned column', { width: 1600, height: 900 }, '.toc-title .i-list'],
+      ['phone drawer', { width: 390, height: 844 }, '.toc-title'],
+    ] as const) {
+      const { page, documents, errors } = await open(viewport);
+      await page.goto(base + A, { waitUntil: 'load' });
+      await settled(page);
+      const atTop = await lit(page);
+      await scrollTo(page, 6000);
+      await settled(page);
+      if (form === 'phone drawer') {
+        await page.click('#toc-btn');
+        await page.waitForFunction(() => document.documentElement.dataset.tocOpen === 'true');
+      }
+      await page.locator(target).click();
+      await settled(page);
+      assert.equal(await scrollY(page), 0, `${form}: the title returns to the top`);
+      assert.equal(await lit(page), atTop, `${form}: the rail then lights what a page opened at the top lights (${JSON.stringify(atTop)})`);
+      assert.ok(!(await drawerOpen(page)), `${form}: no drawer is left open over the page`);
+      assert.deepEqual(documents, [A], `${form}: nothing is fetched, the page only scrolls`);
+      assert.deepEqual(await violations(page), [], `${form}: nothing was blocked by the CSP`);
+      assert.deepEqual(errors, []);
+    }
+
+    // Pointed at or focused from the keyboard, the title says what it does — and keeps its place.
+    {
+      const { page, documents, errors } = await open({ width: 1600, height: 900 });
+      await page.goto(base + A, { waitUntil: 'load' });
+      await settled(page);
+      /** The labels the title shows, and the box it occupies. */
+      const title = (): Promise<{ name: boolean; action: boolean; box: string }> =>
+        page.evaluate(() => {
+          const shown = (sel: string): boolean => getComputedStyle(document.querySelector(sel)!).visibility === 'visible';
+          const b = document.querySelector('.toc-title')!.getBoundingClientRect();
+          return { name: shown('.toc-title-name'), action: shown('.toc-title-action'), box: [b.x, b.y, b.width, b.height].map(Math.round).join() };
+        });
+      const rest = await title();
+      assert.deepEqual([rest.name, rest.action], [true, false], 'at rest the title names the list');
+      await page.hover('.toc-title');
+      await settled(page);
+      const pointed = await title();
+      assert.deepEqual([pointed.name, pointed.action], [false, true], 'pointed at, it says what it does');
+      assert.equal(pointed.box, rest.box, 'and it keeps its place');
+      await page.mouse.move(0, 0);
+      // A key first: focus that follows one counts as the keyboard's.
+      await page.keyboard.press('Tab');
+      await page.focus('.toc-title');
+      await settled(page);
+      assert.deepEqual(await title(), { ...rest, name: false, action: true }, 'focused from the keyboard too');
+      assert.deepEqual(documents, [A]);
+      assert.deepEqual(errors, []);
+    }
+
+    // The address follows the page; the history does not grow.
+    const { page, documents, errors } = await open({ width: 1600, height: 900 });
+    await page.goto(base + A, { waitUntil: 'load' });
+    await settled(page);
+    await scrollTo(page, 2000);
+    await page.evaluate(() => {
+      const a = document.createElement('a');
+      a.href = '#part-90';
+      a.textContent = 'jump';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+    await page.waitForFunction(() => window.scrollY > 2000);
+    await settled(page);
+    const before = await entries(page);
+    await page.locator('.toc-title').click();
+    await settled(page);
+    assert.equal(await hash(page), '', 'the address no longer names a section the reader has left');
+    assert.equal(await entries(page), before, 'no history entry is added');
+    await go(page, 'back');
+    await settled(page);
+    assert.equal(await scrollY(page), 2000, 'Back still returns to where the reader stood before the in-page link');
+    await go(page, 'forward');
+    await settled(page);
+    assert.equal(await scrollY(page), 0, 'Forward returns to the top, where that entry was left');
+    assert.deepEqual(documents, [A]);
+    assert.deepEqual(errors, []);
+
+    // With motion it glides there, and lands the same way.
+    const moving = await open({ width: 1600, height: 900 });
+    await moving.page.emulateMedia({ reducedMotion: 'no-preference' });
+    await moving.page.goto(base + A, { waitUntil: 'load' });
+    await settled(moving.page);
+    const atTop = await lit(moving.page);
+    await scrollTo(moving.page, 6000);
+    await settled(moving.page);
+    await moving.page.locator('.toc-title').click();
+    await moving.page.waitForFunction(() => window.scrollY === 0, null, { timeout: 5000 });
+    await settled(moving.page);
+    assert.equal(await scrollY(moving.page), 0);
+    assert.equal(await lit(moving.page), atTop);
+    assert.deepEqual(moving.errors, []);
   });
 });

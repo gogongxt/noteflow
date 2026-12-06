@@ -40,9 +40,11 @@
   padding: 0.15rem 0 0.6rem;
 }
 
+/* As tall as the collapse chevron beside it, so the two highlight alike. */
 :root[data-column="true"] .toc-title {
   display: flex;
   flex: 1;
+  line-height: 1.5rem;
 }
 
 /* The marks become the unpin ">". */
