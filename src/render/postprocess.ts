@@ -158,12 +158,13 @@ function titleLinkLeftAsText(node: P5Any, ctx: PostprocessCtx): void {
   for (let at = value.indexOf('[['); at >= 0; ) {
     const end = value.indexOf(']]', at);
     const shown = end < 0 ? `${value.slice(at, at + 40)}…` : value.slice(at, end + 2);
+    const title = value.slice(at + 2, end < 0 ? undefined : end).split('|')[0];
     reportBroken(
       ctx,
       `wikilink ${shown} is not resolved: this note also has [[x]](url), which pandoc cannot tell from a title link followed by a parenthesis. ` +
         'Escape the inner bracket of the bracketed link ([\\[x]](url)) or put a space before the parenthesis.',
       node,
-      ctx.lineOf?.(value.slice(at)),
+      ctx.lineOf?.(title),
     );
     at = value.indexOf('[[', (end < 0 ? at : end) + 2);
   }
@@ -307,7 +308,8 @@ function rewriteWikilink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string
   const text = textOf(node);
   // As written: the title alone, or with the text after the pipe.
   const shown = raw === undefined ? `[[${text}]]` : text === raw ? `[[${raw}]]` : `[[${raw}|${text}]]`;
-  const line = ctx.lineOf?.(shown) ?? ctx.lineOf?.(shown.split('|')[0]);
+  // The source line is searched in the raw Markdown, by the title as written.
+  const line = ctx.lineOf?.(raw ?? text);
   const fail = (msg: string): void => reportBroken(ctx, `wikilink ${shown} ${msg}`, node, line);
   if (raw === undefined) {
     return fail('lost its title: a ":" in the first word, a leading "//" or an empty title reads as a URL, which the sanitizer drops');
