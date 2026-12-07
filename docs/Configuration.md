@@ -34,6 +34,7 @@ comment at the top of the template gives editors autocomplete; `npx tsc
 | `contentDir` / `outDir` | Markdown tree and build output, repo-relative. `outDir` may not be, contain, or sit inside the content tree, `src/` or the theme, and may not be or contain the project root or your home directory: a build deletes whatever it did not just emit, so that would erase its own input. It must also be empty or a previous build's output — the build refuses to take over any other directory, whatever it holds. `cacheDir` follows the same overlap rule. |
 | `themeDir` / `cacheDir` / `manifestFile` | Theme directory, caches (mermaid prerender, link-card metadata, per-page render results), and the build manifest. Path fields resolve against the project root; an absolute path is taken as-is, `~` is rejected (node never expands it). |
 | `postPattern` | URL shape of a note, `/posts/{abbrlink}` by default. |
+| `redirects` | Old addresses the site keeps answering: `{ '/old': '/new' }`, values are site paths or absolute `https://` URLs. The build writes a forwarding page per key and the preview server answers `301`; see below. |
 | `mermaid` | Diagram theme: `theme` (see below) and CSS-colour `themeVariables` overrides. |
 | `pageSize` | Entries per page for the home list and the feed. |
 | `feedFullText` | Also carry each note's whole body in the feed, as `content:encoded`, for readers that show whole notes. On by default; the lead stays the `<description>`. |
@@ -133,6 +134,24 @@ edit: {
 ```
 
 The built URL is `{repoUrl}/_edit/{branch}/{path}` for Gitea — `/edit/…` on GitHub, `/-/edit/…` on GitLab. Files are addressed as they sit in the content tree: a leaf article is `Notes/foo.md`, a directory's own article is `Notes/foo/index.md`.
+
+# Redirects
+
+When a note is merged into another, gets a new `abbrlink`, or its directory moves, every link to the old URL — from other sites, search engines, chat logs — would otherwise be a 404. A `redirects` table keeps the old addresses answering:
+
+```ts
+redirects: {
+  '/posts/0a1b2c3d': '/posts/5ec70f90',     // a note whose abbrlink changed
+  '/notes/intro': '/guide/introduction',     // a directory that moved
+  '/old-home': 'https://elsewhere.example/', // content that left the site
+},
+```
+
+- Keys are site paths without the base path (`/posts/x`, `/guide/`, `/guide`); the base path of `url` is added like everywhere else. A key may not end in `.html` unless it is one of the legacy `/posts/<abbrlink>.html` URLs the server already redirects.
+- Values are site paths (base path added) or absolute `https://` URLs.
+- Every key becomes `<key>/index.html` in the output — a tiny page with a `<meta http-equiv="refresh">`, a canonical link to the target, `noindex`, and one plain link for readers whose browser ignores the refresh. No script, no style: it passes the output audit like any other page.
+- The preview server answers each key with `301 Location` (the query string is kept), reading the table the build writes into `redirects.json` next to the pages; for nginx, `gen-nginx --redirects-out` writes the `location = … { return 301 …; }` block (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)).
+- **The build fails closed, naming the key**, on: an empty or malformed key; a value that is a relative path or another scheme; a target that is neither an absolute URL nor an existing public page or file of the build output (so a redirect can never point at a 404 or at private content); a target that is itself a key (chains must be resolved by hand); the same key twice (also after trimming a trailing slash — `/a` and `/a/` are the same address); a key that is an existing page (two addresses for one page).
 
 # Git mirroring (`sync`)
 

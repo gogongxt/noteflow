@@ -64,3 +64,39 @@ export function hashFeed(sources: () => string[]): () => CspHashes {
     return lastGood;
   };
 }
+
+/** The build's redirect table (dist/redirects.json). A missing file is an
+ *  empty table — the build writes none when the config has none — while a
+ *  broken one keeps the last good, like the other feeds. */
+export function redirectsFeed(file: () => string): () => Map<string, string> {
+  let lastGood = new Map<string, string>();
+  let key = '\0missing';
+  return () => {
+    let mtime: number;
+    try {
+      mtime = fs.statSync(file()).mtimeMs;
+    } catch {
+      if (key !== '\0missing') {
+        key = '\0missing';
+        lastGood = new Map();
+      }
+      return lastGood;
+    }
+    const next = String(mtime);
+    if (next === key) return lastGood;
+    try {
+      const parsed: unknown = JSON.parse(fs.readFileSync(file(), 'utf8'));
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
+      const table = new Map<string, string>();
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v !== 'string') throw new Error(`target of ${k} is not a string`);
+        table.set(k, v);
+      }
+      lastGood = table;
+      key = next;
+    } catch {
+      /* a half-written table keeps the last good redirects */
+    }
+    return lastGood;
+  };
+}

@@ -1,12 +1,14 @@
 // Regenerates the nginx security-header snippet from a build manifest (the CSP
-// hashes change per build). Write with --out: shell redirection truncates the
-// target before this script can refuse.
+// hashes change per build), and the redirect table from the site config. Write
+// with --out / --redirects-out: shell redirection truncates the target before
+// this script can refuse.
 import fs from 'node:fs';
 import path from 'node:path';
 import { basePathOf, loadConfig, repoPath, ROOT } from '../core/config.ts';
 import { argPath, fatal, parseArgs } from '../core/util.ts';
 import { buildCsp, hashesOf, type CspHashes } from '../core/csp.ts';
 import { securityHeaders } from '../core/headers.ts';
+import { nginxRedirects } from '../site/redirect.ts';
 import { maybeHelp } from './help.ts';
 
 maybeHelp('gen-nginx');
@@ -14,6 +16,7 @@ const args = parseArgs(process.argv.slice(2));
 const cfg = await loadConfig(typeof args.config === 'string' ? argPath('--config', args.config, ROOT) : undefined).catch(fatal);
 const manifestFile = typeof args._[0] === 'string' ? argPath('<manifest>', args._[0], ROOT) : repoPath(cfg.manifestFile);
 const outFile = typeof args.out === 'string' ? argPath('--out', args.out, ROOT) : null;
+const redirectsOutFile = typeof args['redirects-out'] === 'string' ? argPath('--redirects-out', args['redirects-out'], ROOT) : null;
 
 const refuse = (why: string): never => {
   console.error(`refusing to emit a CSP from ${manifestFile}: ${why}`);
@@ -58,11 +61,26 @@ ${Object.entries(securityHeaders(buildCsp(hashes, cfg, true)))
 add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
 `;
 
-if (outFile) {
-  const tmp = outFile + '.tmp';
-  fs.writeFileSync(tmp, out);
-  fs.renameSync(tmp, outFile);
-  console.log(`wrote ${outFile} (buildId ${manifest.buildId})`);
-} else {
-  process.stdout.write(out);
-}
+// The redirects{} table as nginx location blocks; the build's forwarding pages
+// cover hosts without them, this covers the ones with.
+const redirectBlock = nginxRedirects(cfg.redirects, basePathOf(cfg.url));
+const MARKER = '# ------------------------------------------------------------------\n' +
+  '# redirect table (redirects{} from the config) — gen-nginx.ts\n' +
+  '# ------------------------------------------------------------------\n';
+
+// Each block goes to its file when one is given, else to stdout; on stdout the
+// marker keeps the two apart.
+const writeSnippet = (file: string, content: string): void => {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, content);
+  fs.renameSync(tmp, file);
+  console.log(`wrote ${file} (buildId ${manifest.buildId})`);
+};
+if (outFile) writeSnippet(outFile, out);
+if (redirectsOutFile) writeSnippet(redirectsOutFile, redirectBlock);
+const toStdout = [
+  ...(outFile ? [] : [out]),
+  ...(redirectsOutFile ? [] : [redirectBlock]),
+];
+if (toStdout.length === 2) process.stdout.write(out + MARKER + redirectBlock);
+else if (toStdout.length === 1) process.stdout.write(toStdout[0]);

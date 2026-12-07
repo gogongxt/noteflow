@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { decodeURIComponentSafe, realInside } from '../core/util.ts';
+import { decodeURIComponentSafe, nfc, realInside } from '../core/util.ts';
 import { basePathOf, type AppConfig } from '../core/config.ts';
 import { buildCsp, type CspHashes } from '../core/csp.ts';
 import { securityHeaders } from '../core/headers.ts';
@@ -20,6 +20,8 @@ export interface StaticSite {
   realRoot: string;
   config: () => Promise<AppConfig>;
   cspHashes: () => CspHashes;
+  /** The build's redirect table (dist/redirects.json), re-read on change. */
+  redirects?: () => Map<string, string>;
   /** Only `serve.ts --dev` sets it: open pages reload when a rebuild lands. */
   reload?: Reload;
 }
@@ -80,6 +82,19 @@ export function legacyPostRedirect(url: string, base: string): string | null {
   return `${base}/posts/${encodeURIComponent(seg)}${search}`;
 }
 
+const NO_REDIRECTS = new Map<string, string>();
+
+/** The redirect table's answer for a base-stripped request path, the query
+ *  kept (joined with & when the target brings its own). Keys are normalized
+ *  site paths — no base, no trailing slash — as the build writes them. */
+export function redirectLocation(table: ReadonlyMap<string, string>, rawPath: string, search: string): string | null {
+  const key = nfc(decodeURIComponentSafe(rawPath).replace(/\/+$/, ''));
+  const target = table.get(key);
+  if (!target) return null;
+  if (!search) return target;
+  return `${target}${target.includes('?') ? '&' : '?'}${search.slice(1)}`;
+}
+
 /** Map a URL path to a file under root, honoring a directory's index.html. */
 export async function resolveFile(site: StaticSite, urlPath: string): Promise<string | null> {
   const { root, realRoot } = site;
@@ -118,12 +133,6 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
 
   // URL space carries the base path, dist/ does not — like on the real host.
   const url = new URL(req.url || '/', 'http://localhost');
-  const redirect = legacyPostRedirect(url.href, base);
-  if (redirect) {
-    res.writeHead(301, { Location: redirect });
-    res.end();
-    return;
-  }
   if (base && (url.pathname === '/' || url.pathname === base)) {
     res.writeHead(301, { Location: base + '/' + url.search });
     res.end();
@@ -134,6 +143,20 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
     return;
   }
   const rawPath = url.pathname.slice(base.length) || '/';
+  // The config's table answers before anything else: a legacy .html key would
+  // otherwise be swallowed by the built-in post redirect just below.
+  const moved = redirectLocation(site.redirects?.() ?? NO_REDIRECTS, rawPath, url.search);
+  if (moved) {
+    res.writeHead(301, { Location: moved });
+    res.end();
+    return;
+  }
+  const redirect = legacyPostRedirect(url.href, base);
+  if (redirect) {
+    res.writeHead(301, { Location: redirect });
+    res.end();
+    return;
+  }
   if (site.reload?.handle(req, res, rawPath)) return;
 
   // Like nginx's try_files; never 301 to a trailing slash (see csp.ts).

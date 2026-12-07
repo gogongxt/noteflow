@@ -138,6 +138,7 @@ const EN = {
   browseTags: 'Browse tags',
   startFromDir: 'Start from a directory',
   pageNotFound: 'Page not found',
+  pageMoved: 'This page has moved',
 } as const;
 
 export type UiStringsKey = keyof typeof EN;
@@ -270,6 +271,7 @@ const ZH_CN: UiStrings = {
   browseTags: '浏览标签',
   startFromDir: '从目录开始',
   pageNotFound: '页面未找到',
+  pageMoved: '此页面已迁移',
 };
 
 export function strings(lang: string): UiStrings {

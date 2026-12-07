@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { argPath, BuildError, type CliArgs } from './util.ts';
+import { redirectShapeProblems } from '../site/redirect.ts';
 
 /** The project root (this file lives at <root>/src/core/config.ts). */
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -128,6 +129,9 @@ export interface AppConfig extends SiteConfig {
   cacheDir: string;
   /** Build manifest, written next to the output for serve/deploy. */
   manifestFile: string;
+  /** Old addresses the site still answers: site path or absolute https URL.
+   *  Served as a 301 (nginx, preview) and as a forwarding page everywhere. */
+  redirects?: Record<string, string>;
   /** Poll-and-reset mirroring of the content repo. Absent: no syncing. */
   sync?: SyncConfig;
 }
@@ -162,7 +166,7 @@ const CONFIG_KEYS = new Set<string>(
     url: true, siteName: true, lang: true, description: true, postPattern: true,
     pageSize: true, feedFullText: true, mermaid: true, giscus: true, repoUrl: true, edit: true, cspMeta: true,
     footer: true, contentDir: true, outDir: true, themeDir: true, cacheDir: true,
-    manifestFile: true, sync: true,
+    manifestFile: true, redirects: true, sync: true,
   } satisfies Record<keyof AppConfig, true>),
 );
 
@@ -269,6 +273,7 @@ function checkFields(cfg: Record<string, unknown>, origin: string): void {
   checkEdit(cfg.edit, origin);
   checkFooter(cfg.footer, origin);
   checkSync(cfg.sync, origin);
+  for (const problem of redirectShapeProblems(cfg.redirects)) bad(origin, problem);
 }
 
 function checkSync(s: unknown, origin: string): void {

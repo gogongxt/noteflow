@@ -164,8 +164,8 @@ const HELP: Record<string, HelpSpec> = {
     ],
   },
   'gen-nginx': {
-    usage: 'node src/cli/gen-nginx.ts [<manifest>] [--config <file>] [--out <file>]',
-    summary: 'Emit the nginx security-header snippet (CSP hashes) from a build manifest; stdout unless --out is given.',
+    usage: 'node src/cli/gen-nginx.ts [<manifest>] [--config <file>] [--out <file>] [--redirects-out <file>]',
+    summary: 'Emit the nginx security-header snippet (CSP hashes) from a build manifest and the redirects{} table as location blocks; each block goes to its file, else to stdout.',
     sections: [
       {
         title: 'Flags',
@@ -173,6 +173,7 @@ const HELP: Record<string, HelpSpec> = {
           ['<manifest>', 'build manifest to read (default: manifestFile)'],
           ['--config <file>', 'config for the site URL and framing origins'],
           ['--out <file>', 'write the snippet here instead of stdout'],
+          ['--redirects-out <file>', 'write the redirect location blocks here instead of stdout'],
         ],
       },
     ],

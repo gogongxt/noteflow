@@ -6,7 +6,7 @@ import path from 'node:path';
 import { argPath, BuildError, fatal, parseArgs, realPath } from '../core/util.ts';
 import { basePathOf, loadConfig, repoPath, CONFIG_FILES, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT } from '../core/config.ts';
 import { createStaticServer } from '../serve/static.ts';
-import { configFeed, hashFeed } from '../serve/live.ts';
+import { configFeed, hashFeed, redirectsFeed } from '../serve/live.ts';
 import { startSyncDaemon } from '../serve/daemon.ts';
 import { Reload } from '../serve/reload.ts';
 import { maybeHelp } from './help.ts';
@@ -43,12 +43,14 @@ const config = configFeed(
   () => loadConfig(CONFIG_ARG, CONTENT_ARG),
 );
 const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
+const redirects = redirectsFeed(() => path.join(ROOT, 'redirects.json'));
 
 const server = createStaticServer({
   root: ROOT,
   realRoot: REAL_ROOT,
   config,
   cspHashes: hashes,
+  redirects,
   reload: args.dev === true ? new Reload(REAL_ROOT) : undefined,
 });
 

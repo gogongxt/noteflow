@@ -26,6 +26,7 @@ import { makeAssetNamer } from '../render/attachments.ts';
 import { buildSearchIndex } from '../render/search-index.ts';
 import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, indexBacklinks, type SiteCtx, type PrevNext } from '../site/index.ts';
 import { strings } from '../site/strings.ts';
+import { redirectsJson, renderRedirectPage, resolveRedirects } from '../site/redirect.ts';
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
 import { cspHash, hashContent, writeDiff, writeMissing } from './outputs.ts';
@@ -335,6 +336,15 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   outputs.set('feed.xml', renderFeed(siteCtx, derived.of('page')));
   outputs.set('sitemap.xml', renderSitemap(siteCtx));
   outputs.set('robots.txt', renderRobots(siteCtx));
+
+  // ---- redirects ------------------------------------------------------------
+  // Validated against the outputs above, so a key can never collide with a page
+  // and a target can never be a 404 or private — before anything is written.
+  const redirects = resolveRedirects(cfg, outputs, assets.entries().map((a) => toPosix(a.outRel)), privateItems);
+  if (redirects.size) {
+    for (const e of redirects.values()) outputs.set(e.outRel, renderRedirectPage(e, cfg, t));
+    outputs.set('redirects.json', redirectsJson(redirects));
+  }
 
   // ---- meta CSP (hosts that cannot send headers, e.g. GitHub Pages) --------
   // No upgrade-insecure-requests: the same dist/ must stay previewable over

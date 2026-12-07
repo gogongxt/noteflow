@@ -101,6 +101,14 @@ CSP hashes change with every build, so the server's snippet must be refreshed to
 node src/cli/gen-nginx.ts --out deploy/nginx/snippets/security-headers.conf
 ```
 
+A configured [`redirects{}` table](https://gogongxt.github.io/noteflow/posts/5ec70f90#redirects) has its own form: `gen-nginx.ts` also writes one `location = /old { return 301 /new; }` block per key (absolute targets unchanged, the query string kept), into a second file:
+
+```bash
+node src/cli/gen-nginx.ts --redirects-out deploy/nginx/snippets/redirects.conf
+```
+
+Include it inside the `server{}` block — the reference config carries the line commented in `deploy/nginx/noteflow.conf` — and regenerate it whenever the table changes. Without the include, every host still works: the build writes a forwarding page at `<key>/index.html` (a meta refresh with a canonical link and a plain fallback link), which is also how header-less hosts such as GitHub Pages serve the table. The include just turns those into real `301` responses that search engines act on immediately.
+
 `deploy/nginx/` holds the reference server config: content-addressed `/static/` and `/assets/` paths cache forever, HTML and the search index (`/search-index.json`) revalidate, and directory-style URLs (`/posts/<abbrlink>`) resolve without redirects. The proxy in front of a container needs a `proxy_buffer_size` that fits the response headers; the reference server block sets one.
 
 Next to the CSP, every response carries `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, a `Permissions-Policy`, COOP, CORP and `Origin-Agent-Cluster`. They have one table, `src/core/headers.ts`: the container sends it and `gen-nginx.ts` writes it into the snippet.
