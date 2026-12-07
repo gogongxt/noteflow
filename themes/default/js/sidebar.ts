@@ -2,13 +2,14 @@
 import { readStore, writeStore } from "./store.js";
 import { onNavigate } from "./spa.js";
 import { uiStrings } from "./strings.js";
+import { mqSidebarDock } from "./breakpoints.js";
 
 const root = document.documentElement;
 
 export function initSidebarCollapse(): void {
   if (!document.querySelector("[data-sidebar-collapse]")) return;
 
-  const mqWide = window.matchMedia("(min-width: 1080px)");
+  const mqWide = window.matchMedia(mqSidebarDock);
   const isCollapsed = (): boolean => root.dataset.sidebar === "collapsed";
 
   const sync = (): void => {
@@ -20,7 +21,7 @@ export function initSidebarCollapse(): void {
       b.title = `${collapsed ? uiStrings().expandSidebar : uiStrings().collapseSidebar} (\\)`;
     }
   };
-  window.matchMedia("(min-width: 1080px)").addEventListener?.("change", sync);
+  window.matchMedia(mqSidebarDock).addEventListener?.("change", sync);
 
   const apply = (collapsed: boolean): void => {
     if (collapsed) root.dataset.sidebar = "collapsed";
@@ -54,7 +55,7 @@ export function initSidebarResize(): void {
   if (!handle || !sidebar) return;
 
   const KEY = "sidebar-w";
-  const mqWide = window.matchMedia("(min-width: 1080px)");
+  const mqWide = window.matchMedia(mqSidebarDock);
   // Custom properties resolve to tokens ("17rem"); parse rem against root size.
   const toPx = (raw: string): number => {
     const v = parseFloat(raw);

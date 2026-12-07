@@ -4,6 +4,7 @@ import { glideToY } from "./anchor.js";
 import { readStore, writeStore } from "./store.js";
 import { onNavigate } from "./spa.js";
 import { uiStrings } from "./strings.js";
+import { mqSidebarDock, mqTocColumn, mqTocDrawer } from "./breakpoints.js";
 
 const root = document.documentElement;
 const mqReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -34,8 +35,8 @@ export function setupScrollspy(): void {
   teardownScrollspy();
 
   // Applied even on pages without a rail; they share the .post-layout track.
-  const mqColumn = window.matchMedia("(min-width: 1420px)");
-  const mqDock = window.matchMedia("(min-width: 1080px)");
+  const mqColumn = window.matchMedia(mqTocColumn);
+  const mqDock = window.matchMedia(mqSidebarDock);
   const applyColumn = (): void => {
     const pref = readStore(localStorage, "toc");
     const on = (pref !== "collapsed" && mqColumn.matches) || (pref === "expanded" && mqDock.matches);
@@ -216,7 +217,7 @@ export function initJumpToTop(): void {
 // Phone TOC drawer, mirroring the sidebar's. Delegated at document level:
 // soft navigation replaces the header (and the rail) wholesale.
 export function initTocDrawer(): void {
-  const mqDrawer = window.matchMedia("(max-width: 767.98px)");
+  const mqDrawer = window.matchMedia(mqTocDrawer);
   const backdrop = document.getElementById("nav-backdrop");
   let lastFocus: HTMLElement | null = null;
 

@@ -1,12 +1,13 @@
 // Narrow-viewport sidebar drawer (open/close, backdrop, Escape, focus restore).
 import { onNavigate } from "./spa.js";
+import { mqSidebarDrawer, mqSidebarDock } from "./breakpoints.js";
 
 export function initDrawer(): void {
   const sidebar = document.getElementById("sidebar");
   if (!sidebar) return;
 
   const backdrop = document.getElementById("nav-backdrop");
-  const mqDrawer = window.matchMedia("(max-width: 1079.98px)");
+  const mqDrawer = window.matchMedia(mqSidebarDrawer);
   let lastFocus: HTMLElement | null = null;
 
   const isOpen = (): boolean => document.body.classList.contains("nav-open");
@@ -56,7 +57,7 @@ export function initDrawer(): void {
   const syncBtn = (): void => {
     if (mqDrawer.matches) toggle()?.setAttribute("aria-expanded", String(isOpen()));
   };
-  window.matchMedia("(min-width: 1080px)").addEventListener?.("change", (e) => {
+  window.matchMedia(mqSidebarDock).addEventListener?.("change", (e) => {
     if (e.matches) close(false);
     else syncBtn();
   });

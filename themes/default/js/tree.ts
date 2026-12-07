@@ -2,6 +2,7 @@
 // name filter, and the expand/collapse-all control.
 import { writeStore } from "./store.js";
 import { uiStrings } from "./strings.js";
+import { mqSidebarDrawer } from "./breakpoints.js";
 
 const KEY = "tree-open";
 
@@ -44,7 +45,7 @@ export function initTree(): void {
 
   const isCurrent = (d: HTMLDetailsElement): boolean =>
     !!d.querySelector(':scope > summary > .tree-link[aria-current="page"]');
-  const mqDrawer = window.matchMedia("(max-width: 1079.98px)");
+  const mqDrawer = window.matchMedia(mqSidebarDrawer);
 
   // A title click follows the link and opens the group; on the current page it
   // toggles. In the mobile drawer a collapsed group only expands.
