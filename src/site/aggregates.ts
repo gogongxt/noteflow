@@ -9,7 +9,6 @@ import { pageClass } from './header.ts';
 import { breadcrumbs } from './sidebar.ts';
 import { collectTags, tagDir, tagLink } from './tags.ts';
 import { card, notePage, pageShell } from './page.ts';
-import { countNotes } from './sidebar.ts';
 import { renderHome } from './home.ts';
 import { fill } from './strings.ts';
 
@@ -143,33 +142,17 @@ function renderTagPage(ctx: SiteCtx, theme: Theme, name: string, pages: Page[]):
 }
 
 function render404(ctx: SiteCtx, theme: Theme): string {
-  const dirs = ctx.sidebar.filter((it) => it.href || it.children.length).slice(0, 6);
-  const dirLinks = dirs.length
-    ? '<ul class="e404-dirs">\n' +
-      dirs
-        .map((it) => {
-          const first = it.href ? it : firstLeaf(it);
-          const href = first?.href;
-          const count = countNotes([it]);
-          return href
-            ? `<li><a href="${esc(String(href))}"><span class="e404-dir-name">${esc(it.title)}</span><span class="e404-dir-count">${count}</span></a></li>`
-            : '';
-        })
-        .join('\n') +
-      '\n</ul>'
-    : '';
-
-  // Newest first, not directory-walk order.
+  // The newest notes, as the home page's cards: a reader who lands here on a
+  // dead link gets somewhere to go without a directory taxonomy they may not know.
   const recent = ctx.pages
     .filter((p) => p.href)
     .sort(byRecency)
-    .slice(0, 3)
-    .map((p) => {
-      const raw = datePart(p.date);
-      const d = raw ? `<span class="e404-recent-date">${esc(raw)}</span>` : '';
-      return `<li><a href="${esc(String(p.href))}">${esc(titleOf(p))}</a>${d}</li>`;
-    })
-    .join('\n');
+    .slice(0, 3);
+  const recentCards = recent.length
+    ? `<section class="recent e404-recent" aria-labelledby="e404-recent-heading">\n<div class="section-head"><h2 id="e404-recent-heading">${esc(ctx.t.recentUpdates)}</h2></div>\n<ul class="post-list">\n` +
+      recent.map((p) => card(p)).join('\n') +
+      '\n</ul>\n</section>\n'
+    : '';
 
   const main =
     `<article class="${pageClass('404')}">\n` +
@@ -191,14 +174,7 @@ function render404(ctx: SiteCtx, theme: Theme): string {
     `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/archives'))}">${esc(ctx.t.browseArchives)}</a>` +
     `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/tags'))}">${esc(ctx.t.browseTags)}</a>\n` +
     '</div>\n' +
-    (dirLinks
-      ? `<section class="e404-section" aria-labelledby="e404-dirs-heading">\n<h2 id="e404-dirs-heading">${esc(ctx.t.startFromDir)}</h2>\n` + dirLinks + '\n</section>\n'
-      : '') +
-    (recent
-      ? `<section class="e404-section" aria-labelledby="e404-recent-heading">\n<h2 id="e404-recent-heading">${esc(ctx.t.recentUpdates)}</h2>\n<ul class="e404-recent">\n` +
-        recent +
-        '\n</ul>\n</section>\n'
-      : '') +
+    recentCards +
     '</article>';
 
   return pageShell(ctx, theme, {
@@ -211,15 +187,6 @@ function render404(ctx: SiteCtx, theme: Theme): string {
     robots: 'noindex, nofollow',
     kind: '404',
   });
-}
-
-function firstLeaf(item: SidebarItem): SidebarItem | null {
-  if (item.href) return item;
-  for (const c of item.children) {
-    const leaf = firstLeaf(c);
-    if (leaf) return leaf;
-  }
-  return null;
 }
 
 /** Canonical page URL from `postPattern` (`/posts/{abbrlink}` → `/posts/7f3a9c21`),

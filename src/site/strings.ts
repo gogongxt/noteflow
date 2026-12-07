@@ -136,7 +136,6 @@ const EN = {
   nothingHere: 'Nothing here',
   brokenLink: 'The link may be broken, or this page never existed.',
   browseTags: 'Browse tags',
-  startFromDir: 'Start from a directory',
   pageNotFound: 'Page not found',
   pageMoved: 'This page has moved',
 } as const;
@@ -269,7 +268,6 @@ const ZH_CN: UiStrings = {
   nothingHere: '页面不存在',
   brokenLink: '链接可能已失效，或该页面从未存在。',
   browseTags: '浏览标签',
-  startFromDir: '从目录开始',
   pageNotFound: '页面未找到',
   pageMoved: '此页面已迁移',
 };

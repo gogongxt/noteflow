@@ -394,13 +394,16 @@ test('a rebuild keeps what did not change, writes the output a build that keeps 
   writeFile(s.content, 'b.md', note('B', 'a0000002', 'Second note, revised to say more.', '2026-01-03'));
   const edited = build(s);
   assert.equal(edited.status, 0, edited.stdout + edited.stderr);
-  assert.deepEqual(kept(edited), [parsed, parsed - 4]);
+  // The page, the home lead, the feed, the body file and the 404's recent cards
+  // (it shows the newest notes' summaries).
+  assert.deepEqual(kept(edited), [parsed, parsed - 5]);
   assert.ok(readOut(s.out, 'posts/a0000002/index.html').includes('revised to say more'));
-  // Its page, the home page's lead, the feed and the body file — no other page: the
-  // index keeps one address, where a content-hashed one would change every page with it.
-  // The core index is untouched (title and date did not change), only its body file.
+  // Its page, the home page's lead, the feed, the body file and the 404 page — no
+  // other page: the index keeps one address, where a content-hashed one would
+  // change every page with it. The core index is untouched (title and date did
+  // not change), only its body file.
   const after = bytesOf(s.out);
-  assert.deepEqual(Object.keys(before).filter((rel) => before[rel] !== after[rel]).sort(), ['feed.xml', 'index.html', 'posts/a0000002/index.html', 'search-body.json']);
+  assert.deepEqual(Object.keys(before).filter((rel) => before[rel] !== after[rel]).sort(), ['404.html', 'feed.xml', 'index.html', 'posts/a0000002/index.html', 'search-body.json']);
   assert.equal(Object.keys(after).length, Object.keys(before).length, 'and nothing is added or removed');
 
   const afterEdit = bytesOf(store);
