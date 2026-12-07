@@ -25,9 +25,50 @@ export interface SearchDoc {
   b?: string;
 }
 
-interface SearchIndex {
-  v: 1;
-  docs: SearchDoc[];
+/** One page's documents, as the memo keeps them: the page row first, then its
+ *  sections in order. Nothing here is duplicated across documents except the
+ *  page's own fields — `p` (directory titles) is the caller's to fill. */
+export type PageDocs = SearchDoc[];
+
+/** A page's metadata, stored once for its lead entry and every section. */
+export interface PageMeta {
+  u: string;
+  t: string;
+  f: string;
+  p: string[];
+  g: string[];
+  d: string;
+  y?: string;
+  /** Lead pinyin; only the page row carries one. */
+  i?: string;
+}
+
+/** One document: its page, its anchor, its heading and heading pinyin. */
+export interface DocMeta {
+  /** Index into `pages`. */
+  p: number;
+  /** `u` with the page's address stripped: "" for the page row, "#id" else. */
+  u: string;
+  h: string;
+  i?: string;
+  s?: string;
+}
+
+export interface SearchIndex {
+  v: 2;
+  pages: PageMeta[];
+  docs: DocMeta[];
+}
+
+/** The prose, fetched on the first keystroke only. */
+export interface SearchBody {
+  v: 2;
+  /** Page rows' lead text. */
+  lead: string[];
+  /** Section rows' bodies, keyed by doc index. */
+  text: Record<string, string>;
+  /** Body pinyin, keyed the same way. */
+  pinyin: Record<string, string>;
 }
 
 interface Section {
@@ -161,16 +202,32 @@ interface IndexOptions {
   memo?: <T>(key: string, valid: (x: unknown) => x is T, compute: () => T) => T;
 }
 
-export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): SearchIndex {
+/** Builds the two files the client reads: the core index (page metadata plus
+ *  each document's title/heading/pinyin) and the body file (the prose). Splitting
+ *  them keeps the file fetched when the search dialog opens small; the bodies
+ *  come only once the reader types. */
+export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): { index: SearchIndex; body: SearchBody } {
   const dirsOf = opts.dirsOf ?? (() => []);
-  const docs: SearchDoc[] = [];
+  const index: SearchIndex = { v: 2, pages: [], docs: [] };
+  const body: SearchBody = { v: 2, lead: [], text: {}, pinyin: {} };
   for (const page of pages) {
     if (!page.href) continue;
     // The directory titles are the one input that is not the page's own.
     const own = opts.memo ? opts.memo(keyOf(page), isDocs, () => docsOf(page)) : docsOf(page);
-    for (const d of own) docs.push({ ...d, p: dirsOf(page) });
+    if (!own.length) continue;
+    const pi = index.pages.push({
+      u: own[0].u, t: own[0].t, f: own[0].f, p: dirsOf(page), g: own[0].g, d: own[0].d, y: own[0].y, i: own[0].i,
+    }) - 1;
+    body.lead[pi] = own[0].x;
+    own.forEach((d, s) => {
+      index.docs.push({ p: pi, u: d.u.slice(own[0].u.length), h: d.h, i: d.i, s: d.s });
+      if (s > 0) {
+        body.text[index.docs.length - 1] = d.x;
+        if (d.b) body.pinyin[index.docs.length - 1] = d.b;
+      }
+    });
   }
-  return { v: 1, docs };
+  return { index, body };
 }
 
 /** Everything one page's documents are computed from, hashed: the memo's key. */
@@ -184,7 +241,7 @@ function keyOf(page: Page): string {
 const isStrings = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === 'string');
 
 /** A kept result is trusted only with the fields the client's search reads. */
-function isDocs(x: unknown): x is SearchDoc[] {
+function isDocs(x: unknown): x is PageDocs {
   return (
     Array.isArray(x) &&
     x.every(

@@ -204,6 +204,7 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
       fonts: fontsUrl,
       diagrams: diagramsUrl,
       searchIndex: '',
+      searchBody: '',
     },
   };
 }

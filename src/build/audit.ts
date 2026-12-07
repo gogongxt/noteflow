@@ -375,18 +375,25 @@ function hasTitleClass(node: P5Any): boolean {
   return !!cls && cls.split(/\s+/).some((c) => TITLE_CLASSES.has(c));
 }
 
-/** The search index's `x` field is the page's prose and `y`/`i`/`s`/`b` are
- *  its pinyin transliteration (which keeps body Latin runs); titles, headings
- *  and directory names are the naming fields. Returns plain text, so a title
- *  with a quote or an entity compares directly against the probe. */
-const SEARCH_PROSE_FIELDS = new Set(['x', 'y', 'i', 's', 'b']);
+/** The search index's prose and pinyin fields are the note's own text (`x`,
+ *  `y`, `i`, `s`, `b` in the core, and the body file's `lead`/`text`/`pinyin`);
+ *  titles, headings and directory names are the naming fields. Returns plain
+ *  text, so a title with a quote or an entity compares directly against the
+ *  probe. */
+const SEARCH_PROSE_FIELDS = new Set(['x', 'y', 'i', 's', 'b', 'lead', 'text', 'pinyin']);
 function structuredJson(raw: string): string {
   try {
     const values: string[] = [];
-    JSON.parse(raw, (key, value) => {
-      if (!SEARCH_PROSE_FIELDS.has(key) && typeof value === 'string') values.push(decodeEntities(value));
-      return value;
-    });
+    // A prose field's whole value is skipped, array or not: the key names what
+    // the subtree holds, so its contents are the note's text, not a name.
+    const walk = (node: unknown): void => {
+      if (typeof node === 'string') values.push(decodeEntities(node));
+      else if (Array.isArray(node)) for (const v of node) walk(v);
+      else if (node && typeof node === 'object') {
+        for (const [k, v] of Object.entries(node)) if (!SEARCH_PROSE_FIELDS.has(k)) walk(v);
+      }
+    };
+    walk(JSON.parse(raw));
     return values.join('\n');
   } catch {
     return decodeEntities(raw); // not JSON after all: fall back to the whole text

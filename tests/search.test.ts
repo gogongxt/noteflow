@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSearchIndex, splitSections } from '../src/render/search-index.ts';
-import { prepare, rankPages } from '../themes/default/js/search.ts';
+import { expand, prepare, rankPages } from '../themes/default/js/search.ts';
 import { pinyinStream, pinyinInitials } from '../src/render/pinyin.ts';
 import type { SearchDoc } from '../themes/default/js/search.ts';
 import type { Page } from '../src/core/types.ts';
@@ -23,6 +23,13 @@ function note(over: Partial<Page> & { relPath: string; title: string }): Page {
     data: {},
     ...over,
   } as Page;
+}
+
+
+/** The documents the client sees: the core index and the body file expanded. */
+function indexDocs(pages: Page[], opts: { dirsOf?: (p: Page) => string[] } = {}) {
+  const { index, body } = buildSearchIndex(pages, opts);
+  return expand(index, body) as SearchDoc[];
 }
 
 test('sections split by h2/h3; anchors take the nearest ancestor with an id (pandoc section)', () => {
@@ -81,7 +88,7 @@ test('index: the intro becomes its own entry, sections carry anchor URLs, duplic
       '<section id="重复"><h2>重复</h2><p>一</p></section>' +
       '<section id="重复"><h2>重复</h2><p>二</p></section>',
   });
-  const { docs } = buildSearchIndex([p], { dirsOf: () => ['技术笔记'] });
+  const docs = indexDocs([p], { dirsOf: () => ['技术笔记'] });
   assert.equal(docs.length, 3);
   assert.equal(docs[0].h, '');
   assert.equal(docs[0].f, 'Docker', 'filename = basename without .md');
@@ -104,7 +111,7 @@ test('index: the Summary joins the lead entry text, ahead of the body lead', () 
     href: '/posts/abcd1234',
     html: '<p>导语正文</p>',
   });
-  const { docs } = buildSearchIndex([p], { dirsOf: () => ['技术笔记'] });
+  const docs = indexDocs([p], { dirsOf: () => ['技术笔记'] });
   assert.equal(docs.length, 1);
   const order = ['容器化相关的记录', '本文讲容器编排', '第一点', '第二点', '导语正文'];
   const at = order.map((s) => {
@@ -117,13 +124,13 @@ test('index: the Summary joins the lead entry text, ahead of the body lead', () 
 });
 
 test('pages without an href stay out of the index', () => {
-  const { docs } = buildSearchIndex([note({ relPath: 'a', title: 'A', href: '' })]);
+  const docs = indexDocs([note({ relPath: 'a', title: 'A', href: '' })]);
   assert.equal(docs.length, 0);
 });
 
 test('a long note is split into multiple entries with non-overlapping bodies', () => {
   const body = Array.from({ length: 30 }, (_, i) => `<section id="s${i}"><h2>小节 ${i}</h2><p>内容 ${i}</p></section>`).join('');
-  const { docs } = buildSearchIndex([note({ relPath: 'a', title: 'A', html: body })]);
+  const docs = indexDocs([note({ relPath: 'a', title: 'A', html: body })]);
   assert.equal(docs.length, 31);
   const seen = new Set(docs.map((d) => d.u));
   assert.equal(seen.size, docs.length, 'anchors must be unique');
@@ -136,7 +143,7 @@ test('a body-leading h1 that duplicates the title folds into the lead entry', ()
     html: '<h1 id="标题">Docker 实践笔记</h1><p>开篇导语</p>' +
       '<section id="s1"><h2>小节</h2><p>内容</p></section>',
   });
-  const { docs } = buildSearchIndex([p]);
+  const docs = indexDocs([p]);
   assert.equal(docs.length, 2);
   assert.equal(docs[0].h, '');
   assert.match(docs[0].x, /开篇导语/);
@@ -149,7 +156,7 @@ test('a body-leading h1 that differs from the title stays its own anchored secti
     title: '部署手册',
     html: '<h1 id="页面大标题">页面大标题</h1><p>开篇导语</p>',
   });
-  const { docs } = buildSearchIndex([p]);
+  const docs = indexDocs([p]);
   assert.equal(docs.length, 2);
   assert.equal(docs[1].h, '页面大标题');
   assert.ok(docs[1].u.endsWith('#%E9%A1%B5%E9%9D%A2%E5%A4%A7%E6%A0%87%E9%A2%98'), docs[1].u);
@@ -280,6 +287,42 @@ test('splitSections skips link-card text: external og metadata is not search cor
   assert.ok(s.some((x) => x.text.includes('本页自己的正文词汇')));
 });
 
+test('index: the split files round-trip to the same documents as before, with the prose in the body file', () => {
+  const many = Array.from({ length: 12 }, (_, i) =>
+    note({
+      relPath: `dir/note-${i}`,
+      title: `Note ${i}`,
+      tags: ['t', 'docker'],
+      description: `lead ${i}`,
+      href: `/posts/aa00${String(i).padStart(4, '0')}`,
+      html: byteBody(i),
+    }),
+  );
+  const { index, body } = buildSearchIndex(many);
+  const docs = expand(index, body);
+  assert.equal(docs.length, many.length * 5, 'one page row plus four sections each');
+
+  // The core index carries no prose at all, and a page's metadata is written
+  // once rather than repeated on every document.
+  const rawIndex = JSON.stringify(index);
+  assert.ok(!rawIndex.includes('prose body'), 'the core index must not carry section prose');
+  assert.equal(rawIndex.split('"t":"Note 0"').length - 1, 1, 'a page title is stored once');
+
+  // The body is a separate, larger file.
+  assert.ok(JSON.stringify(body).length > rawIndex.length, 'the prose is the heavy half');
+
+  // Before the body lands, titles and headings still name every hit — only
+  // the snippets await it.
+  const lean = expand(index, null);
+  assert.deepEqual(lean.map((d) => [d.u, d.h]), docs.map((d) => [d.u, d.h]));
+  assert.ok(lean.every((d) => d.x === ''), 'no prose before the body file loads');
+});
+
+function byteBody(i: number): string {
+  const pad = Array.from({ length: 20 }, (_, k) => `prose body ${i}-${k} 一段足够长的正文用来堆体积`).join(' ');
+  return Array.from({ length: 4 }, (_, s) => `<section id="s${i}-${s}"><h2>Section ${i}-${s}</h2><p>${pad}</p></section>`).join('');
+}
+
 test('index: hanzi titles and headings gain pinyin fields; Latin-only text gains none', () => {
   const p = note({
     relPath: 'ai/梯度',
@@ -287,7 +330,7 @@ test('index: hanzi titles and headings gain pinyin fields; Latin-only text gains
     href: '/posts/aaaa0001',
     html: '<h2 id="s">决策树</h2><p>调度策略</p>',
   });
-  const { docs } = buildSearchIndex([p]);
+  const docs = indexDocs([p]);
   assert.equal(docs[0].y, 'TiDuCaiJian', 'title pinyin, syllable-cased');
   assert.equal(docs[0].i, 'TDCJ', 'title initials');
   assert.match(docs[1].b ?? '', /DiaoDu/, 'a section body prefix keeps pinyin');
@@ -295,7 +338,7 @@ test('index: hanzi titles and headings gain pinyin fields; Latin-only text gains
   assert.equal(docs[1].i, 'JCS');
 
   const latin = note({ relPath: 'a/Docker', title: 'Docker notes', href: '/posts/bbbb0002', html: '<p>compose up</p>' });
-  const d = buildSearchIndex([latin]).docs[0];
+  const d = indexDocs([latin])[0];
   assert.equal(d.y, undefined, 'a Latin title needs no pinyin field');
   assert.equal(d.b, undefined);
 });

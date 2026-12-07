@@ -53,8 +53,10 @@ const navItems = (ctx: SiteCtx): { href: string; label: string; kinds: PageKind[
   { href: siteUrl(ctx.site, '/feed.xml'), label: ctx.t.rss, kinds: [] },
 ];
 
-function searchTrigger(t: SiteCtx['t'], searchIndex: string): string {
-  const indexAttr = searchIndex ? ` data-search-index="${esc(searchIndex)}"` : '';
+function searchTrigger(t: SiteCtx['t'], assets: SiteCtx['assets']): string {
+  const indexAttr =
+    (assets.searchIndex ? ` data-search-index="${esc(assets.searchIndex)}"` : '') +
+    (assets.searchBody ? ` data-search-body="${esc(assets.searchBody)}"` : '');
   return (
     `<button type="button" class="search-trigger" data-search-open${indexAttr} aria-label="${esc(t.searchNotes)}" aria-haspopup="dialog" title="${esc(t.searchShortcut)}">` +
     '<svg class="search-trigger-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false">' +
@@ -103,7 +105,7 @@ export function header(
     '<div class="header-inner">\n' +
     brand + '\n' +
     (breadcrumbs ? `<div class="header-crumbs" data-region="crumbs">${breadcrumbs}</div>\n` : '') +
-    `<div class="header-actions">\n${searchTrigger(ctx.t, ctx.assets.searchIndex)}\n<nav class="top-nav" aria-label="${esc(ctx.t.siteNav)}"><ul>${nav}</ul></nav>\n${repoLink(ctx.t, ctx.site.repoUrl)}\n</div>\n` +
+    `<div class="header-actions">\n${searchTrigger(ctx.t, ctx.assets)}\n<nav class="top-nav" aria-label="${esc(ctx.t.siteNav)}"><ul>${nav}</ul></nav>\n${repoLink(ctx.t, ctx.site.repoUrl)}\n</div>\n` +
     themeToggle(ctx.t) + '\n' +
     (hasToc ? tocToggle(ctx.t) + '\n' : '') +
     navSpinner() + '\n' +

@@ -89,13 +89,21 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
 
   test('search: the dialog lists grouped results, the keyboard walks them, Enter goes to the note', async () => {
     const { page, documents, errors } = await smokeTab();
+    const fetched: string[] = [];
+    page.on('request', (r) => {
+      const u = new URL(r.url()).pathname;
+      if (u.endsWith('search-index.json') || u.endsWith('search-body.json')) fetched.push(u.slice(u.lastIndexOf('/') + 1));
+    });
 
     await page.locator('.search-trigger').click();
     await page.waitForSelector('dialog.search-dialog[open]');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sr-input', 'opening the dialog focuses the input');
+    await page.waitForTimeout(400);
+    assert.deepEqual(fetched, ['search-index.json'], 'opening loads only the core index, not the prose');
 
     await page.fill('#sr-input', 'xenolith');
     await page.waitForSelector('.sr-result-group');
+    assert.deepEqual(fetched, ['search-index.json', 'search-body.json'], 'the first keystroke fetches the body file');
     const groups = await page.evaluate(() =>
       [...document.querySelectorAll('.sr-result-group')].map((g) => ({
         title: g.querySelector('.sr-group-title')!.textContent!,

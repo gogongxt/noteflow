@@ -309,12 +309,12 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     themeInitSrc,
     uiBootSrc,
     // Replaced with content-hashed URLs before rendering.
-    assets: { style: '', app: '', spa: '', search: '', media: '', comments: '', favicon: '', touchIcon: '', mark: '', fonts: '', diagrams: '', searchIndex: '' },
+    assets: { style: '', app: '', spa: '', search: '', media: '', comments: '', favicon: '', touchIcon: '', mark: '', fonts: '', diagrams: '', searchIndex: '', searchBody: '' },
     builtAt: buildTime,
   };
 
   const theme = await loadTheme(themeDir);
-  const searchIndex = buildSearchIndex(pages, {
+  const search = buildSearchIndex(pages, {
     dirsOf: (p) => (ancestorsOf.get(p.relPath) ?? []).map((a) => a.title),
     memo: derived.of('page'),
   });
@@ -324,13 +324,18 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     strip: stripTypes,
     basePath,
   });
-  siteCtx.assets = { ...staticBundle.urls, searchIndex: siteUrlOf(cfg.url, '/search-index.json') };
+  siteCtx.assets = {
+    ...staticBundle.urls,
+    searchIndex: siteUrlOf(cfg.url, '/search-index.json'),
+    searchBody: siteUrlOf(cfg.url, '/search-body.json'),
+  };
 
   // Content-hashed assets enter the map before the pages: writeDiff then
   // emits them first, so a request landing mid-rebuild never sees a page
   // referencing an asset that is not on disk yet.
   const outputs: Map<string, string | Buffer> = new Map([...staticBundle.files].map(([rel, content]) => [toPosix(rel), content]));
-  outputs.set('search-index.json', JSON.stringify(searchIndex) + '\n');
+  outputs.set('search-index.json', JSON.stringify(search.index) + '\n');
+  outputs.set('search-body.json', JSON.stringify(search.body) + '\n');
   for (const [rel, content] of renderAll(siteCtx, theme)) outputs.set(rel, content);
   outputs.set('feed.xml', renderFeed(siteCtx, derived.of('page')));
   outputs.set('sitemap.xml', renderSitemap(siteCtx));
@@ -372,7 +377,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
       cfg,
       skipAudit,
       memo: derived,
-      counts: { ...siteCtx.counts, assets: assets.count(), searchDocs: searchIndex.docs.length },
+      counts: { ...siteCtx.counts, assets: assets.count(), searchDocs: search.index.docs.length },
       buildTime,
       pandocVersion,
       scriptHashes,

@@ -128,4 +128,6 @@ export interface AssetUrls {
   /** Written beside the pages, not under /static/: a content hash would change
    *  with nearly every note, and every page names this URL. */
   searchIndex: string;
+  /** The prose half of the index, fetched once the reader searches. */
+  searchBody: string;
 }

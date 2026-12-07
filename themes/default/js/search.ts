@@ -20,9 +20,21 @@ export interface SearchDoc {
   b?: string;
 }
 
-interface SearchIndex {
+/** The core index: each page's metadata once, and every document with only
+ *  its page, anchor, heading and pinyin. The bodies live in a second file. */
+export interface SearchIndex {
   v: number;
-  docs: SearchDoc[];
+  pages: { u: string; t: string; f: string; p: string[]; g: string[]; d: string; y?: string; i?: string }[];
+  docs: { p: number; u: string; h: string; i?: string; s?: string }[];
+}
+
+/** The second file, fetched on the first keystroke: the page rows' lead text
+ *  by page index, and the section bodies by doc index. */
+export interface SearchBody {
+  v: number;
+  lead: string[];
+  text: Record<string, string>;
+  pinyin: Record<string, string>;
 }
 
 interface Prepared {
@@ -63,6 +75,14 @@ const SNIPPET_WIDTH = 132;
 let prepared: Prepared[] | null = null;
 let loading: Promise<void> | null = null;
 let loadFailed = false;
+/** Whether the body file (the prose) is in; titles and headings alone match
+ *  before that, and the dialog re-runs the query once it arrives. */
+let bodiesIn = false;
+let bodyLoading: Promise<void> | null = null;
+/** The parsed core index, kept so a body can be folded in once it arrives. */
+let core: SearchIndex | null = null;
+/** What the dialog currently shows, re-run when the bodies land. */
+let lastQuery = "";
 
 /** The UI text table, injected by the loader (initSearch); this module is
  *  also imported directly by tests, so it carries no sibling value import. */
@@ -141,15 +161,37 @@ function recordHistory(query: string): void {
   writeHistory([q, ...readHistory().filter((h) => h !== q)].slice(0, HISTORY_LIMIT));
 }
 
-function indexUrl(): string {
+function dataUrl(name: "searchIndex" | "searchBody"): string {
   const el = document.querySelector<HTMLElement>("[data-search-index]");
-  return el?.dataset.searchIndex || "";
+  return (name === "searchIndex" ? el?.dataset.searchIndex : el?.dataset.searchBody) || "";
+}
+
+/** Expand the core index into one document per entry, page fields filled in.
+ *  `body` (when it has landed) adds the prose; before that every `x` is "". */
+export function expand(index: SearchIndex, body: SearchBody | null): SearchDoc[] {
+  return index.docs.map((d, i) => {
+    const page = index.pages[d.p];
+    return {
+      u: page.u + d.u,
+      t: page.t,
+      f: page.f,
+      p: page.p,
+      g: page.g,
+      d: page.d,
+      y: d.u ? undefined : page.y,
+      h: d.h,
+      i: d.i,
+      s: d.s,
+      x: d.u ? body?.text[i] ?? "" : body?.lead[d.p] ?? "",
+      b: d.u ? body?.pinyin[i] : undefined,
+    } as SearchDoc;
+  });
 }
 
 function ensureLoaded(): Promise<void> {
   if (prepared) return Promise.resolve();
   if (loading) return loading;
-  const url = indexUrl();
+  const url = dataUrl("searchIndex");
   if (!url) {
     loadFailed = true;
     return Promise.resolve();
@@ -160,8 +202,8 @@ function ensureLoaded(): Promise<void> {
       return res.json() as Promise<SearchIndex>;
     })
     .then((index) => {
-      const docs = Array.isArray(index?.docs) ? index.docs : [];
-      prepared = docs.map((doc, i) => prepare(doc, i));
+      core = index;
+      prepared = expand(index, null).map((doc, i) => prepare(doc, i));
       loadFailed = false;
     })
     .catch(() => {
@@ -171,6 +213,32 @@ function ensureLoaded(): Promise<void> {
       throw new Error("index load failed");
     });
   return loading.catch(() => undefined);
+}
+
+/** The prose file. When it lands, the dialog re-runs what it shows, ranked
+ *  with the bodies now known. */
+function ensureBodies(): Promise<void> {
+  if (bodiesIn || !core) return Promise.resolve();
+  if (bodyLoading) return bodyLoading;
+  const url = dataUrl("searchBody");
+  if (!url) {
+    bodiesIn = true; // nothing to add; keep ranking on titles
+    return Promise.resolve();
+  }
+  bodyLoading = fetch(url, { credentials: "same-origin" })
+    .then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<SearchBody>;
+    })
+    .then((body) => {
+      prepared = expand(core!, body).map((doc, i) => prepare(doc, i));
+      bodiesIn = true;
+      if (lastQuery) runSearch(lastQuery);
+    })
+    .catch(() => {
+      bodyLoading = null; // a later keystroke retries
+    });
+  return bodyLoading;
 }
 
 // Ranking is tiered, not additive: title > section heading/filename > tag >
@@ -762,6 +830,7 @@ function renderMessage(title: string, note: string, retry: boolean): void {
 function runSearch(raw: string): void {
   if (!listBox) return;
   const query = normalizeText(raw);
+  lastQuery = query;
   if (!prepared) {
     if (loadFailed) renderMessage(t().searchFailed, t().searchFailedNote, true);
     else renderMessage(t().loadingIndex, "", false);
@@ -771,6 +840,10 @@ function runSearch(raw: string): void {
     renderEmpty();
     return;
   }
+
+  // The first real query asks for the prose; until it lands, titles and
+  // headings rank on their own.
+  void ensureBodies();
 
   const tagMatch = /^#(\S+)$/.exec(query);
   const tagMode = !!tagMatch;

@@ -136,21 +136,28 @@ test('full build succeeds with no private content in output', async () => {
 
 test('search index contains only public pages; private titles and paths never appear', async () => {
   await shared;
-  const raw = fs.readFileSync(path.join(dist, 'search-index.json'), 'utf8');
-  const index = JSON.parse(raw) as { v: number; docs: { u: string; t: string; p: string[]; x: string }[] };
-  assert.equal(index.v, 1);
+  const rawIndex = fs.readFileSync(path.join(dist, 'search-index.json'), 'utf8');
+  const rawBody = fs.readFileSync(path.join(dist, 'search-body.json'), 'utf8');
+  const index = JSON.parse(rawIndex) as { v: number; pages: { u: string }[]; docs: { p: number; u: string }[] };
+  assert.equal(index.v, 2);
   assert.ok(index.docs.length > 0, 'index should not be empty');
   for (const secret of ['Account secrets', 'Weekend journal', 'Private attachment', 'Draft: unsettled ideas', 'Private notes']) {
-    assert.ok(!raw.includes(secret), `index leaks private content "${secret}"`);
+    assert.ok(!rawIndex.includes(secret), `index leaks private content "${secret}"`);
+    assert.ok(!rawBody.includes(secret), `body file leaks private content "${secret}"`);
   }
+  for (const page of index.pages) {
+    assert.match(page.u, /^\/posts\/[0-9a-f]{8}$/, `invalid page URL: ${page.u}`);
+    const file = path.join(dist, page.u.slice(1));
+    assert.ok(fs.existsSync(file), `index points to a nonexistent page: ${page.u}`);
+  }
+  // Every document names its page by index; every body row names a real doc.
+  const body = JSON.parse(rawBody) as { lead: string[]; text: Record<string, string> };
   for (const d of index.docs) {
-    assert.match(d.u, /^\/posts\/[0-9a-f]{8}(#[^/]*)?$/, `invalid URL: ${d.u}`);
-    assert.ok(!d.u.includes('私人'), `index leaks a private path: ${d.u}`);
+    assert.ok(d.p >= 0 && d.p < index.pages.length, `doc page index out of range: ${d.p}`);
+    assert.match(d.u, /^(?:#.*)?$/, `a doc anchor is "" or "#id", got ${d.u}`);
   }
-  for (const d of index.docs) {
-    const file = path.join(dist, d.u.split('#')[0].slice(1));
-    assert.ok(fs.existsSync(file), `index points to a nonexistent page: ${d.u}`);
-  }
+  assert.equal(body.lead.length, index.pages.length, 'one lead per page');
+  for (const k of Object.keys(body.text)) assert.ok(Number(k) < index.docs.length, `body row names a nonexistent doc: ${k}`);
 });
 
 test('search.js is self-hosted and browser-loadable (no TS types)', async () => {
@@ -1328,22 +1335,30 @@ test('a private title is a leak only where it names the page, not where a public
     fs.writeFileSync(home, orig);
   }
 
-  // The search index's prose field is covered by the path probes only; its title field is a leak.
+  // The search index's prose fields (the body file's `lead`/`text`, the core's
+  // pinyin) are covered by the path probes only; a page's title field is a leak.
   const si = path.join(out, 'search-index.json');
+  const sb = path.join(out, 'search-body.json');
   const raw = fs.readFileSync(si, 'utf8');
-  const index = JSON.parse(raw) as { docs: Record<string, unknown>[] };
-  const one = (patch: Record<string, string>) => {
-    fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], ...patch }] }));
+  const rawBody = fs.readFileSync(sb, 'utf8');
+  const index = JSON.parse(raw) as { pages: Record<string, unknown>[]; docs: Record<string, unknown>[] };
+  const body = JSON.parse(rawBody) as { lead: string[]; text: Record<string, string> };
+  const one = (patch: Record<string, unknown>, at: 'page' | 'doc' = 'page') => {
+    const next = at === 'page' ? { ...index, pages: [{ ...index.pages[0], ...patch }, ...index.pages.slice(1)] } : { ...index, docs: [{ ...index.docs[0], ...patch }, ...index.docs.slice(1)] };
+    fs.writeFileSync(si, JSON.stringify(next));
     return probe(out).includes('search-index.json');
   };
   try {
-    assert.equal(one({ x: 'Account secrets' }), false, 'the prose field is not a naming field');
-    for (const f of ['y', 'i', 's', 'b']) {
+    assert.equal(one({ 't': 'Account secrets' }), true, 'the page title field is a name');
+    for (const f of ['y', 'i']) {
       assert.equal(one({ [f]: 'Account secrets' }), false, `the pinyin field ${f} is transliterated prose, not a name`);
     }
-    assert.equal(one({ t: 'Account secrets' }), true, 'the title field is');
+    assert.equal(one({ i: 'Account secrets', s: 'Account secrets' }, 'doc'), false, 'a heading pinyin is not a name');
+    fs.writeFileSync(sb, JSON.stringify({ ...body, lead: ['Account secrets', ...body.lead.slice(1)] }));
+    assert.equal(probe(out).includes('search-body.json'), false, 'the lead prose is not a naming field');
   } finally {
     fs.writeFileSync(si, raw);
+    fs.writeFileSync(sb, rawBody);
   }
 });
 
@@ -1370,11 +1385,11 @@ test('a private-title probe sees through XML entities and JSON escapes', async (
 
   const si = path.join(out, 'search-index.json');
   const raw = fs.readFileSync(si, 'utf8');
-  const index = JSON.parse(raw) as { v: number; docs: Record<string, string>[] };
+  const index = JSON.parse(raw) as { pages: Record<string, string>[] };
   try {
-    fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], t: title }] }));
+    fs.writeFileSync(si, JSON.stringify({ ...index, pages: [{ ...index.pages[0], t: title }, ...index.pages.slice(1)] }));
     assert.equal(hit(out), true, 'search-index.json: a title with & and \" is still a leak');
-    fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], t: 'Nonexistent unrelated heading' }] }));
+    fs.writeFileSync(si, JSON.stringify({ ...index, pages: [{ ...index.pages[0], t: 'Nonexistent unrelated heading' }, ...index.pages.slice(1)] }));
     assert.equal(hit(out), false, 'a title that is not the private page\'s name is not a leak');
   } finally {
     fs.writeFileSync(si, raw);
