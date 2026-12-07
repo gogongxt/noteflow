@@ -36,7 +36,6 @@ const UA = 'Mozilla/5.0 (compatible; noteflow-imgprobe/0.1; +build-time dimensio
 
 const ascii = (b: Buffer, at: number, len: number): string => b.toString('latin1', at, at + len);
 
-/** JPEG: walk the marker segments to the SOFn frame header. */
 function jpegSize(b: Buffer): Size | null {
   if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
   let at = 2;
@@ -61,19 +60,16 @@ function jpegSize(b: Buffer): Size | null {
   return null;
 }
 
-/** PNG: IHDR is always the first chunk. */
 function pngSize(b: Buffer): Size | null {
   if (b.length < 24 || b.readUInt32BE(0) !== 0x89504e47) return null;
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
 }
 
-/** GIF: the logical screen descriptor. */
 function gifSize(b: Buffer): Size | null {
   if (b.length < 10 || ascii(b, 0, 3) !== 'GIF') return null;
   return { width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
 }
 
-/** WebP: VP8 (lossy), VP8L (lossless) and VP8X (extended) layouts. */
 function webpSize(b: Buffer): Size | null {
   if (b.length < 30 || ascii(b, 0, 4) !== 'RIFF' || ascii(b, 8, 4) !== 'WEBP') return null;
   const kind = ascii(b, 12, 4);
@@ -94,13 +90,11 @@ function webpSize(b: Buffer): Size | null {
   return null;
 }
 
-/** BMP: the DIB header's width and height. */
 function bmpSize(b: Buffer): Size | null {
   if (b.length < 26 || b[0] !== 0x42 || b[1] !== 0x4d) return null;
   return { width: b.readInt32LE(18), height: Math.abs(b.readInt32LE(22)) };
 }
 
-/** SVG: the root's width/height (px units), else its viewBox. */
 function svgSize(b: Buffer): Size | null {
   const text = b.toString('utf8', 0, Math.min(b.length, 4096));
   const tag = /<svg\b[^>]*>/i.exec(text)?.[0];
@@ -132,7 +126,6 @@ export function sizeFromBytes(b: Buffer): Size | null {
   return null;
 }
 
-/** A local attachment's size, read from the file header. */
 export function localImageSize(abs: string): Size | null {
   let fd: number;
   try {

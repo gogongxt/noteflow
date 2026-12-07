@@ -97,7 +97,6 @@ export function redirectLocation(table: ReadonlyMap<string, string>, rawPath: st
   return `${target}${target.includes('?') ? '&' : '?'}${search.slice(1)}`;
 }
 
-/** Map a URL path to a file under root, honoring a directory's index.html. */
 export async function resolveFile(site: StaticSite, urlPath: string): Promise<string | null> {
   const { root, realRoot } = site;
   const decoded = decodeURIComponentSafe(urlPath);

@@ -61,8 +61,8 @@ function targetProblem(v: string): string | null {
   return null;
 }
 
-/** What one config file's table alone can be judged on; the config reader
- *  prefixes each message with the file's label. */
+/** What one config file's table alone can be judged on (the config reader
+ *  prefixes each message with the file's label). */
 export function redirectShapeProblems(table: unknown): string[] {
   if (table === undefined) return [];
   if (!isObject(table)) return ["redirects must be an object: { '/old/path': '/new/path' }"];

@@ -5,7 +5,6 @@
 // stays a hashed inline style.
 import { classesOf, dropAttr, getAttr, setAttr, type P5Any } from '../core/dom.ts';
 
-/** The elements pandoc styles structurally; every other tag is untouched. */
 export const TABLE_TAGS = /^(?:table|col|colgroup|td|th)$/;
 
 // Whole-value matches only: a style pandoc did not write in exactly this shape
@@ -15,7 +14,6 @@ const WIDTH = /^width:\s*(\d{1,3})%\s*;?$/;
 const ALIGN = /^text-align:\s*(left|center|right)\s*;?$/;
 const ALIGN_CLASS = { left: 'ta-l', center: 'ta-c', right: 'ta-r' } as const;
 
-/** Fold one element's structural table style into a class, in place. */
 export function normalizeTableStyle(node: P5Any): void {
   const style = getAttr(node, 'style');
   if (style === undefined) return;
@@ -34,9 +32,8 @@ export function normalizeTableStyle(node: P5Any): void {
   dropAttr(node, 'style');
 }
 
-/** The generated half of the theme sheet: every width class pandoc can need.
- *  A fixed rule set keeps the build deterministic and needs no per-build
- *  collection; the alignment classes are semantic and live in article.css. */
+/** The width classes as static rules (deterministic, nothing collected per
+ *  build); the alignment classes are semantic and live in article.css. */
 export function tableCss(): string {
   const rules: string[] = [];
   for (let pct = 1; pct <= 100; pct++) rules.push(`.post-body .tw-${pct}{width:${pct}%}`);

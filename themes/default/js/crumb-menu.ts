@@ -170,7 +170,6 @@ function levelOf(path: string[]): HTMLElement | null {
   return ul;
 }
 
-/** One menu row, in the markup the build used to ship. */
 function rowOf(item: Element, key: string, current: string | null, crumb: string | null): HTMLElement {
   const label = item.querySelector<HTMLElement>(".tree-link, .tree-label")!;
   const href = label instanceof HTMLAnchorElement ? label.getAttribute("href") : null;

@@ -42,7 +42,6 @@ export interface PageMeta {
   i?: string;
 }
 
-/** One document: its page, its anchor, its heading and heading pinyin. */
 export interface DocMeta {
   /** Index into `pages`. */
   p: number;
@@ -257,7 +256,6 @@ function isDocs(x: unknown): x is PageDocs {
   );
 }
 
-/** One page's documents. `p` (the directory titles) is the caller's to fill. */
 function docsOf(page: Page): SearchDoc[] {
   const file = page.relPath.split('/').pop() ?? '';
   const base: Omit<SearchDoc, 'u' | 'h' | 'x'> = {

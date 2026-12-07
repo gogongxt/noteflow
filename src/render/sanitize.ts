@@ -222,7 +222,7 @@ export const SANITIZE_OPTIONS = {
       }
       if (attribs.src) return { tagName: 'span', attribs: {} };
       if (type && !INERT_SCRIPT_TYPE.test(type)) return { tagName: 'span', attribs: {} };
-      // JSON-LD / importmap survive as inert data; a bare body is live code.
+      // JSON-LD / importmap stay inert; a bare body is live code.
       const a: Attribs = {};
       if (type) a.type = type;
       return { tagName, attribs: a };

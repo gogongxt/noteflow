@@ -35,7 +35,6 @@ const INTERRUPTS: (keyof WindowEventMap)[] = ["wheel", "touchstart", "pointerdow
 
 let cancelGlide: (() => void) | null = null;
 
-/** Glide to an in-page anchor. */
 export function glideTo(target: Element, opts: AnchorOpts = {}): Promise<boolean> {
   return glideToY(topOf(target, opts));
 }

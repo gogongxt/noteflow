@@ -188,7 +188,6 @@ export function expand(index: SearchIndex, body: SearchBody | null): SearchDoc[]
   });
 }
 
-/** expand() + prepare(), for the whole index in one pass. */
 function prepareAll(index: SearchIndex, body: SearchBody | null): Prepared[] {
   return expand(index, body).map((doc, i) => prepare(doc, i));
 }
