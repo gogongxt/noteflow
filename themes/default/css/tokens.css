@@ -31,6 +31,8 @@
   --accent-softer: #f3f8fe;
   --accent-solid: #0a6cd6;
   --accent-solid-hover: #0854a8;
+  /* Formulas and their equation numbers. */
+  --math-accent: #0000ff;
 
   /* Page wash: set a hue and a strength; 0% washes nothing. */
   --wash: var(--accent);
@@ -135,6 +137,8 @@
      white-label contrast, so filled surfaces get a darker pair. */
   --accent-solid: #2f6fbd;
   --accent-solid-hover: #255995;
+  /* Pure blue is unreadable on dark; same hue lifted. */
+  --math-accent: #6aa8ff;
 
   --wash: var(--accent);
   --wash-strength: 0%;

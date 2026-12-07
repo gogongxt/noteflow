@@ -350,7 +350,8 @@ interface BrowserLike {
   close(): Promise<void>;
 }
 
-/** The theme's sans family and its `fonts/<dir>/faces.css` directory, if any. */
+/** The theme's sans family and its `fonts/<dir>/faces.css` directory, if any.
+ *  Math faces are skipped: they label formulas, not diagrams. */
 function themeFontFace(fontsDir: string): { family: string; dir: string } | null {
   let dirs: string[] = [];
   try {
@@ -360,7 +361,7 @@ function themeFontFace(fontsDir: string): { family: string; dir: string } | null
   }
   for (const dir of dirs) {
     const m = /font-family:\s*['"]([^'"]+)['"]/.exec(fs.readFileSync(path.join(fontsDir, dir, 'faces.css'), 'utf8'));
-    if (m) return { family: m[1], dir };
+    if (m && !/math/i.test(m[1])) return { family: m[1], dir };
   }
   return null;
 }

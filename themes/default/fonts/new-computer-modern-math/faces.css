@@ -1,0 +1,11 @@
+/* New Computer Modern Math (Book) — the Computer Modern design the reference
+   site's MathJax renders, a touch heavier than the browser default. The bare
+   `math` keyword picks a different system face per platform, so formulas are
+   self-hosted to render identically everywhere. */
+@font-face {
+  font-family: 'New Computer Modern Math';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url(./new-computer-modern-math/newcm-math-book.woff2) format('woff2');
+}

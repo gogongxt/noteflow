@@ -919,8 +919,20 @@ article.page-post {
   display: block;
 }
 
+/* Formulas read in the accent blue. Weight comes from the face itself (Book),
+   never text-stroke or synth bold: a sub-pixel weight bump rasterizes into a
+   grey fringe, visibly jagged on diagonal strokes. The face is self-hosted
+   because the bare `math` keyword resolves to a different system face per
+   platform. */
 math {
-  font-size: 1.05em;
+  font-size: 1.1em;
+  color: var(--math-accent);
+  font-family: 'New Computer Modern Math', math, serif;
+}
+
+/* Chinese inside a formula (\text{…}) keeps the body size. */
+math mtext {
+  font-size: calc(1em / 1.1);
 }
 
 math[display="block"] {
@@ -953,8 +965,9 @@ math[display="block"] {
   position: absolute;
   top: 50%;
   right: 0;
-  color: var(--fg-muted);
-  font-size: 0.9em;
+  color: var(--math-accent);
+  font-family: 'New Computer Modern Math', math, "STIX Two Math", "Cambria Math", serif;
+  font-size: 1.1em;
   transform: translateY(-50%);
 }
 
