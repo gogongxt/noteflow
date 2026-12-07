@@ -62,6 +62,28 @@ function childList(t: SiteCtx['t'], children: Page[] | undefined): string {
   );
 }
 
+const BACKLINKS_SHOWN = 8;
+
+/** The notes linking to this one (newest first): the first few in the open,
+ *  the rest behind a native <details>. */
+function backlinksNav(t: SiteCtx['t'], page: Page): string {
+  const from = page.backlinks;
+  if (!from.length) return '';
+  const item = (p: Page): string => `<li><a href="${esc(p.href)}">${esc(titleOf(p))}</a></li>`;
+  const head = from.slice(0, BACKLINKS_SHOWN).map(item).join('\n');
+  const rest = from.slice(BACKLINKS_SHOWN);
+  const more = rest.length
+    ? `<details class="backlinks-more">\n<summary>${esc(fill(t.moreBacklinks, { n: rest.length }))}</summary>\n<ul class="backlink-list">\n${rest.map(item).join('\n')}\n</ul>\n</details>\n`
+    : '';
+  return (
+    '<nav class="backlinks" aria-labelledby="backlinks-heading">\n' +
+    `<h2 id="backlinks-heading" class="backlinks-title">${esc(t.linkedFrom)}</h2>\n` +
+    `<ul class="backlink-list">\n${head}\n</ul>\n` +
+    more +
+    '</nav>'
+  );
+}
+
 function postMeta(page: Page, ctx: SiteCtx): string {
   const parts: string[] = [];
   const d = datePart(page.date);
@@ -151,6 +173,7 @@ export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
     summaryCard(ctx.t, page) +
     `<div class="post-body">\n${page.html}\n</div>\n` +
     childList(ctx.t, page.childPages) + '\n' +
+    backlinksNav(ctx.t, page) + '\n' +
     pager(ctx.t, pn.prev, pn.next) + '\n' +
     comments +
     '</div>\n' +

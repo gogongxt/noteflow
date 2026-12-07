@@ -20,7 +20,7 @@ import { prepareMermaid } from '../render/mermaid.ts';
 import { expandPageCards } from '../render/link-preview.ts';
 import { makeAssetNamer } from '../render/attachments.ts';
 import { buildSearchIndex } from '../render/search-index.ts';
-import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, type SiteCtx, type PrevNext } from '../site/index.ts';
+import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, indexBacklinks, type SiteCtx, type PrevNext } from '../site/index.ts';
 import { strings } from '../site/strings.ts';
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
@@ -178,6 +178,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
 
   // ---- site assembly -------------------------------------------------------
   for (const p of pages) p.childPages = collectChildPages(p.node, pageByNode);
+  indexBacklinks(pages);
   const sidebar = buildSidebar(treeRoot, pageByRel);
   const reading = readingOrder(sidebar, pageByRel);
   const prevNext = new Map<string, PrevNext>();

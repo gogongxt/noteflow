@@ -61,6 +61,13 @@ interface PageBase {
    *  link preview: the author's https URL, or the URL of an image published
    *  with the page. Filled after conversion in the pipeline. */
   cover: string | null;
+  /** Hrefs of the public pages the body links to, without fragment or query.
+   *  Links the templates add (sidebar, subpages, pager) are not part of it.
+   *  Filled after conversion in the pipeline. */
+  links: string[];
+  /** The public pages whose body links to this one, newest first. Filled after
+   *  conversion in the pipeline. */
+  backlinks: Page[];
 }
 
 export interface Page extends PageBase {

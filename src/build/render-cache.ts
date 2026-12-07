@@ -12,6 +12,8 @@ import type { BrokenLink } from '../render/postprocess-types.ts';
 export interface CachedRender {
   html: string;
   toc: TocItem[];
+  /** Hrefs of the pages the body links to (the link graph). */
+  links: string[];
   /** The page's own inline style/script bytes, for the CSP hash set. */
   csp: { styles: string[]; scripts: string[] };
   assets: PinnedAsset[];
@@ -28,6 +30,7 @@ function isRender(r: CachedRender | undefined): r is CachedRender {
     !!r &&
     typeof r.html === 'string' &&
     Array.isArray(r.toc) &&
+    Array.isArray(r.links) &&
     Array.isArray(r.csp?.styles) &&
     Array.isArray(r.csp?.scripts) &&
     Array.isArray(r.assets) &&

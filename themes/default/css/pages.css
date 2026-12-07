@@ -166,6 +166,48 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* --- Backlinks: the public notes whose body links to this page ------------ */
+.backlinks {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border);
+}
+
+.backlinks-title {
+  margin: 0 0 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--fg-subtle);
+}
+
+.backlink-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.backlink-list a {
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--fg-muted);
+  text-decoration: none;
+  transition: color var(--dur) var(--ease);
+}
+
+.backlink-list a:hover {
+  color: var(--accent);
+}
+
+.backlink-list li:not(:last-child)::after {
+  content: "·";
+  margin-left: 0.4rem;
+  color: var(--fg-faint);
+}
+
 .card {
   position: relative;
   padding: 1rem 2.5rem 1rem 1.2rem;
@@ -291,7 +333,8 @@
   color: var(--fg-subtle);
 }
 
-.tag-more > summary {
+.tag-more > summary,
+.backlinks-more > summary {
   display: inline;
   padding: 0.16rem 0.55rem;
   cursor: pointer;
@@ -299,12 +342,23 @@
   border-radius: 999px;
 }
 
-.tag-more > summary:hover {
+.tag-more > summary:hover,
+.backlinks-more > summary:hover {
   color: var(--fg);
   border-color: var(--fg-faint);
 }
 
 .tag-more > .tag-list {
+  margin-top: 0.5rem;
+}
+
+.backlinks-more {
+  margin-top: 0.55rem;
+  font-size: 0.75rem;
+  color: var(--fg-subtle);
+}
+
+.backlinks-more > .backlink-list {
   margin-top: 0.5rem;
 }
 

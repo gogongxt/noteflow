@@ -23,6 +23,14 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
   const toc: TocItem[] = [];
   const styles: string[] = [];
   const scripts: string[] = [];
+  // The link graph: a link counts when its href, minus fragment and query, is
+  // a public page's own href — however the author wrote it.
+  const pageHrefs = new Set(ctx.urlMap.values());
+  const links = new Set<string>();
+  const toPage = (href: string): void => {
+    const key = href.split('#')[0].split('?')[0].replace(/\/+$/, '');
+    if (pageHrefs.has(key)) links.add(key);
+  };
 
   walk(root, (node) => {
     const name = node.nodeName;
@@ -65,7 +73,7 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
     for (const a of node.attrs ?? []) {
       if (HANDLER_ATTR.test(a.name) && a.value) scripts.push(a.value);
     }
-    if (name === 'a') rewriteLink(node, ctx);
+    if (name === 'a') rewriteLink(node, ctx, toPage);
     else if (name === 'p') expandSoleEmbed(node, ctx);
     else if (name === 'img') rewriteImage(node, ctx);
     else if (name === 'video') rewriteVideo(node, ctx);
@@ -87,7 +95,7 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
   rewriteMathRefs(root, labels, ctx);
   assertNoRawRefs(root, ctx);
   collectHeadings(root, toc);
-  return { html: serialize(root as never), toc, csp: { styles, scripts } };
+  return { html: serialize(root as never), toc, links: [...links], csp: { styles, scripts } };
 }
 
 /** A done/undone checkbox inside pandoc's task list is a display of state, not
@@ -158,12 +166,14 @@ function resolveIn(relDir: string, ref: string): string | null {
   return out.join('/');
 }
 
-function rewriteLink(node: P5Any, ctx: PostprocessCtx): void {
+function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
   const href = getAttr(node, 'href');
   if (!href || isExternal(href)) {
     // Any absolute URL that leaves the site opens a new tab, as do attachment
     // downloads below — what must stay in-tab is page navigation.
     if (href && isOffsiteHref(href, ctx.siteHost)) markExternal(node);
+    // The site's own absolute URL is page navigation too, and counts as a link.
+    else if (href && /^https?:\/\//i.test(href)) toPage(ownHostPath(href));
     return;
   }
 
@@ -190,6 +200,7 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx): void {
       return;
     }
     setAttr(node, 'href', withHash(href2, hash));
+    toPage(href2);
     return;
   }
 
@@ -205,6 +216,7 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx): void {
       const i = href.indexOf('#');
       setAttr(node, 'href', ctx.basePath + href.split('#')[0] + (i >= 0 ? href.slice(i) : ''));
     }
+    toPage(ctx.basePath + pathPart);
     return;
   }
 
@@ -213,6 +225,7 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx): void {
     const idx = ctx.dirIndexHref?.(dirRel);
     if (idx) {
       setAttr(node, 'href', withHash(idx, hash));
+      toPage(idx);
       return;
     }
     // A private directory has no public index page; never ship a dead link.
@@ -244,6 +257,15 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx): void {
     broken(ctx, `link escapes the content root: ${pathPart}`, node);
   } else {
     broken(ctx, `link target does not exist: ${pathPart}`, node);
+  }
+}
+
+/** The path of an absolute URL; '' when the URL does not parse. */
+function ownHostPath(href: string): string {
+  try {
+    return new URL(href).pathname;
+  } catch {
+    return '';
   }
 }
 

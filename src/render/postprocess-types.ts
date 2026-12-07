@@ -41,6 +41,9 @@ export interface PostprocessCtx {
 export interface PostprocessResult {
   html: string;
   toc: TocItem[];
+  /** Hrefs of the site's pages the body links to, each once, without fragment
+   *  or query: the site's link graph, as the exact set rewriteLink resolved. */
+  links: string[];
   /** Everything the page's CSP must cover, as the exact bytes the browser
    *  hashes: `<style>` bodies and style attribute values in `styles`; inline
    *  `<script>` bodies and `on…` handler values in `scripts` (handlers need

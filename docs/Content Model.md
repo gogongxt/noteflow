@@ -110,6 +110,10 @@ cover: https://example.com/share.png   # optional; the image of the page's link 
 - Links between pages use relative Markdown paths — `./other.md` for a leaf,
   `../section/index.md` or just `../section/` for a directory; the build rewrites
   them to stable `/posts/<abbrlink>` URLs and fails on any broken one.
+- Every note page ends with a **Linked from** block naming the public notes
+  whose text links to it, newest first (the rest behind a "more" toggle). Only
+  links in a note's text count — the sidebar, subpage lists and breadcrumbs are
+  navigation — and a private note is never listed.
 - `title` is the page title, so the body doesn't need an H1 of its own: headings
   inside the page start at `#` and read as the page's own outline.
 - Every page carries the tags a link preview reads (`og:title`, `og:description`,
