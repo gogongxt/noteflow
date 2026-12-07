@@ -50,7 +50,7 @@ function write(root: string, rel: string, text: string): void {
   fs.writeFileSync(path.join(root, rel), text);
 }
 
-/** Every file under `target` (or the file itself): path → bytes and mtime. */
+/** Path → bytes and mtime, for every file under `target`. */
 function snapshot(target: string): Map<string, string> {
   const out = new Map<string, string>();
   const stat = (abs: string): string => `${fs.statSync(abs).mtimeMs}:${fs.readFileSync(abs).toString('base64')}`;
@@ -124,7 +124,7 @@ test('lint reports each kind of finding, grouped and sorted, with paths relative
       '',
     ].join('\n'),
   );
-  // The report is stdout; the builder's own chatter is not part of it.
+  // The report is stdout; the builder's chatter is not part of it.
   assert.ok(!/pandoc .* server ready|render cache|Skipped mermaid/.test(r.stdout), r.stdout);
 });
 

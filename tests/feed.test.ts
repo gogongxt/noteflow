@@ -1,5 +1,5 @@
-// The RSS feed: whole note bodies for the readers that show them, as content
-// that carries no code and resolves every URL by itself.
+// The RSS feed: whole note bodies as content:encoded — no code, every URL
+// absolute.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

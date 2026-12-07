@@ -1,6 +1,5 @@
 // The development preview's page reload (`serve.ts --dev`): what it adds to
-// the pages it serves, what it never writes into the output, and the event
-// stream that tells open pages a rebuild has landed.
+// served pages, never to the output, and the stream that announces a rebuild.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

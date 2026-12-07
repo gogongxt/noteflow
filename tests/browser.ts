@@ -1,5 +1,5 @@
-// Shared by the browser tests: a content tree built and served under the
-// preview's CSP, a headless Chromium, and tabs that record what goes wrong.
+// Shared by the browser tests: a site built and served under the preview's
+// CSP, a headless Chromium, and tabs that record what goes wrong.
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import path from 'node:path';
@@ -43,8 +43,7 @@ export interface ServedSite {
   stop: () => void;
 }
 
-/** Builds `content` (offline: no mermaid, no link fetch) and previews the
- *  result under production's CSP. */
+/** Builds `content` offline and previews the result under production's CSP. */
 export async function serveSite(content: string, config = 'site.config.mjs'): Promise<ServedSite> {
   const dist = tmpDir('browser-dist-');
   const build = await exited(
@@ -92,7 +91,7 @@ export interface Tab {
   errors: string[];
 }
 
-/** A fresh tab: light scheme, no motion, and a record of everything that goes wrong. */
+/** A fresh tab: light scheme, no motion, everything that goes wrong recorded. */
 export async function openTab(browser: Browser, viewport: { width: number; height: number } = { width: 1280, height: 800 }, opts: { hasTouch?: boolean; motion?: 'reduce' | 'no-preference' } = {}): Promise<Tab> {
   const page = await browser.newPage({ viewport, hasTouch: !!opts.hasTouch });
   await page.emulateMedia({ reducedMotion: opts.motion ?? 'reduce', colorScheme: 'light' });

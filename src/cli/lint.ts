@@ -1,6 +1,6 @@
-// Content lint for the author: what a build cannot say one page at a time —
-// missing descriptions, duplicate titles, orphan notes. Read-only like --check:
-// no output, no manifest, no abbrlinks written back. Exit 1 on any finding.
+// Content lint for the author: missing descriptions, duplicate titles,
+// orphan notes. Read-only like --check (no output, no manifest, no abbrlink
+// writes back); exit 1 on any finding.
 import path from 'node:path';
 import { ROOT } from '../core/config.ts';
 import { BuildError, log, nfc, parseArgs, runCli, toPosix, type CliArgs } from '../core/util.ts';
@@ -18,7 +18,6 @@ runCli(async () => {
 
 type Entry = { path: string; private: boolean };
 const byPath = (a: Entry, b: Entry): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
-/** Sorted, a private note marked as the one it is. */
 const listed = (entries: Entry[]): string[] => entries.sort(byPath).map((e) => e.path + (e.private ? '  (private)' : ''));
 
 async function lintSite({ args, root }: { args: CliArgs; root: string }): Promise<{ text: string; findings: number }> {
@@ -32,9 +31,8 @@ async function lintSite({ args, root }: { args: CliArgs; root: string }): Promis
   return lintReport(plan.pages, plan.privateItems, plan.realRoot);
 }
 
-/** The findings, grouped and sorted; every path is relative to the content
- *  root. An orphan has no inbound link from another public note's body:
- *  navigation (sidebar, subpage lists, breadcrumbs, the home list) never
+/** Grouped and sorted, paths relative to the content root. An orphan has no
+ *  inbound link from another public note's body — template navigation never
  *  counts, and a directory's own page is reached through the tree. */
 function lintReport(pages: Page[], privateItems: PrivateItem[], realRoot: string): { text: string; findings: number } {
   const groups: string[][] = [];

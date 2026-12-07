@@ -1,12 +1,11 @@
-// Watch mode against real filesystem events: a note replaced by atomic rename,
-// then edited in place, and a config file replaced then edited in place must
-// each trigger a rebuild. Linux's per-inode watch (fs.watch on a file, or a
-// recursive tree) silently follows the dead inode after the first replacement,
-// so those later saves produce no event — the regression this watcher prevents.
+// Watch mode against real filesystem events: an atomic rename, then an in-place
+// edit, of a note and of a config file must each trigger a rebuild. Linux's
+// per-inode watch silently follows the dead inode after a replacement, so the
+// later saves produce no event — the regression this watcher prevents.
 //
-// A step counts only if the watcher logs a *new* build after it, and the steps
-// drain until the watcher is quiet between them: a coalesced follow-up build
-// from the previous step would otherwise pick up the next step's content.
+// A step counts only if the watcher logs a new build after it, and the steps
+// wait for quiet between them: a coalesced follow-up from the previous step
+// would otherwise pick up the next step's content.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,14 +16,14 @@ import { cleanupTmpDirs, tmpDir } from './helpers.ts';
 import { PandocServer } from '../src/render/pandoc.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
-/** Generous enough for a debounce plus a CI-loaded build of two notes. */
+/** A debounce plus a CI-loaded build of two notes. */
 const REBUILD_MS = 10_000;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-/** A config file edited in place is also caught by the 5s mtime sweep, which is
- *  the only signal macOS gives for a child's content change. */
+/** A config file edited in place is caught only by the 5s mtime sweep — the
+ *  only signal macOS gives for a child's content change. */
 const CONFIG_INPLACE_MS = 15_000;
 const INITIAL_MS = 60_000;
-/** No new build for this long means any coalesced follow-up has run. */
+/** No new build for this long: any coalesced follow-up has run. */
 const QUIET_MS = 1200;
 
 after(() => cleanupTmpDirs());
@@ -83,8 +82,8 @@ interface Site {
   profileText(siteName: string): string;
 }
 
-/** Two notes — one with a highlighted code block, which is what a fresh pandoc
- *  server is slow to convert — and the files a watcher's builds write. */
+/** Two notes (one with a highlighted code block, what a fresh pandoc server is
+ *  slow to convert) and the files a watcher's builds write. */
 function site(): Site {
   const dir = tmpDir('watch-site-');
   const content = path.join(dir, 'content');
@@ -160,7 +159,7 @@ async function gone(pids: number[], ms = 3000): Promise<boolean> {
   return true;
 }
 
-// The watcher's processes are read from the process table: Linux only.
+// The watcher's processes come from the process table: Linux only.
 const LINUX = process.platform === 'linux';
 
 /** Child processes of `pid`: their pids and command lines. */
@@ -172,7 +171,7 @@ function childrenOf(pid: number): { pid: number; args: string }[] {
   });
 }
 
-/** The pandoc server the watcher keeps for all its rebuilds, and the holder that owns it. */
+/** The server the watcher keeps for its rebuilds, and the holder that owns it. */
 function sharedPandoc(w: Watcher): { holder: number; server: number; port: number } | undefined {
   const holder = childrenOf(w.pid).find((p) => p.args.includes('pandoc-host.ts'));
   const server = holder && childrenOf(holder.pid).find((p) => /^pandoc server/.test(p.args));
@@ -245,7 +244,7 @@ test('a shared server that dies is replaced: one that had been up a while by a r
     await quiet(w.log);
   };
   try {
-    // Dead while the first build runs, right after starting: not restarted by itself.
+    // Dead while the first build runs, right after starting: nothing restarts it.
     const t0 = Date.now();
     while (!readyLines(w.log()).length) {
       if (Date.now() - t0 > INITIAL_MS) throw new Error(`no first build:\n${w.log()}`);
@@ -259,12 +258,12 @@ test('a shared server that dies is replaced: one that had been up a while by a r
     assert.ok(/exited right after starting; the next save starts another/.test(w.log()), `a server was restarted by itself:\n${w.log()}`);
     assert.equal(sharedPandoc(w), undefined, 'a server was started with nothing to build');
 
-    // The next save starts one, and the builds after it use that.
+    // The next save starts one; the builds after it use that.
     await noteIs('NoteA');
     const second = sharedPandoc(w);
     assert.ok(second && second.server !== first.server, `no new server for the save:\n${w.log()}`);
 
-    // Dead once it had been up a while: restarted, and the build is not left to the next save.
+    // Dead after a while up: restarted, and the build is not left to the next save.
     await sleep(STABLE_MS);
     process.kill(second.server, 'SIGKILL');
     await nextBuild(w.log, rebuilds(w.log()), undefined, undefined, REBUILD_MS);

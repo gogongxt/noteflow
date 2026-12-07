@@ -1,6 +1,6 @@
 // The server behind serve.ts: its request rules over a real socket, the pure
-// helpers, the header table, and the feeds that keep a long-lived server on
-// the current config and build.
+// helpers, the header table, and the feeds that keep it on the current config
+// and build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

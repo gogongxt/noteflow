@@ -36,11 +36,10 @@ export interface PostprocessCtx {
   /** True when rel is inside (or is) a private subtree — pages and directories alike. */
   inPrivateSubtree?(rel: string): boolean;
   dirIndexHref?(relDir: string): string | null;
-  /** Public pages by trimmed title: what a `[[Title]]` link resolves against. */
+  /** What `[[Title]]` resolves against. */
   pagesByTitle?: ReadonlyMap<string, readonly Page[]>;
-  /** False on a page converted without the title-link reader — one that has
-   *  `[[x]](url)`, a link whose text is in brackets (see `hasBracketLinks`). A
-   *  `[[` left in its prose is then reported, not shipped as plain text. */
+  /** False on a page read without the title-link reader (see
+   *  `hasBracketLinks`): a `[[` left in its prose is then an error. */
   titleLinks?: boolean;
   /** The 1-based line of the source file holding `needle`, if it does. */
   lineOf?(needle: string): number | undefined;
@@ -51,8 +50,7 @@ export interface PostprocessCtx {
 export interface PostprocessResult {
   html: string;
   toc: TocItem[];
-  /** Hrefs of the site's pages the body links to, each once, without fragment
-   *  or query: the site's link graph, as the exact set rewriteLink resolved. */
+  /** The site's pages this body links to, as rewriteLink resolved them. */
   links: string[];
   /** Everything the page's CSP must cover, as the exact bytes the browser
    *  hashes: `<style>` bodies and style attribute values in `styles`; inline

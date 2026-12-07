@@ -25,7 +25,7 @@ export interface WorkerCtx {
   inlineStyles: Set<string>;
   inlineScripts: Set<string>;
   pageByRel: Map<string, Page>;
-  /** Public pages by trimmed title, for `[[Title]]` links. */
+  /** What `[[Title]]` resolves against. */
   byTitle: ReadonlyMap<string, readonly Page[]>;
   isPrivatePage: (rel: string) => boolean;
   inPrivateSubtree: (rel: string) => boolean;
@@ -61,8 +61,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
           continue;
         }
         html = res.html;
-        // `[[x]](url)`, a link whose text is in brackets, comes out of the
-        // title-link reader as a title link: the page is read again without it.
+        // `[[x]](url)` reads as a title link there: read the page again without it.
         if (hasBracketLinks(html)) {
           const plain = await w.pandoc.convert(page.content, { titleLinks: false });
           if (plain.error || plain.html == null) {

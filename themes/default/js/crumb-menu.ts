@@ -1,7 +1,6 @@
-// Breadcrumb menus. The build ships the breadcrumb row alone; a menu is built
-// from the sidebar tree the first time its trigger is used. This controller
-// alone opens, places and closes them, so no hover state can resize an open
-// panel while the pointer is inside it.
+// Breadcrumb menus: built from the sidebar tree when a trigger is first used.
+// One controller opens, places and closes them, so no hover state can resize an
+// open panel while the pointer is inside it.
 import { onNavigate } from "./spa.js";
 
 const GAP = 5;
@@ -37,9 +36,9 @@ function origin(): { x: number; y: number } {
   return { x: r.left, y: r.top };
 }
 
-/** Fresh with every page: soft navigation replaces the breadcrumb, and with it
- *  the menus built so far. The layer goes right after the row, under the glass
- *  header that is the panels' fixed containing block (origin()). */
+/** Fresh with every page: a soft navigation replaces the breadcrumb and the
+ *  menus built from it. The layer sits under the header, the panels' fixed
+ *  containing block (origin()). */
 function collect(): void {
   openChain = [];
   panels = new Map();
@@ -171,7 +170,7 @@ function levelOf(path: string[]): HTMLElement | null {
   return ul;
 }
 
-/** One menu row for a sidebar item, in the markup the build used to ship. */
+/** One menu row, in the markup the build used to ship. */
 function rowOf(item: Element, key: string, current: string | null, crumb: string | null): HTMLElement {
   const label = item.querySelector<HTMLElement>(".tree-link, .tree-label")!;
   const href = label instanceof HTMLAnchorElement ? label.getAttribute("href") : null;
@@ -195,9 +194,7 @@ function rowOf(item: Element, key: string, current: string | null, crumb: string
 }
 
 /** A trigger's key is `<crumb>.<path>`: its menu lists the children of the
- *  sidebar node at <path>, and a row with children extends the path. The rows
- *  are read off the sidebar's own items, as the build once shipped them: its
- *  current link is the page, and a breadcrumb row is marked in its own menu. */
+ *  sidebar node at <path>, and a row with children extends the path. */
 function build(trigger: HTMLElement, key: string): Panel | null {
   const level = levelOf(key.split(".").slice(1));
   if (!level || !layer) return null;
@@ -219,8 +216,8 @@ function build(trigger: HTMLElement, key: string): Panel | null {
   };
 }
 
-/** The menu a trigger opens, built on first use. Without a sidebar tree to
- *  build it from there is none: the crumb stays what its markup says. */
+/** The menu a trigger opens, built on first use; without a sidebar tree to
+ *  build it from, there is none. */
 function panelOf(trigger: HTMLElement | null): Panel | null {
   const key = trigger?.dataset.crumbKey;
   if (!trigger || !key || !layer) return null;

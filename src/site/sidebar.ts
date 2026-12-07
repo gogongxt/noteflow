@@ -1,4 +1,3 @@
-// Sidebar tree and breadcrumbs.
 import { esc } from '../core/util.ts';
 import type { Page, SidebarItem } from '../core/types.ts';
 import type { SiteCtx } from './layout.ts';
@@ -82,13 +81,13 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
 export interface Crumb {
   title: string;
   href?: string | null;
-  /** The level the crumb sits on: the menu it opens lists that level. */
+  /** The sidebar level this crumb's menu lists. */
   level?: SidebarItem[];
   current?: boolean;
 }
 
-/** Where `level` sits in the sidebar tree, as the index path of the node whose
- *  children it is ('' for the top level); null when it is not a level of `items`. */
+/** The index path of the node whose children are `level` ('' for the top
+ *  level); null when `items` has no such level. */
 function levelPath(items: SidebarItem[], level: SidebarItem[], prefix = ''): string | null {
   if (items === level) return prefix;
   for (let i = 0; i < items.length; i++) {
@@ -98,10 +97,9 @@ function levelPath(items: SidebarItem[], level: SidebarItem[], prefix = ''): str
   return null;
 }
 
-/** The breadcrumb row alone: a crumb with a level behind it is a menu trigger,
- *  keyed `<crumb>.<level path>`. The client (js/crumb-menu.ts) builds each menu
- *  from that part of the sidebar tree when it first opens; its rows with
- *  children extend the path. */
+/** The breadcrumb row alone. A crumb with a level behind it is a menu trigger
+ *  keyed `<crumb>.<level path>`; the client (js/crumb-menu.ts) builds the menu
+ *  from that part of the sidebar tree when it first opens. */
 export function breadcrumbs(ctx: SiteCtx, items: Crumb[]): string {
   const all: Crumb[] = [{ title: ctx.t.home, href: siteUrl(ctx.site, '/'), level: ctx.sidebar }, ...items];
   const lis = all.map((c, i) => {

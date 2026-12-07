@@ -1,8 +1,7 @@
-// The theme's layout breakpoints exist in two places CSS cannot unify: media
-// queries in the stylesheets (custom properties do not resolve inside them)
-// and matchMedia calls in the scripts. This file pins both to the one list in
-// themes/default/js/breakpoints.ts, so a width nobody named — or a named step
-// drifted against the CSS — fails the suite instead of one window width.
+// The theme's breakpoints live in two places CSS cannot unify: media queries
+// in the stylesheets and matchMedia calls in the scripts. This file pins both
+// to the one list in themes/default/js/breakpoints.ts, so a width nobody named,
+// or a step drifted against the CSS, fails the suite instead of one width.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -69,9 +68,8 @@ test('every width query the module exports derives from a named step', () => {
 
 test('every width in a CSS media query is a named step, with max queries at step − 0.02px', () => {
   const queries = cssWidthQueries();
-  // Where a step also has a min query, its max twin must sit 0.02 below. A
-  // step with no min twin (480, whose phone rules are max-only) may use the
-  // bare number: the gap exists only to keep twins apart.
+  // A step with a min query needs its max twin at step − 0.02; one whose
+  // rules are max-only (480) may use the bare number.
   const withMinTwin = new Set(queries.filter((q) => q.kind === 'min').map((q) => Number(q.raw)));
   for (const q of queries) {
     const ok =

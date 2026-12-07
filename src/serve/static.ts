@@ -1,5 +1,4 @@
-// The server behind `serve.ts`: a built dist/ answered over plain http with
-// production's security headers and cache policy.
+// Serves a built dist/ over plain http with production's headers and cache policy.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -13,10 +12,10 @@ import type { Reload } from './reload.ts';
 import { ATTACHMENT_TYPES } from '../render/attachments.ts';
 
 export interface StaticSite {
-  /** dist/ as it was given: the lexical escape check runs against it. */
+  /** As given: the lexical escape check runs against it. */
   root: string;
-  /** Where root really lives (it may be a symlink): the realpath check runs
-   *  against it, so a link inside dist/ cannot reach outside it. */
+  /** Where root really lives (it may be a symlink), so a link inside dist/
+   *  cannot reach outside it. */
   realRoot: string;
   config: () => Promise<AppConfig>;
   cspHashes: () => CspHashes;
@@ -84,9 +83,8 @@ export function legacyPostRedirect(url: string, base: string): string | null {
 
 const NO_REDIRECTS = new Map<string, string>();
 
-/** The redirect table's answer for a base-stripped request path, the query
- *  kept (joined with & when the target brings its own). Keys are normalized
- *  site paths — no base, no trailing slash — as the build writes them. */
+/** The redirect table's answer for a base-stripped path, the query kept.
+ *  Keys are normalized site paths, as the build writes them. */
 export function redirectLocation(table: ReadonlyMap<string, string>, rawPath: string, search: string): string | null {
   const key = nfc(decodeURIComponentSafe(rawPath).replace(/\/+$/, ''));
   const target = table.get(key);

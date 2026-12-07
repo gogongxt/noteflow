@@ -38,9 +38,8 @@ export function readingOrder(sidebar: SidebarItem[], pageByRel: ReadonlyMap<stri
   return out;
 }
 
-/** Fill every page's `backlinks` from the pages whose body links to it,
- *  newest first. Only public pages are converted, so a private note is never
- *  among them; a page linking to itself is not its own backlink. */
+/** Fill every page's `backlinks`, newest first. Only public pages are
+ *  converted, so a private note is never among them. */
 export function indexBacklinks(pages: Page[]): void {
   const byHref = new Map(pages.map((p) => [p.href, p]));
   for (const p of pages) p.backlinks = [];

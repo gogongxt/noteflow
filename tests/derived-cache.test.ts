@@ -1,7 +1,6 @@
-// The derived cache (src/build/derived-cache.ts): what the build computes from
-// finished output — the audit of one file, a page's search documents — is kept
-// from one build to the next under a hash of everything it depends on, and is
-// never trusted beyond that.
+// The derived cache (src/build/derived-cache.ts): results computed from output
+// bytes are kept under a hash of everything they depend on, and trusted only
+// as far as that.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -20,7 +19,6 @@ after(() => cleanupTmpDirs());
 
 const REPO = path.resolve(import.meta.dirname, '..');
 
-// ---- the audit ---------------------------------------------------------------
 
 const SECRET = 'Secret plan for the merger';
 const PAGE = 'posts/aaaa1111/index.html';
@@ -67,7 +65,7 @@ const URL = 'https://example.com/noteflow';
 const page = (abbrlink: string): Page => ({ abbrlink } as Page);
 const privatePage = (relPath: string, title: string): PrivateItem => ({ kind: 'page', absPath: '', relPath, title, abbrlink: 'deadbeef' });
 
-/** What must not differ between an audit that kept results and one that computed all of them. */
+/** A kept audit must be indistinguishable from a computed one. */
 const outcome = (r: ReturnType<typeof runAuditDetailed>) => ({
   findings: r.findings,
   inlineStyles: r.inlineStyles,
@@ -180,7 +178,7 @@ test('whether a link still resolves is decided on every build, against the tree 
   assert.deepEqual(resolved.findings, []);
   assert.equal(resolved.reused, resolved.parsed - 1, 'the new document alone is parsed');
 
-  // What a kept result does depend on is a new context: a private note added since…
+  // A kept result does depend on the context: a private note added since…
   const sealed = runAuditDetailed({ ...input, privateItems: [privatePage('vault/palmtree', 'Palmtree hammer initiative')], memo: store(dir) });
   assert.equal(sealed.reused, 0);
   assert.deepEqual(sealed.findings.map((f) => f.msg), ['private content probe (title) found in output']);
@@ -244,7 +242,6 @@ test('flush forgets what the build did not use, and a value outside its shape is
   assert.equal(third.remember('page', 'b', isString, () => 'again'), 'again', 'b was not used by the build before');
 });
 
-// ---- search ------------------------------------------------------------------
 
 function noteOf(fields: Partial<Page> = {}): Page {
   return {
@@ -297,7 +294,6 @@ test("a page's search documents are kept under a hash of everything they are com
   assert.notEqual(elsewhere, expected);
 });
 
-// ---- the build ---------------------------------------------------------------
 
 interface Result {
   status: number;
@@ -325,11 +321,11 @@ function site(dir: string): { profile: string; content: string; out: string; cac
   return s;
 }
 
-/** With its date: a note without one has a date written in by the first build, which is not what these builds are about. */
+/** Dated, so no build has to write one in — that is not what these builds are about. */
 const note = (title: string, abbr: string, body: string, date: string): string =>
   `---\ntitle: ${JSON.stringify(title)}\nabbrlink: "${abbr}"\ndate: ${date}\n---\n\n${body}\n`;
 
-/** The same site with its own output and caches: a build to compare against, sharing no store. */
+/** The same site with its own output and caches: shares no store. */
 function twin(s: ReturnType<typeof site>, dir: string): ReturnType<typeof site> {
   const t = { ...s, profile: path.join(dir, 'site.config.mjs'), out: path.join(dir, 'out'), cache: path.join(dir, 'cache'), manifest: path.join(dir, 'manifest.json'), links: path.join(dir, 'links') };
   const text = fs.readFileSync(s.profile, 'utf8');
@@ -338,7 +334,7 @@ function twin(s: ReturnType<typeof site>, dir: string): ReturnType<typeof site> 
   return t;
 }
 
-/** A reproducible build: two of them write the same bytes, as two builds seconds apart would not. */
+/** Reproducible, so two builds write the same bytes. */
 const build = (s: ReturnType<typeof site>, out = s.out, extra: string[] = []): Result =>
   run('src/cli/build.ts', ['--config', s.profile, '--out', out, '--manifest', s.manifest, '--reproducible', '--skip-mermaid', '--no-link-fetch', '--link-cache', s.links, ...extra]);
 
@@ -395,7 +391,6 @@ test('a rebuild keeps what did not change, writes the output a build that keeps 
   assert.deepEqual(bytesOf(store), passed, 'and leaves it alone');
   const before = bytesOf(s.out);
 
-  // The ordinary rebuild, one note edited.
   writeFile(s.content, 'b.md', note('B', 'a0000002', 'Second note, revised to say more.', '2026-01-03'));
   const edited = build(s);
   assert.equal(edited.status, 0, edited.stdout + edited.stderr);
@@ -414,7 +409,6 @@ test('a rebuild keeps what did not change, writes the output a build that keeps 
   assert.deepEqual(bytesOf(store), afterEdit, 'a build that fails writes nothing');
 });
 
-// ---- pandoc ------------------------------------------------------------------
 
 test('a pandoc that is missing, too old, without the server, or gone at once is named as such', async () => {
   const fake = (script: string): string => {

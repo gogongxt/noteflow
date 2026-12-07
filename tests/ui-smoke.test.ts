@@ -1,7 +1,7 @@
-// Browser smoke tests for the features the theme ships on every page: search,
-// the table of contents, code-block chrome and the image viewer. One feature
-// per test on its own tab, asserting what the reader sees (DOM, focus, scroll)
-// and that nothing errors on the console or trips the CSP.
+// Browser smoke tests for the features on every page (search, the table of
+// contents, code-block chrome, the image viewer): one test per feature on its
+// own tab, asserting what the reader sees, and that nothing errors on the
+// console or trips the CSP.
 import { test, suite, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,9 +11,8 @@ import { REPO, NO_CHROMIUM, launchBrowser, openTab, serveSite, settled, type Ser
 import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
 
 suite('ui smoke', { skip: NO_CHROMIUM }, () => {
-  // The smoke note: unique words for search, headings for the TOC rail, and
-  // code blocks for the copy/fold chrome (one short, two long enough to fold,
-  // the last one line-numbered so deep links land inside it).
+  // The smoke note: unique words for search, headings for the TOC rail, one
+  // short and two folding code blocks, the last line-numbered (deep links).
   const SMOKE = '/posts/dddd0001';
   const IMAGES = '/posts/c53c7429';
   let base: string;
@@ -168,7 +167,7 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
   });
 
   test('toc: an entry scrolls its heading under the header and lights it; the phone drawer closes on an entry tap', async () => {
-    // Desktop: the rail lists the page's sections; clicking one lands it.
+    // The rail lists the sections; clicking one lands it.
     {
       const { page, errors } = await smokeTab({ width: 1280, height: 800 });
       assert.deepEqual(
@@ -195,7 +194,7 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
       assert.deepEqual(errors, []);
     }
 
-    // Phone: #toc-btn opens the rail as a drawer; an entry tap closes it.
+    // #toc-btn opens the rail as a drawer; an entry tap closes it.
     {
       const { page, errors } = await smokeTab({ width: 390, height: 844 });
       await page.locator('#toc-btn').click();
@@ -302,7 +301,7 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
     assert.equal(await viewerOpen(), false, 'Escape closes it');
     assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(s), bodyImage), true, 'focus returns to the image');
 
-    // A finished close swallows the next click for a moment; let it pass.
+    // A finished close swallows the next click for a moment.
     await page.waitForTimeout(450);
     await page.evaluate((s) => document.querySelector<HTMLImageElement>(s)!.click(), bodyImage);
     await page.waitForFunction(() => !(document.querySelector('.mv') as HTMLElement)!.hidden);

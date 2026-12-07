@@ -19,7 +19,7 @@ function rfc822(dateStr: unknown): string | null {
   return dt.toUTCString();
 }
 
-/** `DerivedCache.of('page')`: what keeps a note's full text from one build to the next. */
+/** `DerivedCache.of('page')`: keeps a note's full text between builds. */
 type Remember = <T>(key: string, valid: (x: unknown) => x is T, compute: () => T) => T;
 
 export function renderFeed(ctx: SiteCtx, memo?: Remember): string {
@@ -63,8 +63,8 @@ export function renderFeed(ctx: SiteCtx, memo?: Remember): string {
 
 const isText = (x: unknown): x is string => typeof x === 'string';
 
-/** Kept while the page, its address and the site are the same: parsing the
- *  note is the feed's whole cost, and the address of every URL in it is these. */
+/** Kept while the page, its address and the site are the same — the inputs
+ *  every URL in the text is derived from. */
 function fullText(p: Page, site: SiteConfig, link: string, memo?: Remember): string {
   const compute = (): string => feedBody(p.html, site, link);
   if (!memo) return compute();

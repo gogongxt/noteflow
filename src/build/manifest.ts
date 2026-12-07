@@ -1,5 +1,5 @@
-// The closing stage: audit the written tree, then write the manifest (repo
-// root) and the CSP hash copy inside dist/ that serve.ts reads.
+// Audit the written tree, then write the manifest (repo root) and the CSP
+// hash copy inside dist/ that serve.ts reads.
 import path from 'node:path';
 import { BuildError, log } from '../core/util.ts';
 import { runAuditDetailed } from './audit.ts';
@@ -15,7 +15,7 @@ export interface ManifestInput {
   privateItems: PrivateItem[];
   cfg: AppConfig;
   skipAudit: boolean;
-  /** The build's kept results: an output file whose bytes and context a previous build audited is not parsed again. */
+  /** Kept audit results (src/build/derived-cache.ts). */
   memo?: DerivedCache;
   counts: { published: number; assets: number; searchDocs: number };
   buildTime: Date;
@@ -24,9 +24,8 @@ export interface ManifestInput {
    *  written output and refuses anything this list does not cover. */
   scriptHashes: string[];
   styleHashes: string[];
-  /** Content-rel paths whose frontmatter this build wrote a pin into (abbrlink,
-   *  and a date when the note had none) — the sync daemon commits exactly
-   *  these files back to the notes remote. */
+  /** Content-rel paths the build wrote frontmatter into (abbrlink, a missing
+   *  date): exactly what the sync daemon commits back to the notes remote. */
   abbrlinkWrites: string[];
 }
 
@@ -35,8 +34,8 @@ export interface FinishedBuild {
 }
 
 export function finishBuild(input: ManifestInput, manifestFile: string): FinishedBuild {
-  // --skip-audit only waives the "style hashes are complete" claim (gen-nginx
-  // refuses such a manifest); private-content and link findings always fail.
+  // --skip-audit waives only the hash-completeness check below: gen-nginx
+  // refuses such a manifest, and content and link findings still fail here.
   const audit = runAuditDetailed({ dist: input.dist, pages: input.pages, privateItems: input.privateItems, cfg: input.cfg, memo: input.memo });
   log.info(`  audit: ${audit.parsed} documents parsed, ${audit.reused} of them kept from the last audited build`);
   if (audit.findings.length) {
@@ -47,11 +46,8 @@ export function finishBuild(input: ManifestInput, manifestFile: string): Finishe
   }
   const styleHashes = input.styleHashes;
   if (!input.skipAudit) {
-    // The CSP hashes are the execution boundary; the audit proves they close
-    // over the written tree. It re-hashes every inline style/script/handler it
-    // finds and refuses any the build published no hash for — a guard for
-    // stages that run after the page set was fixed, since those are the only
-    // ones that could add code the CSP does not cover.
+    // Hashes are the execution boundary, so they must close over the written
+    // tree: every inline style/script/handler in it needs a published hash.
     const unclosed = (seen: string[], hashed: readonly string[], what: string): void => {
       const known = new Set(hashed);
       const unknown = [...new Set(seen.map(cspHash))].filter((h) => !known.has(h));
@@ -76,7 +72,7 @@ export function finishBuild(input: ManifestInput, manifestFile: string): Finishe
     contentHash: hashContent(input.contentRoot),
     distHash: hashDist(input.dist),
     abbrlinkWrites: input.abbrlinkWrites,
-    // --skip-audit style hashes are incomplete; gen-nginx must refuse them.
+    // gen-nginx refuses a manifest whose hashes are incomplete.
     audited: !input.skipAudit,
     csp: {
       inlineScriptHashes: [...new Set(input.scriptHashes)],

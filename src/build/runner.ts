@@ -1,13 +1,12 @@
-// Build child processes: a crash cannot poison the parent, and config edits
-// take effect because every build re-reads them. Single-flight: requests
-// arriving while a build runs coalesce into one follow-up.
+// Builds run as child processes: a crash cannot poison the caller, and a config
+// edit takes effect because every build re-reads it. Single-flight: requests
+// arriving during a build coalesce into one follow-up.
 import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 
 export interface BuildOpts {
   args: string[];
   cwd: string;
-  /** Added to every build's environment. */
   env?: Record<string, string>;
 }
 
@@ -37,7 +36,6 @@ export class BuildRunner {
     return this.child !== null;
   }
 
-  /** What every build to come is spawned with, beyond this process's environment. */
   set env(env: Record<string, string> | undefined) {
     this.opts.env = env;
   }
@@ -71,13 +69,12 @@ export class BuildRunner {
         this.go();
       }
     };
-    // A spawn failure (ENOENT) fires 'error' without any 'exit'.
+    // A spawn failure (ENOENT) emits 'error', never 'exit'.
     child.on('exit', (code) => finish(code ?? 1));
     child.on('error', () => finish(1));
   }
 }
 
-/** One-shot build; resolves the child's exit code. */
 export function runBuildChild(opts: BuildOpts): Promise<number> {
   const child = spawnBuild(opts);
   return new Promise((resolve) => {

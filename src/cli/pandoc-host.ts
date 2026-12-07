@@ -1,11 +1,10 @@
-// Holder of the watcher's pandoc server (startPandocHost in
-// src/render/pandoc.ts): a child of the watcher, so the server lives exactly
-// as long as the watcher — their channel closes when the watcher goes, by
-// SIGKILL too.
+// Holds the watcher's pandoc server (startPandocHost, src/render/pandoc.ts) as
+// a child of the watcher: their IPC channel closes when the watcher goes, even
+// by SIGKILL, and the server stops with it.
 import { PandocServer } from '../render/pandoc.ts';
 
 const server = new PandocServer();
-// Registered before the start: a watcher that goes meanwhile takes the server along.
+// Before the start: a watcher that goes meanwhile still takes the server along.
 process.on('disconnect', () => {
   server.stop();
   process.exit(0);

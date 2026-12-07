@@ -39,8 +39,7 @@ const openPanels = (page: Page): Promise<OpenPanel[]> =>
     })),
   );
 
-/** The sidebar's list under the node at `path` ("" is the top level), as a
- *  menu must list it: each item's own label, and its href when it is a link. */
+/** What a menu at `path` ("" = top level) must list: labels and hrefs. */
 const sidebarLevel = (page: Page, at: string): Promise<Row[]> =>
   page.evaluate((p) => {
     let ul = document.querySelector('#sidebar .tree');
@@ -89,7 +88,6 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
   before(async () => {
     const content = tmpDir('crumbs-content-');
     fs.cpSync(path.join(REPO, 'tests/fixtures/content'), content, { recursive: true });
-    // Top level: Knowledge base, tech, toolchain, articles, platform.
     const note = (rel: string, title: string, abbrlink: string): string =>
       writeFile(content, `platform/${rel}`, `---\ntitle: ${title}\nabbrlink: "${abbrlink}"\n---\n\nNotes on ${title.toLowerCase()}.\n`);
     note('index.md', 'Platform infrastructure and reliability notes', 'cccc0001');
@@ -133,7 +131,7 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
     assert.deepEqual(panels.map((p) => p.side), ['right', 'right', 'right']);
     assert.deepEqual(panels[0].marks, ['crumb:Tech notes'], 'the crumb that opened the menu is marked in it');
     assert.deepEqual(panels.slice(1).map((p) => p.marks), [[], []], 'a nested menu marks nothing');
-    // Each menu sits beside the one that opened it, never on top of it.
+    // Each menu sits beside the one that opened it, never on top.
     assert.ok(panels[1].box[0] >= panels[0].box[0] + panels[0].box[2] - 1 && panels[2].box[0] >= panels[1].box[0] + panels[1].box[2] - 1, JSON.stringify(panels.map((p) => p.box)));
     assert.deepEqual(await expanded(page), ['1', '1.2', '1.2.1'], 'exactly the triggers of the open chain report aria-expanded');
     assert.equal(await built(page), 3, 'only the menus that were used are built');
@@ -146,7 +144,7 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
     assertListsLevel(panels[0], await sidebarLevel(page, '1.0.2'), 'the current page');
     assert.deepEqual(panels[0].marks, ['current:Level 4']);
     assert.equal(await page.evaluate((s) => document.querySelector(s)!.getAttribute('aria-current'), row('4.1.0.2', 1)), 'page');
-    // The menu of a directory crumb without a page marks nothing: it has no link to be known by.
+    // A directory crumb without a page marks nothing: it has no link to be known by.
     await hover(page, crumb(4), ['3.1.0']);
     assert.deepEqual((await openPanels(page))[0].marks, []);
     assert.deepEqual(await expanded(page), ['3.1.0']);
@@ -193,8 +191,7 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
     await page.keyboard.press('Shift+Tab');
     assert.equal(await page.evaluate(() => document.activeElement!.textContent), 'deep', 'and Shift+Tab steps back out');
     assert.deepEqual(await expanded(page), ['3.1.0'], 'nothing below the crumb\'s own menu stays open');
-    // A directory row without a page is a plain span, as the build always shipped
-    // it: Tab passes it by and leaves the menu, as from any last row.
+    // A row without a page is a plain span: Tab passes it by and leaves the menu.
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
@@ -214,8 +211,8 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
   });
 
   test('keyboard: Tab walks a crumb into its menu, on through directory rows into nested ones, and back', async () => {
-    // Without reduced motion: under it the theme gives every element a
-    // 0.01ms transition, and a menu shown by the keypress is not focusable in the same instant.
+    // Without reduced motion: under it a menu shown by the keypress is not
+    // focusable in the same instant.
     const { page, errors } = await openTab(browser, { width: 1600, height: 900 }, { motion: 'no-preference' });
     await page.goto(site.base + LEVEL4, { waitUntil: 'load' });
     await settled(page);

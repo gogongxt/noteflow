@@ -1,7 +1,5 @@
-// The output audit: it re-reads the tree that was written and refuses what must
-// not ship — private content, code the CSP does not cover, dead and dangerous
-// links. Attribute checks must parse the HTML: code samples legitimately
-// contain strings like "javascript:".
+// Attribute checks must parse the HTML: code samples legitimately contain
+// strings like "javascript:".
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +22,6 @@ interface Finding {
 
 export interface AuditResult {
   findings: Finding[];
-  /** The html/xml/json output files the audit parsed. */
   parsed: number;
   /** Parsed files whose bytes and context a previous build already audited. */
   reused: number;
@@ -40,8 +37,6 @@ export interface AuditInput {
   pages: Page[];
   privateItems: PrivateItem[];
   cfg: AppConfig;
-  /** What a previous build found, file by file (the build's DerivedCache).
-   *  Without it every file is audited. */
   memo?: DerivedCache;
 }
 
@@ -51,8 +46,8 @@ interface AuditCtx {
   cspMeta: boolean;
   siteHost: string;
   base: string;
-  /** Every output file, dist-relative: an internal link must resolve to one.
-   *  Not part of the memo's context — see runAuditDetailed. */
+  /** Every output file, dist-relative. Not part of the memo's scope: link
+   *  liveness is decided against the tree as it is now. */
   exists: Set<string>;
   titles: string[];
   paths: string[];
@@ -67,14 +62,13 @@ interface AuditPlan {
   after: Finding[];
 }
 
-/** One file: what the probes and the markup checks found, and the code the CSP
- *  must cover — what the memo keeps for as long as the file does not change. */
+/** One file's findings and CSP inputs — what the memo keeps while the file's
+ *  bytes do not change. */
 interface FileAudit {
   rel: string;
   probes: Finding[];
   html: Finding[];
-  /** The site's own addresses the document links to. Whether each resolves is
-   *  decided when the findings are assembled, against the tree as it is now. */
+  /** Internal links; whether each resolves is decided at assembly time. */
   links: { url: string; path: string }[];
   inlineStyles: string[];
   inlineScripts: string[];
@@ -96,12 +90,10 @@ const URL_ATTRS: Record<string, string[]> = {
 
 const PROBE_FILE = /\.(?:html|xml|json)$/;
 
-/** The whole audit. A parsed file's result is a pure function of its bytes, its
- *  path and the context below, so it is kept in the memo under a hash of just
- *  that: a rebuild parses only the documents that changed. The tree-level
- *  findings, whether each internal link still resolves, and the context itself
- *  are recomputed every time — and a context that differs voids every kept
- *  result, so a title that became private is looked for in every document. */
+/** A parsed file's result is a pure function of its bytes, its path and the
+ *  audit context, so it is kept in the memo under a hash of exactly those. A
+ *  context that differs voids every kept result, so a title that became private
+ *  is looked for again in every document. */
 export function runAuditDetailed(input: AuditInput): AuditResult {
   const plan = planAudit(input);
   const { memo } = input;
@@ -122,8 +114,7 @@ export function runAuditDetailed(input: AuditInput): AuditResult {
   return { ...assembleAudit(plan, reports), parsed: plan.targets.length, reused: plan.targets.length - computed };
 }
 
-/** A kept result is trusted only in the shape the audit produces, and only as
- *  the result of the file it was stored under. */
+/** A kept result is trusted only in the audit's shape, and only under its own file. */
 function isFileAudit(x: unknown, rel: string): x is FileAudit {
   if (!x || typeof x !== 'object' || (x as { rel?: unknown }).rel !== rel) return false;
   const r = x as Record<string, unknown>;
@@ -135,7 +126,6 @@ function isFileAudit(x: unknown, rel: string): x is FileAudit {
   return findings(r.probes) && findings(r.html) && links(r.links) && strings(r.inlineStyles) && strings(r.inlineScripts) && strings(r.inlineHandlers);
 }
 
-/** The tree-level checks, plus what every per-file check needs. */
 function planAudit(input: AuditInput): AuditPlan {
   const dist = input.dist;
   const files = walkFiles(dist);
@@ -178,7 +168,6 @@ function planAudit(input: AuditInput): AuditPlan {
   };
 }
 
-/** The private-content probes of one file and, for a page, its markup checks. */
 function auditFile(raw: string, rel: string, ctx: AuditCtx): FileAudit {
   const out: FileAudit = { rel, probes: [], html: [], links: [], inlineStyles: [], inlineScripts: [], inlineHandlers: [] };
   const decoded = decodeEntities(decodeJsonEscapes(raw).normalize('NFC'));
@@ -201,8 +190,6 @@ function auditFile(raw: string, rel: string, ctx: AuditCtx): FileAudit {
   return out;
 }
 
-/** Findings and CSP inputs in the audit's order: tree, then per file (probes,
- *  markup, dead links), then tree again. */
 function assembleAudit(plan: AuditPlan, reports: FileAudit[]): Omit<AuditResult, 'parsed' | 'reused'> {
   const inlineStyles = new Set<string>();
   const inlineScripts = new Set<string>();

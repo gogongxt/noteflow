@@ -1,7 +1,6 @@
-// The redirects table: the shape rules the config reader enforces (naming the
-// file), the target rules the build enforces against its own outputs, the
-// forwarding pages and redirects.json it writes, the preview server's 301s,
-// gen-nginx's location blocks, and both arrival paths in a real browser.
+// The redirects table end to end: the rules the config reader and the build
+// enforce, the pages written for header-less hosts, the preview server's 301s,
+// gen-nginx's blocks, and both ways an old URL reaches its target in a browser.
 import { test, suite, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,12 +20,11 @@ import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const NOTES = path.join(REPO, 'tests/fixtures/content');
-/** articles/post-1.md of the fixture: a public page every table can point at. */
+/** articles/post-1.md of the fixture: a public page to point at. */
 const POST1 = '/posts/d1b06489';
 
-// ---------------------------------------------------------------- shape ----
 
-/** A throwaway project root whose base config sets exactly this table. */
+/** A throwaway project root whose config sets exactly this table. */
 function shapeRoot(table: string | null): string {
   const root = tmpDir('nf-redir-shape-');
   const redirects = table === null ? '' : `  redirects: ${table},\n`;
@@ -35,7 +33,7 @@ function shapeRoot(table: string | null): string {
   return root;
 }
 
-/** null when the table loads; otherwise the build-stopping message. */
+/** null when the table loads, else the message that stops the build. */
 async function loadsWith(table: string | null): Promise<string | null> {
   try {
     await loadConfig(undefined, undefined, shapeRoot(table));
@@ -80,7 +78,6 @@ test('a malformed table fails the build, naming the config file and the key', as
   }
 });
 
-// ------------------------------------------------------------- resolve ----
 
 const unitCfg = (over: Record<string, unknown> = {}): AppConfig =>
   ({ url: 'https://example.com', siteName: 's', postPattern: '/posts/{abbrlink}', ...over }) as unknown as AppConfig;
@@ -143,7 +140,6 @@ suite('resolveRedirects: every target is checked against what the build writes',
   });
 });
 
-// --------------------------------------------------------------- build ----
 
 let content: string;
 let manifestSeq = 0;
@@ -156,7 +152,7 @@ function writeConfig(name: string, redirects: string, over: Record<string, strin
   return writeFile(dir, name, `export default {\n${fields}  redirects: ${redirects},\n};\n`);
 }
 
-/** A real build of the fixture tree under this table; never touches the network. */
+/** A real build of the fixture tree under this table, offline. */
 function build(config: string, out: string): Promise<{ status: number | null; stderr: string }> {
   const manifest = path.join(tmpDir('nf-redir-manifest-'), `${manifestSeq++}.json`);
   return new Promise((resolve) => {
@@ -244,7 +240,6 @@ suite('the build', () => {
   });
 });
 
-// -------------------------------------------------------------- server ----
 
 let clock = Date.now();
 /** Rewrite with an mtime no earlier rewrite used: the feed keys on mtime alone. */
@@ -341,7 +336,6 @@ suite('the preview server', () => {
   });
 });
 
-// ----------------------------------------------------------- gen-nginx ----
 
 suite('gen-nginx', () => {
   const manifest = (): string =>
@@ -386,12 +380,11 @@ suite('gen-nginx', () => {
   });
 });
 
-// ------------------------------------------------------------- browser ----
 
 suite('redirects in a real browser', { skip: NO_CHROMIUM }, () => {
   let site: ServedSite;
   let browser: Browser;
-  /** A host with no redirect engine: files, nothing else — the meta refresh path. */
+  /** A host with no redirect engine: the meta refresh path. */
   let plainAt: string;
   let plainServer: Server;
 

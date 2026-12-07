@@ -1,6 +1,6 @@
-// What the long-lived server re-reads as the files behind it change: the
-// config stack and the build's CSP hashes. Both are probed by mtime, never
-// parsed per request, and both keep their last good value when a file breaks.
+// What the long-lived server re-reads as the files behind it change (the
+// config, the build's CSP hashes, the redirect table): probed by mtime, never
+// parsed per request, and the last good value survives a broken file.
 import fs from 'node:fs';
 import type { AppConfig } from '../core/config.ts';
 import { hashesOf, type CspHashes } from '../core/csp.ts';
@@ -41,8 +41,8 @@ export function configFeed(initial: AppConfig, files: (cfg: AppConfig) => string
 
 const NONE: CspHashes = { script: [], style: [] };
 
-/** The hashes of the build in the served root, read from the first of
- *  `sources()` that exists (dist/build-info.json, else the manifest). */
+/** The hashes of the build in the served root, from the first of `sources()`
+ *  that exists (dist/build-info.json, else the manifest). */
 export function hashFeed(sources: () => string[]): () => CspHashes {
   let lastGood: CspHashes = NONE;
   let key = '';
@@ -65,9 +65,8 @@ export function hashFeed(sources: () => string[]): () => CspHashes {
   };
 }
 
-/** The build's redirect table (dist/redirects.json). A missing file is an
- *  empty table — the build writes none when the config has none — while a
- *  broken one keeps the last good, like the other feeds. */
+/** The build's redirect table (dist/redirects.json); a missing file is an
+ *  empty table. */
 export function redirectsFeed(file: () => string): () => Map<string, string> {
   let lastGood = new Map<string, string>();
   let key = '\0missing';

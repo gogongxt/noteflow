@@ -49,7 +49,7 @@ function linkTexts(html: string): string[] {
   return [...html.matchAll(/<li><a href="[^"]+">([^<]*)<\/a><\/li>/g)].map((m) => m[1]);
 }
 
-/** Nine notes linking to the target, each in another spelling. */
+/** Nine notes linking to the target, in every spelling. */
 function linkedTree(): string {
   const root = tmpDir('bl-content-');
   write(root, 'target/index.md', note('Target', TARGET, 'The page everything links to.'));
@@ -79,10 +79,9 @@ test('a linked note lists its linkers: newest first, ties by title, undated last
   const details = nav.slice(nav.indexOf('<details'));
   assert.match(details, /^<details class="backlinks-more">\n<summary>1 more<\/summary>\n<ul class="backlink-list">\n<li><a href="\/posts\/bb00000a">Undated linker<\/a><\/li>\n<\/ul>\n<\/details>\n<\/nav>$/);
   assert.ok(!/<summary[^>]*open/.test(nav), 'the rest ships collapsed, with no script');
-  // Each entry is a link to the linking note.
   assert.ok(nav.includes('<li><a href="/posts/bb000002">New linker</a></li>'));
 
-  // A rebuild takes every page from the render cache: the graph must come with it.
+  // Every page comes from the render cache on a rebuild: the graph must come with it.
   const out2 = tmpDir('bl-out2-');
   const again = build(root, out2);
   assert.equal(again.status, 0, again.stdout + again.stderr);
@@ -102,7 +101,6 @@ test('eight linkers fit without a <details>; the block sits after Subpages and b
   assert.ok(html.indexOf('<div class="post-body">') < html.indexOf('class="children"'), 'body before subpages');
   assert.ok(html.indexOf('class="children"') < html.indexOf('<nav class="backlinks"'), 'subpages before backlinks');
   assert.ok(html.indexOf('<nav class="backlinks"') < html.indexOf('<nav class="pager"'), 'backlinks before the pager');
-  // The title is link text, escaped.
   assert.deepEqual(linkTexts(navOf(html)), ['Linker &amp; &lt;co&gt;']);
   assert.ok(!navOf(html).includes('<details'), 'one linker needs no details');
   // The subpage list is navigation, not a body link: the child has no backlink.
@@ -118,7 +116,6 @@ test('no inbound body link, no block: navigation, tag and archive links, other s
   const r = build(root, out);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   for (const abbr of ['dd000001', 'dd000002', 'dd000003']) assert.equal(navOf(page(out, abbr)), '', abbr);
-  // Only note pages carry the block.
   for (const f of ['index.html', 'archives/index.html', 'tags/index.html']) {
     assert.ok(!fs.readFileSync(path.join(out, f), 'utf8').includes('backlinks'), f);
   }

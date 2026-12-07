@@ -161,7 +161,7 @@ test('[[x]] inside code spans and code blocks stays literal text', () => {
   const body = html.slice(html.indexOf('<div class="post-body">'), html.indexOf('</div>', html.indexOf('<div class="post-body">')));
   assert.ok(body.includes('<code>[[Target note]]</code>'), html);
   assert.ok(html.includes('<pre><code>[[Target note]] indented</code></pre>'), 'an indented block keeps the syntax');
-  // The fenced block is highlighted, so its text sits between spans.
+  // The fenced block is highlighted: its text sits between spans.
   const fenced = html.slice(html.indexOf('id="cb1-1"'), html.indexOf('</pre>', html.indexOf('id="cb1-1"')));
   assert.ok(fenced.includes('Target') && fenced.includes('note') && !fenced.includes('href="/'), 'a fenced block keeps the syntax, unlinked (line anchors aside)');
   assert.ok(!body.includes('href="/posts/a0000001"'), 'nothing in code became a link (the pager is navigation)');
@@ -189,7 +189,7 @@ test('[[x]](url), a link whose text is in brackets, stays the link it always was
 
   const citer = page(out, 'a0000051');
   const body = citer.slice(citer.indexOf('<div class="post-body">'), citer.indexOf('<nav class="pager"'));
-  // As plain Markdown reads it, and as it rendered before title links existed.
+  // As plain Markdown reads it.
   assert.ok(body.includes('<p>Intro [<a href="https://example.com/a">1]</a> more.</p>'), body);
   assert.ok(body.includes('<li>in a list: <a href="https://example.com/b">[2]</a></li>'), body);
   assert.ok(body.includes('<code>[[4]](https://example.com/d)</code>'), 'an inline code sample is untouched');

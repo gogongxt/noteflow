@@ -61,12 +61,10 @@ interface PageBase {
    *  link preview: the author's https URL, or the URL of an image published
    *  with the page. Filled after conversion in the pipeline. */
   cover: string | null;
-  /** Hrefs of the public pages the body links to, without fragment or query.
-   *  Links the templates add (sidebar, subpages, pager) are not part of it.
-   *  Filled after conversion in the pipeline. */
+  /** The public pages this body links to, without fragment or query;
+   *  template navigation is not part of it. Filled after conversion. */
   links: string[];
-  /** The public pages whose body links to this one, newest first. Filled after
-   *  conversion in the pipeline. */
+  /** The public pages whose body links here, newest first. Filled after conversion. */
   backlinks: Page[];
 }
 
@@ -127,7 +125,7 @@ export interface AssetUrls {
   fonts: string;
   /** Empty when no page has a mermaid diagram. */
   diagrams: string;
-  /** Written beside the pages, not under /static/: the index changes with
-   *  nearly every note, and under a content hash every page would with it. */
+  /** Written beside the pages, not under /static/: a content hash would change
+   *  with nearly every note, and every page names this URL. */
   searchIndex: string;
 }

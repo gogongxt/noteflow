@@ -64,8 +64,8 @@ function childList(t: SiteCtx['t'], children: Page[] | undefined): string {
 
 const BACKLINKS_SHOWN = 8;
 
-/** The notes linking to this one (newest first): the first few in the open,
- *  the rest behind a native <details>. */
+/** The notes linking here, newest first: the first few open, the rest behind
+ *  a <details>. */
 function backlinksNav(t: SiteCtx['t'], page: Page): string {
   const from = page.backlinks;
   if (!from.length) return '';

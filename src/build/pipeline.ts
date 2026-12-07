@@ -3,7 +3,7 @@
 //
 // Three stages, so `lint` can run the first two and stop before anything is
 // written: prepareBuild reads the config and the tree, convertBuild converts
-// every page, buildSite adds the rest of the sequence and writes the output.
+// every page, buildSite writes the output.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -90,7 +90,7 @@ export async function prepareBuild({ args, root, lint = false }: { args: CliArgs
   const t = strings(site.lang || 'en');
 
   if (!fs.existsSync(content)) throw new BuildError(`Content directory not found: ${content}`);
-  // outDir is only a build's to guard: lint writes nothing.
+  // Only a build owns the output directory; lint writes nothing.
   if (!lint) assertOwnedDir('outDir', dist, { content, themeDir });
   assertOwnedDir('cacheDir', path.resolve(root, cfg.cacheDir), { content, themeDir });
   if (!lint) assertPreviousOutput(dist);
@@ -117,8 +117,7 @@ export async function prepareBuild({ args, root, lint = false }: { args: CliArgs
     p.href = postHref(site, p.abbrlink);
     urlMap.set(p.relPath, p.href);
   }
-  // What `[[Title]]` resolves against. Public pages only, so a private note
-  // never resolves and never makes a title ambiguous.
+  // Public pages only: a private note never resolves, never makes a title ambiguous.
   const byTitle = new Map<string, Page[]>();
   for (const p of pages) {
     const key = nfc(p.title).trim();
@@ -259,8 +258,8 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
 
   const plan = await prepareBuild({ args, root });
   const { cfg, dist, manifestFile, themeDir, fix, site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel, assigned } = plan;
-  // What the audit of each output file and each page's search documents were
-  // last computed from: what did not change is not parsed again.
+  // What the audit and the search documents were last computed from: only
+  // what changed is parsed again.
   const derived = new DerivedCache({
     dir: path.resolve(root, cfg.cacheDir, CACHE_DIRS.derived),
     profile: [cfg.url, realRoot],
@@ -337,9 +336,8 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   outputs.set('sitemap.xml', renderSitemap(siteCtx));
   outputs.set('robots.txt', renderRobots(siteCtx));
 
-  // ---- redirects ------------------------------------------------------------
-  // Validated against the outputs above, so a key can never collide with a page
-  // and a target can never be a 404 or private — before anything is written.
+  // Checked against the outputs above, so a key cannot collide with a page and
+  // a target cannot be a 404 or private — and all before anything is written.
   const redirects = resolveRedirects(cfg, outputs, assets.entries().map((a) => toPosix(a.outRel)), privateItems);
   if (redirects.size) {
     for (const e of redirects.values()) outputs.set(e.outRel, renderRedirectPage(e, cfg, t));

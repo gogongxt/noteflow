@@ -1,8 +1,7 @@
 // The redirects table: an old address answers with a 301 wherever headers can
 // be sent (preview server, nginx) and with a forwarding page everywhere else.
-// Validation is fail-closed: the table's shape is checked as the config is
-// read (so the error names the file), and every target is checked against what
-// the build is about to write — before a byte of the output exists.
+// Fail-closed: the shape is checked as the config is read (naming its file),
+// and every target against the output the build is about to write.
 import { BuildError, esc, nfc } from '../core/util.ts';
 import { basePathOf, type AppConfig } from '../core/config.ts';
 import { CSP_META_TAG } from '../core/csp.ts';
@@ -10,12 +9,11 @@ import type { PrivateItem } from '../core/types.ts';
 import type { UiStrings } from './strings.ts';
 import { absUrl } from './helpers.ts';
 
-/** The one .html shape a key may take: the legacy post URL the server already
- *  redirects (before the notes became directories). */
+/** The one .html a key may be: the legacy post URL the server already redirects. */
 const LEGACY_KEY = /^\/posts\/[\w.-]+\.html$/;
 
-/** Characters a key or a site-path target cannot carry verbatim into a
- *  Location header, a meta refresh and an nginx location literal. */
+/** Characters that would not survive a Location header, a meta refresh and an
+ *  nginx location literal verbatim. */
 const UNSAFE_CHARS = /[\s"'`{};\\<>#]/;
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
@@ -63,9 +61,8 @@ function targetProblem(v: string): string | null {
   return null;
 }
 
-/** Everything decidable from one file's table alone (an absent table is fine);
- *  each message continues `redirects…` and is prefixed with the file's label
- *  by the config reader. */
+/** What one config file's table alone can be judged on; the config reader
+ *  prefixes each message with the file's label. */
 export function redirectShapeProblems(table: unknown): string[] {
   if (table === undefined) return [];
   if (!isObject(table)) return ["redirects must be an object: { '/old/path': '/new/path' }"];
@@ -93,14 +90,13 @@ export interface RedirectEntry {
   key: string;
   /** The forwarding page's dist-relative path. */
   outRel: string;
-  /** What every consumer answers with: a base-prefixed site path or an
-   *  absolute https URL. */
+  /** A base-prefixed site path, or an absolute https URL. */
   target: string;
   absolute: boolean;
 }
 
 /** The merged table against the outputs the build is about to write: every
- *  key free, every target real and public. Throws before anything is written. */
+ *  key free, every target a real public page, file or https URL. */
 export function resolveRedirects(
   cfg: AppConfig,
   outputs: ReadonlyMap<string, unknown>,
@@ -109,8 +105,7 @@ export function resolveRedirects(
 ): Map<string, RedirectEntry> {
   const table = cfg.redirects ?? {};
   const exists = new Set<string>([...outputs.keys(), ...assetRels]);
-  // A non-empty table ships with redirects.json beside the pages; a key may not
-  // claim that address any more than a page's.
+  // The table ships as redirects.json, so that address is taken too.
   if (Object.keys(table).length) exists.add('redirects.json');
   const base = basePathOf(cfg.url);
 
@@ -162,9 +157,8 @@ export function resolveRedirects(
   return out;
 }
 
-/** The header-less host's answer: a stub with no script, no style and no
- *  handler — a meta refresh, a canonical link, and a plain link for a reader
- *  whose browser ignores the refresh. */
+/** The header-less host's answer: a meta refresh, a canonical link and a plain
+ *  link, no script or style — so it passes the audit like any page. */
 export function renderRedirectPage(e: RedirectEntry, cfg: AppConfig, t: UiStrings): string {
   const canonical = e.absolute ? e.target : absUrl(cfg, e.target);
   const anchor = e.absolute
@@ -190,8 +184,8 @@ export function renderRedirectPage(e: RedirectEntry, cfg: AppConfig, t: UiString
   ].join('\n');
 }
 
-/** The table the preview server reads (dist/redirects.json): normalized keys,
- *  base-prefixed targets, sorted so the bytes follow the table, not key order. */
+/** dist/redirects.json, the table the preview server reads: sorted, so its
+ *  bytes follow the table and not key order. */
 export function redirectsJson(entries: Map<string, RedirectEntry>): string {
   const table: Record<string, string> = {};
   for (const k of [...entries.keys()].sort()) table[k] = entries.get(k)!.target;

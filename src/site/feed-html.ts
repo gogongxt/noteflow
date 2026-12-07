@@ -1,5 +1,5 @@
-// A note's body as a feed item carries it: every URL absolute, and no code.
-// None of the site's scripts and styles runs in a feed reader, so none ships.
+// A note's body as a feed item carries it: every URL absolute, no script or
+// style — nothing of the site's runs in a feed reader.
 import { parseFragment, serialize } from 'parse5';
 import { classesOf, dropAttr, setAttr, SKIP, walk, type P5Any } from '../core/dom.ts';
 import { HANDLER_ATTR } from '../render/sanitize.ts';

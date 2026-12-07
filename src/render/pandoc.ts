@@ -119,7 +119,7 @@ export class PandocServer {
   }
 
   /** A fresh server takes more than a second to load the syntax highlighter, so
-   *  the one the watcher lends is used when it answers; else one is started. */
+   *  the lent one is used when it answers. */
   async start(): Promise<this> {
     const lent = Number(process.env[SHARED_PORT]) || 0;
     if (lent && (await this.borrow(lent))) return this;
@@ -161,8 +161,8 @@ export class PandocServer {
       }
       throw new BuildError(`pandoc server not ready within 10s: ${stderr.trim()}`);
     })();
-    // Both are waited for, so a pandoc that is missing or too old is named as
-    // such even though its server also fails to come up.
+    // Both are waited for, so a missing or old pandoc is named as such even
+    // though its server fails to come up too.
     const [checked, up] = await Promise.allSettled([version, Promise.race([gone, booted])]);
     if (checked.status === 'rejected') {
       this.stop();
@@ -305,7 +305,7 @@ export function startPandocHost(cwd: string): Promise<PandocHost> {
     let upAt = 0;
     let settled = false;
     let serverPid = 0;
-    // A holder that was killed leaves its server behind: that is taken here.
+    // A killed holder leaves its server behind: that is taken here.
     const exited = new Promise<{ uptimeMs: number }>((done) =>
       child.on('exit', () => {
         if (serverPid) {

@@ -21,8 +21,7 @@ import { maybeHelp } from './help.ts';
 maybeHelp('watch');
 const args = parseArgs(process.argv.slice(2));
 const DEBOUNCE_MS = 300;
-/** A server that dies sooner than this after starting is not restarted by
- *  itself: that would be a loop. The next save starts another. */
+/** A server that dies sooner than this is not restarted: that would loop. */
 const STABLE_MS = 5_000;
 const RECURSIVE_OK = process.platform === 'darwin' || process.platform === 'win32';
 
@@ -45,7 +44,6 @@ let host: PandocHost | null = null;
 let starting: Promise<void> | null = null;
 let scheduled = 0;
 
-/** Starts the shared server when there is none, then requests the build. */
 async function rebuild(): Promise<void> {
   const ticket = ++scheduled;
   if (!host) await (starting ??= startPandocHost(ROOT).then(
@@ -58,7 +56,7 @@ async function rebuild(): Promise<void> {
   ).finally(() => {
     starting = null;
   }));
-  // Saves that arrived while the server started are one build, requested once.
+  // Saves that arrived while the server started collapse into one build.
   if (ticket === scheduled) runner.request();
 }
 

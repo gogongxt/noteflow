@@ -1,13 +1,7 @@
-// What the build derives from output bytes through a pure function — the audit
-// of one output file, a page's search documents, its feed body — kept from one
-// build to the next under a hash of the bytes and of every other input. A
-// rebuild whose output barely moved then computes almost nothing twice.
-//
-// Like the render cache, an entry is either exactly right or not used: the key
-// holds every input, any change under src/ voids the whole store, and a value
-// that is not in the shape its user expects is computed again. A store that
-// cannot be read is ignored, --check reads one and never writes, and one is
-// written only by a build that passed its audit.
+// What the build derives from output bytes through a pure function — a file's
+// audit, a page's search documents — kept between builds under a hash of the
+// bytes and of every other input. Any change under src/ voids the whole store;
+// a stored value that fails its reader's shape check is computed again.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,14 +10,12 @@ import { writeAtomic } from './outputs.ts';
 const SECTIONS = ['audit', 'page'] as const;
 type Section = (typeof SECTIONS)[number];
 
-/** `remember` for one section: what the code filling it is handed. */
 export type Remember = <T>(key: string, valid: (x: unknown) => x is T, compute: () => T) => T;
 
 interface Stored {
   v: 1;
-  /** What the code was when the entries were computed: a hash of everything under src/. */
+  /** A hash of everything under src/: a change voids every entry. */
   version: string;
-  /** The context every audit entry was found under. */
   auditScope: string | null;
   entries: Record<Section, Record<string, string>>;
 }
@@ -37,8 +29,7 @@ export class DerivedCache {
   private readonly live: Record<Section, Set<string>> = { audit: new Set(), page: new Set() };
   private dirty = false;
 
-  /** `profile` tells this site's store from another's: the docs and the
-   *  personal build share cacheDir, and neither drops the other's entries. */
+  /** The docs and the personal build share cacheDir; `profile` keeps their stores apart. */
   constructor({ dir, profile, version, read = true, write }: { dir: string; profile: string[]; version: string; read?: boolean; write: boolean }) {
     this.file = path.join(dir, `${crypto.createHash('sha256').update(profile.join('\0')).digest('hex').slice(0, 16)}.json`);
     this.version = version;
@@ -48,8 +39,7 @@ export class DerivedCache {
     if (this.stored.version !== version) this.stored = this.empty();
   }
 
-  /** Every kept audit result was found under one context (see runAuditDetailed);
-   *  under another it says nothing, so all of them go. */
+  /** A kept audit result says nothing under another context, so all of them go. */
   auditScope(scope: string): void {
     if (this.stored.auditScope === scope) return;
     if (Object.keys(this.stored.entries.audit).length) this.dirty = true;
@@ -58,8 +48,6 @@ export class DerivedCache {
     this.live.audit.clear();
   }
 
-  /** The value under `key`, or `compute()`'s result — stored — when there is
-   *  none, or when what is stored does not pass `valid`. */
   remember<T>(section: Section, key: string, valid: (x: unknown) => x is T, compute: () => T): T {
     this.live[section].add(key);
     if (this.read) {
@@ -69,7 +57,6 @@ export class DerivedCache {
           const value: unknown = JSON.parse(kept);
           if (valid(value)) return value;
         } catch {
-          /* not JSON: computed again below */
         }
       }
     }
@@ -84,7 +71,6 @@ export class DerivedCache {
     return (key, valid, compute) => this.remember(section, key, valid, compute);
   }
 
-  /** Forgets what this build did not use, then writes: the one write. */
   flush(): void {
     for (const section of SECTIONS) {
       for (const key of Object.keys(this.stored.entries[section])) {

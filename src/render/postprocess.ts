@@ -17,9 +17,8 @@ import type { AssetRef, PostprocessCtx, PostprocessResult } from './postprocess-
 import { sourceRelOf, type TocItem } from '../core/types.ts';
 
 /** True when pandoc's title-link reader took `[[x]](url)` — a link whose text
- *  is in brackets — for a title link to `x\`, leaving the destination as text
- *  right after it. The caller then converts the page without that reader
- *  (`titleLinks: false`), under which it is an ordinary link. */
+ *  is in brackets — for a title link to `x\`, leaving the destination as text:
+ *  the page must be converted without that reader (`titleLinks: false`). */
 export function hasBracketLinks(pandocHtml: string): boolean {
   if (!pandocHtml.includes('class="wikilink"')) return false;
   let found = false;
@@ -40,7 +39,7 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
   const styles: string[] = [];
   const scripts: string[] = [];
   // The link graph: a link counts when its href, minus fragment and query, is
-  // a public page's own href — however the author wrote it.
+  // a public page's — however the author wrote it.
   const pageHrefs = new Set(ctx.urlMap.values());
   const links = new Set<string>();
   const toPage = (href: string): void => {
@@ -152,7 +151,7 @@ function broken(ctx: PostprocessCtx, msg: string, node: P5Any): void {
   reportBroken(ctx, msg, node);
 }
 
-/** Without the title-link reader a `[[Title]]` in the prose is text, not a link. */
+/** Under `titleLinks: false` a `[[Title]]` left in the prose is an error. */
 function titleLinkLeftAsText(node: P5Any, ctx: PostprocessCtx): void {
   const value = node.value ?? '';
   if (!value.includes('[[') || hasAncestor(node, (n) => n.nodeName === 'code' || n.nodeName === 'pre')) return;
@@ -205,15 +204,14 @@ function resolveIn(relDir: string, ref: string): string | null {
 }
 
 function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
-  // Before the href checks: a wikilink whose href the sanitizer dropped must
-  // still fail, not ship as a dead link.
+  // Before the href checks: a wikilink whose href was dropped must still fail.
   if (classesOf(node).includes('wikilink')) return rewriteWikilink(node, ctx, toPage);
   const href = getAttr(node, 'href');
   if (!href || isExternal(href)) {
     // Any absolute URL that leaves the site opens a new tab, as do attachment
     // downloads below — what must stay in-tab is page navigation.
     if (href && isOffsiteHref(href, ctx.siteHost)) markExternal(node);
-    // The site's own absolute URL is page navigation too, and counts as a link.
+    // The site's own absolute URL counts as a link too.
     else if (href && /^https?:\/\//i.test(href)) toPage(ownHostPath(href));
     return;
   }
