@@ -416,6 +416,17 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     if (assigned.labels.length > 10) log.info(`    … and ${assigned.labels.length - 10} more`);
     log.info('    A normal build writes them into the notes.');
   }
+  // Only --check, never a real build or lint: a dry run is the moment an author
+  // wonders whether a note slipped through, and a private title reaching real
+  // output is exactly what the audit forbids. The terminal is not output.
+  if (args.check === true && privateItems.length) {
+    const pages = privateItems.filter((i) => i.kind === 'page');
+    log.info(`  ${privateItems.length} private item(s) skipped (never written to the output):`);
+    for (const it of pages.slice(0, 15)) log.info(`    - ${it.relPath}  ${it.title}`);
+    if (pages.length > 15) log.info(`    … and ${pages.length - 15} more`);
+    const dirs = privateItems.length - pages.length;
+    if (dirs) log.info(`    (${dirs} sealed director${dirs === 1 ? 'y' : 'ies'} not listed)`);
+  }
 }
 
 /** Sanitize + parse5 versions: a library upgrade can change the cached bytes

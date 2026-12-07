@@ -1007,6 +1007,25 @@ suite('build variants', { concurrency: 6 }, () => {
     assert.ok(fs.existsSync(path.join(out, 'posts', slug, 'index.html')), `served at the computed slug ${slug}`);
   });
 
+  test('--check prints the private notes it skipped, to the terminal only', async () => {
+    const out = tmpDir('check-private-');
+    const r = await runBuild(['--check', '--out', out], { content, out });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    // The notice names the private pages and their count; it never reaches dist/.
+    assert.match(r.stdout + r.stderr, /private item\(s\) skipped/);
+    assert.match(r.stdout + r.stderr, /articles\/draft/); // a sealed leaf page
+    assert.match(r.stdout + r.stderr, /private\/accounts/); // a page inside the sealed private/ dir
+    const outFiles = fs.readdirSync(out, { recursive: true, encoding: 'utf8' });
+    assert.ok(!outFiles.some((f) => /accounts|journal/.test(f)), 'a private note never lands in the output');
+  });
+
+  test('a plain build does not print the private-note notice', async () => {
+    const out = tmpDir('build-private-');
+    const r = await runBuild(['--out', out], { content, out });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.ok(!/private item\(s\) skipped/.test(r.stdout + r.stderr), 'only --check reports the skipped private notes');
+  });
+
   test('--check never fetches link metadata: a card with no cache degrades, offline', async () => {
     const copy = tmpDir('check-offline-');
     fs.mkdirSync(path.join(copy, 'a'));
