@@ -335,20 +335,29 @@ function pageDocMap(docs: Prepared[]): Map<string, Prepared> {
  *  retries with `all: false` when that finds nothing: a doc may match any
  *  subset of the tokens, and pages sort by how many distinct tokens their docs
  *  matched first — "sg lang 调度" then finds every note holding any of them. */
+const TAG_FILTER = /^tag:(.+)$/i;
+
+/** `tag:x` tokens are filters rather than words: every hit must carry the tag.
+ *  Tag mode (`#x`) is a filter with no words. */
+function splitQuery(tokens: string[], tagMode: boolean): { words: string[]; tags: string[] } {
+  if (tagMode) return { words: [], tags: tokens };
+  return {
+    words: tokens.filter((tok) => !TAG_FILTER.test(tok)),
+    tags: tokens.flatMap((tok) => TAG_FILTER.exec(tok)?.[1].toLowerCase() ?? []),
+  };
+}
+
 export function rankPages(docs: Prepared[], tokens: string[], tagMode: boolean, all = true): PageHit[] {
   const pageDocs = pageDocMap(docs);
+  const { words, tags } = splitQuery(tokens, tagMode);
   const pages = new Map<string, PageHit>();
   const terms = new Map<string, Set<string>>();
   for (const prep of docs) {
-    let m: DocMatch;
-    if (tagMode) {
-      if (!prep.doc.g.some((g) => lower(g) === tokens[0])) continue;
-      m = { tier: TIER_TAG, score: 0, own: false, terms: tokens };
-    } else {
-      const r = matchDoc(prep, tokens, all);
-      if (!r) continue;
-      m = r;
-    }
+    if (tags.some((tag) => !prep.doc.g.some((g) => lower(g) === tag))) continue;
+    const m: DocMatch | null = words.length
+      ? matchDoc(prep, words, all)
+      : { tier: TIER_TAG, score: 0, own: false, terms: tags };
+    if (!m) continue;
     let ph = pages.get(prep.page);
     if (!ph) {
       ph = {
@@ -780,6 +789,8 @@ function runSearch(raw: string): void {
 
   resetResults();
 
+  // A filter is not a word to highlight; a tag-only query still marks its tag.
+  const marks = tagMode ? tokens : tokens.filter((tok) => !TAG_FILTER.test(tok));
   if (!ranked.length) {
     renderMessage(t().noMatches, fill(t().noMatchesNote, { q: query }), false);
     listBox.setAttribute("aria-label", fill(t().searchResultsCount, { n: 0 }));
@@ -805,11 +816,11 @@ function runSearch(raw: string): void {
     const group = document.createElement("div");
     group.className = "sr-result-group";
     group.setAttribute("role", "presentation");
-    group.append(groupHeader(ph.pageDoc, tokens, partial ? ph.terms : null));
+    group.append(groupHeader(ph.pageDoc, marks, partial ? ph.terms : null));
     const opts = document.createElement("div");
     opts.className = "sr-options";
-    if (showPageRow) opts.append(resultRow(ph.pageDoc, tokens, true));
-    for (const s of sections) opts.append(resultRow(s.prep, tokens, false));
+    if (showPageRow) opts.append(resultRow(ph.pageDoc, marks, true));
+    for (const s of sections) opts.append(resultRow(s.prep, marks, false));
     group.append(opts);
     listBox.append(group);
     shown += (showPageRow ? 1 : 0) + sections.length;

@@ -251,6 +251,24 @@ test('tag mode: one row per page, sections never listed, content order kept', ()
   assert.equal(ranked[0].sections.length, 0);
 });
 
+test('tag: narrows a keyword search to the notes carrying the tag', () => {
+  const docs = [
+    sdoc({ t: 'Deploy with Docker', g: ['docker', 'ops'], x: 'how to deploy', u: '/a' }),
+    sdoc({ t: 'Deploy on a VPS', g: ['ops'], x: 'how to deploy', u: '/b' }),
+    sdoc({ t: 'Docker notes', g: ['docker'], x: 'nothing about it here', u: '/c' }),
+    sdoc({ t: 'Untagged', x: 'how to deploy', u: '/d' }),
+  ].map(prepare);
+  const hits = (tokens: string[], all = true): string[] => rankPages(docs, tokens, false, all).map((p) => p.pageDoc.doc.u);
+  assert.deepEqual(hits(['deploy']), ['/a', '/b', '/d'], 'without a filter every note on the subject');
+  assert.deepEqual(hits(['tag:docker', 'deploy']), ['/a'], 'the words must match inside the tag');
+  assert.deepEqual(hits(['TAG:Docker']), ['/a', '/c'], 'tag: alone lists like # does, whatever its case');
+  assert.deepEqual(hits(['tag:docker', 'tag:ops', 'deploy']), ['/a'], 'two filters must both hold');
+  assert.deepEqual(hits(['tag:docker', 'vps']), [], 'a word missing from every tagged note finds nothing');
+  assert.deepEqual(hits(['tag:docker', 'deploy', 'vps'], false), ['/a'], 'the any-word fallback applies to the words only');
+  assert.deepEqual(hits(['tag:nosuchtag']), [], 'an unknown tag finds nothing');
+  assert.deepEqual(rankPages(docs, ['tag:docker', 'deploy'], false)[0].terms, ['deploy'], 'a filter is not a matched term');
+});
+
 test('splitSections skips link-card text: external og metadata is not search corpus', () => {
   const html =
     '<h2 id="s">节</h2>' +
