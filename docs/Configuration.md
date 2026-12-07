@@ -36,6 +36,7 @@ comment at the top of the template gives editors autocomplete; `npx tsc
 | `postPattern` | URL shape of a note, `/posts/{abbrlink}` by default. |
 | `mermaid` | Diagram theme: `theme` (see below) and CSS-colour `themeVariables` overrides. |
 | `pageSize` | Entries per page for the home list and the feed. |
+| `feedFullText` | Also carry each note's whole body in the feed, as `content:encoded`, for readers that show whole notes. On by default; the lead stays the `<description>`. |
 | `giscus` | Comments via GitHub Discussions; remove the block to disable. |
 | `repoUrl` | A repository URL shown as a GitHub icon in the header, opening in a new tab. Unset hides it — that is the default, so a site you deploy does not inherit this project's link. |
 | `edit` | Links every page to its source file in a Git forge: hovering the page title reveals a pencil that opens the file's edit page. Unset hides it. See below. |

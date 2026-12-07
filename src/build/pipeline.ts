@@ -332,7 +332,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   const outputs: Map<string, string | Buffer> = new Map([...staticBundle.files].map(([rel, content]) => [toPosix(rel), content]));
   outputs.set('search-index.json', JSON.stringify(searchIndex) + '\n');
   for (const [rel, content] of renderAll(siteCtx, theme)) outputs.set(rel, content);
-  outputs.set('feed.xml', renderFeed(siteCtx));
+  outputs.set('feed.xml', renderFeed(siteCtx, derived.of('page')));
   outputs.set('sitemap.xml', renderSitemap(siteCtx));
   outputs.set('robots.txt', renderRobots(siteCtx));
 

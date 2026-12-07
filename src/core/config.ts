@@ -96,6 +96,9 @@ export interface SiteConfig {
   /** `/posts/{abbrlink}` → the URL of every note. */
   postPattern: string;
   pageSize: { home: number; feed: number };
+  /** Also carry each note's whole body in the feed (`content:encoded`). On by
+   *  default; a reader then shows whole notes instead of the lead. */
+  feedFullText?: boolean;
   /** Mermaid diagram theme. */
   mermaid?: MermaidConfig;
   /** When set, public notes show comments by default; `comments: false` opts out per note. */
@@ -157,7 +160,7 @@ export const CONFIG_FILES = [SITE_CONFIG_FILE, LOCAL_CONFIG_FILE];
 const CONFIG_KEYS = new Set<string>(
   Object.keys({
     url: true, siteName: true, lang: true, description: true, postPattern: true,
-    pageSize: true, mermaid: true, giscus: true, repoUrl: true, edit: true, cspMeta: true,
+    pageSize: true, feedFullText: true, mermaid: true, giscus: true, repoUrl: true, edit: true, cspMeta: true,
     footer: true, contentDir: true, outDir: true, themeDir: true, cacheDir: true,
     manifestFile: true, sync: true,
   } satisfies Record<keyof AppConfig, true>),
@@ -250,7 +253,9 @@ function checkFields(cfg: Record<string, unknown>, origin: string): void {
     bad(origin, 'postPattern must contain {abbrlink}');
   }
   if (cfg.repoUrl !== undefined && !isHttpUrl(cfg.repoUrl)) bad(origin, 'repoUrl must be an absolute http(s) URL');
-  if (cfg.cspMeta !== undefined && typeof cfg.cspMeta !== 'boolean') bad(origin, 'cspMeta must be a boolean');
+  for (const k of ['cspMeta', 'feedFullText'] as const) {
+    if (cfg[k] !== undefined && typeof cfg[k] !== 'boolean') bad(origin, `${k} must be a boolean`);
+  }
 
   if (cfg.pageSize !== undefined) {
     const size = cfg.pageSize;
