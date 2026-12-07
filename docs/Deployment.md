@@ -86,7 +86,7 @@ For a public host, terminate TLS in nginx and proxy to the container. Publish th
 docker run -d -p 127.0.0.1:8080:8080 … ghcr.io/gogongxt/noteflow:latest
 ```
 
-`deploy/nginx/noteflow-proxy.conf` in the repository is the reference server block: HSTS and the rate limits live there, everything else passes through. The container already sends the site's  — production's set, minus `upgrade-insecure-requests`, which only matters behind TLS and is covered by HSTS. Do not add a second CSP header at the proxy: browsers enforce every CSP header they receive, so a stale extra policy would block the site's hashed scripts and styles.
+`deploy/nginx/noteflow-proxy.conf` in the repository is the reference server block: HSTS and the rate limits live there, everything else passes through. The container already sends the site's CSP, the other security headers and the cache policy — production's set, minus `upgrade-insecure-requests`, which only matters behind TLS and is covered by HSTS. Do not add a second CSP header at the proxy: browsers enforce every CSP header they receive, so a stale extra policy would block the site's hashed scripts and styles.
 
 (The nginx setup further down serves `dist/` straight from disk — that is the non-container path, when you deploy with `./start.sh deploy` instead of Docker.)
 
@@ -101,7 +101,10 @@ CSP hashes change with every build, so the server's snippet must be refreshed to
 node src/cli/gen-nginx.ts --out deploy/nginx/snippets/security-headers.conf
 ```
 
-`deploy/nginx/` holds the reference server config: content-addressed `/static/` and `/assets/` paths cache forever, HTML revalidates, and directory-style URLs (`/posts/<abbrlink>`) resolve without redirects.
+`deploy/nginx/` holds the reference server config: content-addressed `/static/` and `/assets/` paths cache forever, HTML revalidates, and directory-style URLs (`/posts/<abbrlink>`) resolve without redirects. The proxy in front of a container needs a `proxy_buffer_size` that fits the response headers; the reference server block sets one.
+
+Next to the CSP, every response carries `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, a `Permissions-Policy`, COOP, CORP and `Origin-Agent-Cluster`. They have one table, `src/core/headers.ts`: the container sends it and `gen-nginx.ts` writes it into the snippet.
+
 # GitHub Pages
 
 The site can serve under a repository sub-path (`https://<user>.github.io/<repo>/`). Set `url` to that address — the `/repo` pathname becomes the base path every emitted link and asset carries — and enable `cspMeta`, because Pages cannot send response headers:

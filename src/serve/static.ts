@@ -8,6 +8,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { decodeURIComponentSafe, realInside } from '../core/util.ts';
 import { basePathOf, type AppConfig } from '../core/config.ts';
 import { buildCsp, type CspHashes } from '../core/csp.ts';
+import { securityHeaders } from '../core/headers.ts';
 import { ATTACHMENT_TYPES } from '../render/attachments.ts';
 
 export interface StaticSite {
@@ -36,15 +37,6 @@ const TYPES: Record<string, string> = {
 // as octet-stream (Safari then refuses to play it). nginx mirrors the set.
 for (const [ext, mime] of Object.entries(ATTACHMENT_TYPES)) {
   TYPES['.' + ext] = mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime;
-}
-
-function securityHeaders(csp: string): Record<string, string> {
-  return {
-    'Content-Security-Policy': csp,
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  };
 }
 
 export const IMMUTABLE = 'public, max-age=31536000, immutable';

@@ -11,6 +11,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { Server } from 'node:http';
 import { cacheControl, createStaticServer, IMMUTABLE, legacyPostRedirect, rangeOf, type StaticSite } from '../src/serve/static.ts';
 import { configFeed, hashFeed } from '../src/serve/live.ts';
+import { securityHeaders } from '../src/core/headers.ts';
+import { EMBED_ALLOW } from '../src/render/embeds.ts';
 import { loadConfig, type AppConfig } from '../src/core/config.ts';
 import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
 
@@ -71,6 +73,25 @@ test('cacheControl: only content-addressed URLs are immutable', () => {
   assert.equal(cacheControl('assets/5ec70f90/clip.mp4'), IMMUTABLE);
   for (const rel of ['index.html', 'posts/5ec70f90/index.html', 'feed.xml', 'search-index.json']) {
     assert.equal(cacheControl(rel), 'no-cache', rel);
+  }
+});
+
+test('the header table is nginx-safe and denies nothing the site uses', () => {
+  const headers = securityHeaders("default-src 'self'");
+  assert.deepEqual(Object.keys(headers), [
+    'Content-Security-Policy', 'X-Content-Type-Options', 'X-Frame-Options', 'Referrer-Policy', 'Permissions-Policy',
+    'Cross-Origin-Opener-Policy', 'Cross-Origin-Resource-Policy', 'Origin-Agent-Cluster',
+  ]);
+  for (const [name, value] of Object.entries(headers)) {
+    // The values land between the quotes of an nginx add_header line.
+    assert.ok(value.length > 0 && !/["\r\n]/.test(value), `${name}: ${JSON.stringify(value)}`);
+  }
+  assert.equal(headers['X-Frame-Options'], 'DENY', 'as strict as the frame-ancestors it backs up');
+  const denied = headers['Permissions-Policy'].split(', ').filter((d) => d.endsWith('=()')).map((d) => d.slice(0, -3));
+  assert.ok(denied.includes('camera') && denied.includes('geolocation'), 'the earlier list is kept');
+  // A frame cannot use what its parent denies, whatever its allow attribute says.
+  for (const feature of [...EMBED_ALLOW, 'clipboard-write']) {
+    assert.ok(!denied.includes(feature), `${feature} must stay enabled`);
   }
 });
 
@@ -166,6 +187,7 @@ test('the static server over a real socket', async (t) => {
       assert.equal(await res.text(), '<p>note</p>');
       assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
       assert.ok(res.headers.get('content-security-policy')?.includes(`'${SCRIPT}'`), 'the CSP carries the build hashes');
+      assert.equal(res.headers.get('x-frame-options'), 'DENY');
       assert.equal(res.headers.get('cache-control'), 'no-cache');
       assert.equal(res.headers.get('accept-ranges'), 'bytes');
       assert.match(res.headers.get('etag') ?? '', /^"[A-Za-z0-9_-]{27}"$/);

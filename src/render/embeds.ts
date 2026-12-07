@@ -13,6 +13,8 @@ export interface Embed {
 
 const YOUTUBE_HOSTS = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtube-nocookie.com', 'www.youtube-nocookie.com']);
 const BILIBILI_HOSTS = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
+/** What the player frames are granted. The site's own Permissions-Policy (src/core/headers.ts) must leave each of these enabled. */
+export const EMBED_ALLOW = ['encrypted-media', 'picture-in-picture', 'fullscreen', 'presentation'];
 
 function parseYouTube(u: URL): string | null {
   const id = u.hostname === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v') ?? u.pathname.match(/^\/(?:embed|shorts|live)\/([\w-]{11})/)?.[1];
@@ -68,7 +70,7 @@ export function expandEmbed(node: P5Any, embed: Embed): P5Any {
   setAttr(frame, 'referrerpolicy', 'strict-origin-when-cross-origin');
   // The frame is never granted autoplay, so the provider's player cannot start
   // on its own; the reader clicks play.
-  setAttr(frame, 'allow', 'encrypted-media; picture-in-picture; fullscreen; presentation');
+  setAttr(frame, 'allow', EMBED_ALLOW.join('; '));
   setAttr(frame, 'allowfullscreen', '');
   // No sandbox: Bilibili needs same-origin storage, and allowing both that and
   // scripts is no sandbox at all. Containment is frame-src plus Permissions-Policy.
