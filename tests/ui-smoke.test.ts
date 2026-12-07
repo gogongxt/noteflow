@@ -55,6 +55,9 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
         '```python {.numberLines}',
         Array.from({ length: 45 }, (_, i) => `value_${i + 1} = ${i + 1}`).join('\n'),
         '```',
+        // A prerendered diagram (mermaid is skipped in the smoke build): the
+        // viewer pads it, and the padding must scale with the zoom.
+        '<div class="diagram-frame"><svg data-mmd="smoke" viewBox="0 0 400 200" width="400" height="200"><rect width="400" height="200" fill="#eef"/></svg></div>',
       ].join('\n'),
     );
     site = await serveSite(content);
@@ -380,6 +383,52 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
       await page.evaluate(() => document.activeElement === document.querySelectorAll('.post-body img:not([data-inline])')[1]),
       true,
       'and focus lands on that image',
+    );
+
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('image viewer: a diagram\'s padding scales with the zoom, so committing a zoom does not jerk it', async () => {
+    const { page, errors } = await smokeTab({ width: 1280, height: 800 });
+    assert.equal(await page.evaluate(() => !!document.querySelector('.post-body .diagram-frame')), true, 'the fixture has a diagram');
+    await page.evaluate(() => (document.querySelector('.diagram-frame') as HTMLElement).click());
+    await page.waitForFunction(() => {
+      const mv = document.querySelector('.mv') as HTMLElement | null;
+      return !!mv && !mv.hidden;
+    });
+    await settled(page);
+
+    // The diagram's card carries a pad that scales with its layout; the canvas
+    // sits `pad` in from the card's corner, whose edge is a shadow (no
+    // layout). Zooming (wheel over the stage) holds all of it during the
+    // gesture, then the transform swaps into layout on commit — the card's
+    // size and the canvas' inset must not move.
+    const stage = await page.evaluate(() => (document.querySelector('.mv-stage') as HTMLElement).getBoundingClientRect().toJSON());
+    const read = (): Promise<{ cardW: number; inset: number; insetT: number }> =>
+      page.evaluate(() => {
+        const r = (document.querySelector('.mv-card') as HTMLElement).getBoundingClientRect();
+        const c = (document.querySelector('.mv-canvas') as HTMLElement).getBoundingClientRect();
+        return { cardW: r.width, inset: c.left - r.left, insetT: c.top - r.top };
+      });
+    const before = await read();
+    await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+    // Two notches: a bigger scale makes a stray layout px (a 1px border, a
+    // constant pad) show up as (scale − 1)px.
+    await page.mouse.wheel(0, -300);
+    await page.mouse.wheel(0, -300);
+    const afterWheel = await read();
+    await page.waitForTimeout(400); // past COMMIT_DELAY
+    const afterCommit = await read();
+
+    assert.ok(afterWheel.cardW > before.cardW + 20, 'the wheel zoomed the card up');
+    assert.ok(
+      Math.abs(afterCommit.cardW - afterWheel.cardW) < 0.5,
+      `the card keeps its size across the commit (${afterWheel.cardW.toFixed(1)} → ${afterCommit.cardW.toFixed(1)})`,
+    );
+    assert.ok(
+      Math.abs(afterCommit.inset - afterWheel.inset) < 0.5 && Math.abs(afterCommit.insetT - afterWheel.insetT) < 0.5,
+      `the diagram keeps its place in the card (${afterWheel.inset.toFixed(2)} → ${afterCommit.inset.toFixed(2)})`,
     );
 
     assert.deepEqual(await violations(page), []);

@@ -213,11 +213,12 @@ html[data-js] .post-body .diagram-tools {
   cursor: grabbing;
 }
 
+/* The 1px edge is a shadow, not a border: a scaled border would snap back to
+   1px on commit and shift the diagram by (scale − 1)px. */
 .mv-card[data-kind="diagram"] {
   background: var(--mv-surface);
-  border: 1px solid var(--mv-border);
   border-radius: var(--radius);
-  box-shadow: var(--mv-shadow);
+  box-shadow: inset 0 0 0 1px var(--mv-border), var(--mv-shadow);
 }
 
 .mv-card[data-kind="image"] {

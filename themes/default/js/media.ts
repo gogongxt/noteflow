@@ -238,11 +238,11 @@ export function initMediaViewer(): () => void {
 
   // During a gesture a transform does the scaling; commit() moves the same scale
   // into layout, re-rasterizing the text. Both states pin the card's top-left at
-  // (panX, panY), so the swap moves nothing on screen.
+  // (panX, panY), so the swap moves nothing — provided the padding scales too.
   const place = (): void => {
     if (!card || !canvas) return;
     const it = item();
-    const pad = padOf(it);
+    const pad = padOf(it) * layoutScale;
     const settled = Math.abs(scale - layoutScale) < 0.002;
     // The card's box is the media's *displayed* footprint: a quarter turn
     // transposes it, so the fit rect and the card border both hug the rotated
