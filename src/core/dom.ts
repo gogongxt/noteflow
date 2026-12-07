@@ -70,7 +70,6 @@ export function append(parent: P5Any, child: P5Any): void {
   parent.childNodes!.push(child);
 }
 
-/** Replace `node` in its parent's child list with `sub`. */
 export function replaceNode(node: P5Any, sub: P5Any): void {
   const parent = node.parentNode;
   if (!parent?.childNodes) return;

@@ -1,5 +1,5 @@
 // Lazy loaders for the media viewer and comments: the viewer waits for reader
-// intent (with an idle fallback), the comments for their block approaching the
+// intent (with an idle fallback), the comments for their block nearing the
 // viewport. Soft navigation disposes the previous instance.
 import { glideTo } from "./anchor.js";
 
@@ -35,15 +35,12 @@ export function armMedia(): void {
   else setTimeout(start, 300);
 }
 
-// The iframe is created on demand, never server-rendered, and only once its
-// block is approaching the screen: a note read from the top never asks
-// giscus.app for its comments. The observer and the instance are per page;
-// armComments() (re)establishes them after every soft navigation and disposes
-// the previous page's.
+// The iframe is created on demand, only once its block nears the screen: a
+// note read from the top never asks giscus.app for comments. armComments()
+// (re)establishes the observer per page after each soft navigation.
 const COMMENTS_MARGIN = "100% 0px"; // one viewport above and below
 
 let disposeComments: (() => void) | null = null;
-/** The block the live instance (or its pending import) belongs to. */
 let commentsBlock: HTMLElement | null = null;
 /** Watches for the block to come near; null once it has loaded or been disarmed. */
 let commentsWatch: IntersectionObserver | null = null;

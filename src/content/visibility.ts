@@ -173,7 +173,6 @@ export function collectChildPages(node: TreeNode, pageByNode: Map<TreeNode, Page
   return out;
 }
 
-/** A file's `public` flag. */
 function flagAt(file: string, label: string): boolean | undefined {
   return fs.existsSync(file) ? declared(readNote(file, label).data.public, 'public', label) : undefined;
 }

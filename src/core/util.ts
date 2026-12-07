@@ -17,7 +17,6 @@ export function fatal(err: unknown): never {
   process.exit(1);
 }
 
-/** Run a CLI body through `fatal`. */
 export function runCli(main: () => Promise<void>): void {
   main().catch(fatal);
 }

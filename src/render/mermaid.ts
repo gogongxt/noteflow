@@ -620,16 +620,10 @@ export class PlaywrightMermaidRenderer {
 }
 
 // Serialized via toString() and run in the browser page: no module scope.
-
-// A diagram is rendered in both themes and shipped once, as a tree plus
-// stylesheet rules — the CSP admits neither the <style> nor the style=""
-// mermaid emits. The light tree is the one that ships; the dark render only
-// feeds the rules.
-//   <style>   lifted whole and shared by diagram type (mergeDiagramCss)
-//   style=""  a per-diagram class that keeps inline priority (!important)
-//   attribute left alone; one the themes disagree on gets a dark override
-//   text      the dark render is measured and re-coloured where mermaid's own
-//             colour misses the panel (measureDarkText)
+// Each diagram renders in both themes and ships once, as the light tree plus
+// stylesheet rules: <style> lifted whole per type (mergeDiagramCss), style=""
+// turned into a per-diagram class, and text measured against the dark page
+// (measureDarkText) so mermaid's own colour cannot vanish into the panel.
 async function renderInPage({
   jobs,
   themes,
@@ -690,9 +684,8 @@ async function renderInPage({
     return svg as unknown as SVGSVGElement;
   };
 
-  // The block is rewritten from `#<svg id>` to the scope every diagram of the
-  // type shares, which leaves its `url(#<svg id>…)` references naming nothing.
-  // `refs` lists them (selector, property, id suffix) for restating per diagram.
+  // The <style> block is rewritten from `#<svg id>` to the shared type scope,
+  // so its `url(#<svg id>…)` references now name nothing; list them for restating.
   const liftStyles = (svg: SVGSVGElement): { css: string; refs: [string, string, string][] } => {
     let css = '';
     for (const s of svg.querySelectorAll('style')) {
@@ -712,6 +705,7 @@ async function renderInPage({
   };
 
   // The declarations of a style="", which the element loses on the way out.
+
   const declsOf = (el: Element): string[] => {
     const decls = (el.getAttribute('style') || '')
       .split(';')

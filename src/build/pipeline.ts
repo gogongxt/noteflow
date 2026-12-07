@@ -1,9 +1,6 @@
-// Build orchestration: scan → abbrlink → mermaid → pandoc → postprocess →
-// link cards → render → write → audit → manifest. Pure sequencing only.
-//
-// Three stages, so `lint` can run the first two and stop before anything is
-// written: prepareBuild reads the config and the tree, convertBuild converts
-// every page, buildSite writes the output.
+// Build orchestration, in three stages so `lint` can run the first two and stop
+// before anything is written: prepareBuild (config + tree), convertBuild
+// (mermaid, pandoc, body pass), buildSite (write, audit, manifest).
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';

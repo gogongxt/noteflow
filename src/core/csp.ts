@@ -44,10 +44,9 @@ export function allowsFrame(src: string, cfg: AppConfig): boolean {
 
 export function buildCsp(hashes: CspHashes, cfg: AppConfig, production = false): string {
   const quoted = (xs: string[]): string[] => xs.map((h) => `'${h}'`);
-  // 'unsafe-hashes' lets a hash cover event-handler attributes (onclick="…")
-  // and style attributes; without it, hash matching does not apply to those.
-  // The hash list is closed — the build only hashes bytes it wrote — and
-  // sanitize still refuses javascript: URLs and non-whitelisted markup.
+  // 'unsafe-hashes' lets a hash cover onclick="…" and style attributes; the
+  // hash list is closed (the build hashes only what it wrote), and sanitize
+  // still refuses javascript: URLs and unlisted markup.
   return [
     "default-src 'self'",
     // Any https image origin: notes embed external image hosts; images are
