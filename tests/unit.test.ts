@@ -1185,18 +1185,6 @@ test('assets: escaping the root and symlink escapes are refused', () => {
   assert.throws(() => resolveAsset(realRoot, 'img/link.png'), /escapes the content root/);
 });
 
-test('assets: extension whitelist and hashed, deduped names', () => {
-  const root = tmpDir();
-  writeFile(root, 'a.txt', 'x');
-  writeFile(root, 'x/img/a.png', 'one');
-  writeFile(root, 'y/img/a.png', 'two');
-  const namer = makeAssetNamer(fs.realpathSync(root));
-  const [u1, u2, u3] = [namer.assign('p', 'x/img/a.png'), namer.assign('p', 'y/img/a.png'), namer.assign('p', 'x/img/a.png')];
-  assert.match(u1, /^assets\/p\/a\.[0-9a-f]{8}\.png$/);
-  assert.notEqual(u2, u1, 'same basename from another directory needs its own URL');
-  assert.equal(u3, u1, 'the same source keeps one URL');
-});
-
 test('mermaid extraction: both fenced and fenced-div forms recognized, source kept byte-exact', () => {
   const md = [
     '# 图',

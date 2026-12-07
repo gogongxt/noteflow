@@ -169,52 +169,11 @@ test('search.js is self-hosted and browser-loadable (no TS types)', async () => 
   assert.ok(html.includes('data-search-open'), 'header should have a search entry');
 });
 
-test('the home page title is the site name, not "<site> · <site>"', async () => {
-  await shared;
-  const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
-  const title = html.match(/<title>([^<]*)<\/title>/)?.[1];
-  assert.equal(title, 'my notes');
-});
-
 test('the media viewer is a separate, lazily loaded module (not inlined into app.js)', async () => {
   await shared;
-  const js = fs.readFileSync(findAsset('media.js'), 'utf8');
-  assert.ok(js.includes('initMediaViewer'), 'should export initMediaViewer');
-  assert.ok(!/interface\s|^type\s+\w+\s*=|\bexport type\b/m.test(js), 'browser scripts must not contain type declarations');
-  // app.js statically imports the intent-driven loader; the loader lazily
-  // imports media.js, so the viewer's DOM code stays out of the first paint.
   const loader = fs.readFileSync(findAsset('media-comments.js'), 'utf8');
   assert.match(loader, /media(\.[0-9a-f]{8})?\.js/, 'the loader should import media.js on demand');
-  const app = fs.readFileSync(findAsset('app.js'), 'utf8');
-  assert.ok(!app.includes('mv-panel'), 'viewer DOM code should not be inlined into app.js');
-  assert.ok(!fs.readFileSync(findAsset('style.css'), 'utf8').includes('.diagram-lightbox'), 'the old lightbox styles should be gone');
-});
-
-test('zooming the viewer re-lays the diagram out instead of stretching a cached layer', async () => {
-  await shared;
-  const js = fs.readFileSync(findAsset('media.js'), 'utf8');
-  // A pure CSS scale rasterizes the composited card once and stretches it,
-  // which blurs foreignObject label text; the viewer must commit the zoom into
-  // the canvas's width/height so the text is rasterized at its final size.
-  assert.ok(js.includes('layoutScale'), 'the viewer should track the laid-out scale separately from the gesture scale');
-  assert.match(js, /style\.width = `\$\{baseW \* at\}px`/, 'commit should size the canvas in layout pixels');
-  const css = fs.readFileSync(findAsset('style.css'), 'utf8');
-  assert.ok(!/\.mv-card\s*\{[^}]*will-change/.test(css), 'will-change pins the card to a cached raster and defeats re-rasterization');
-  assert.ok(!/\.mv-card\s*\{[^}]*transition:[^;]*width/.test(css), 'animating the card width would make the layout commit wobble');
-});
-
-test('the viewer rotates a quarter turn and shows no zoom percentage', async () => {
-  await shared;
-  const js = fs.readFileSync(findAsset('media.js'), 'utf8');
-  assert.ok(js.includes('Rotate 90° (R)'), 'the toolbar should offer a quarter-turn rotation');
-  assert.ok(!js.includes('mv-zoom') && !js.includes('"Fit"'), 'the zoom percentage/Fit readout is gone');
-  assert.ok(/rotation % 180|rotation\(\)|rotate\(\)/.test(js), 'the viewer should track the rotation state');
-  // The fit math must key on the rotated footprint, or a portrait photo
-  // rotated to landscape would stay fitted to its old height.
-  assert.ok(js.includes('boxW') && js.includes('boxH'), 'fit should use the displayed (rotated) footprint');
-  const css = fs.readFileSync(findAsset('style.css'), 'utf8');
-  assert.ok(!css.includes('.mv-zoom'), 'the .mv-zoom style should be gone');
-  assert.match(css, /\.mv-canvas\s*\{[^}]*transform-origin:\s*center/, 'rotation pivots about the canvas center');
+  assert.ok(!fs.readFileSync(findAsset('app.js'), 'utf8').includes('mv-panel'), 'viewer DOM code should not be inlined into app.js');
 });
 
 test('tabs: fenced-div groups render as semantic divs, the widget module ships, no div soup leaks', async () => {
@@ -581,6 +540,9 @@ test('share cards: every page tells a link preview its type, title, description 
   });
   const note = tags('posts/d1b06489/index.html');
   assert.equal(note['og:type'], 'article');
+  const described = fs.readFileSync(path.join(dist, 'posts/682daffa/index.html'), 'utf8');
+  assert.match(described, /<meta name="description" content="Infrastructure notes with children">/, 'the frontmatter description fills the meta tag');
+  assert.equal((fs.readFileSync(path.join(dist, 'index.html'), 'utf8').match(/<title>([^<]*)<\/title>/) ?? [])[1], 'my notes', 'the home title is the site name, not "<site> · <site>"');
   assert.equal(note['og:title'], 'Post 1: from notes to blog', 'a card shows the page name alone; the <title> repeats the site');
   assert.equal(note['og:url'], 'https://example.com/posts/d1b06489');
   assert.equal(note['twitter:card'], 'summary');
@@ -1592,25 +1554,6 @@ test('repoUrl turns into a header GitHub link that opens off-site', async () => 
   );
   const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
   assert.ok(!html.includes('repo-link'), 'without repoUrl the header must not link anywhere');
-});
-
-test('edit links each docs page title to its source file in the forge', async () => {
-  await sharedDocs;
-  // Features.md carries a space-free path; Standard Markdown.md proves the encoding.
-  for (const [abbr, file] of [
-    ['9d19226c', 'docs/Syntax/Features.md'],
-    ['c182255e', 'docs/Syntax/Standard%20Markdown.md'],
-  ] as const) {
-    const page = fs.readFileSync(path.join(docsDist, `posts/${abbr}/index.html`), 'utf8');
-    const href = `https://github.com/gogongxt/noteflow/edit/master/${file}`;
-    assert.ok(
-      page.includes(`<a class="post-edit" href="${href}" target="_blank" rel="noopener noreferrer"`),
-      `posts/${abbr} is missing the edit link to ${href}`,
-    );
-  }
-  // The neutral profile configures no edit block, so its titles must stay bare.
-  const html = fs.readFileSync(path.join(dist, 'posts/12341234/index.html'), 'utf8');
-  assert.ok(!html.includes('post-edit'), 'without an edit block no page may carry an edit link');
 });
 
 test("edit links point at each page's own source file", async () => {

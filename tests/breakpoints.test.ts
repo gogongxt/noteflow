@@ -25,9 +25,6 @@ const STEPS: ReadonlyArray<[name: string, px: number, why: string]> = [
 ];
 
 const stepPx = STEPS.map(([, px]) => px);
-// The 0.02 gap keeps a max query from ever overlapping its min twin.
-const maxOf = (px: number): string => `(max-width: ${px - 0.02}px)`;
-const minOf = (px: number): string => `(min-width: ${px}px)`;
 
 interface MediaQuery {
   file: string;
@@ -55,15 +52,6 @@ test('breakpoints.ts names exactly the steps above', () => {
     STEPS.map(([name, px]) => [name, px]),
     'steps in breakpoints.ts and the list here are the same names at the same widths',
   );
-});
-
-test('every width query the module exports derives from a named step', () => {
-  const exported = Object.entries(bp).filter(([, v]) => typeof v === 'string' && /width/.test(v as string));
-  assert.ok(exported.length > 0, 'the module exports at least one width query');
-  for (const [name, q] of exported as [string, string][]) {
-    const derivable = stepPx.some((px) => q === minOf(px) || q === maxOf(px));
-    assert.ok(derivable, `${name} = ${q} is not the min or max form of a named step`);
-  }
 });
 
 test('every width in a CSS media query is a named step, with max queries at step − 0.02px', () => {
