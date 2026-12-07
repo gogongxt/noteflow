@@ -415,6 +415,14 @@ test('image references are rewritten to root-absolute /assets/ and do not 404', 
     assert.match(s, /^\/assets\/[0-9a-f]{8}\//);
     assert.ok(fs.existsSync(path.join(dist, s.slice(1))), `attachment missing: ${s}`);
   }
+
+  // Each body image reserves its box: a local one is measured from its header
+  // (fixture demo.png is 640×360), and a size the author wrote stands.
+  const tags = [...html.matchAll(/<img(?![^>]*class="logo-mark")[^>]*>/g)].map((m) => m[0]);
+  const full = tags.find((t) => t.includes('alt="demo"'))!;
+  assert.match(full, /width="640"\s+height="360"/, 'the body image carries its measured size');
+  const inline = tags.find((t) => t.includes('width="32"'))!;
+  assert.ok(inline && !/height="/.test(inline), 'the author\'s width=32 is not replaced by a measured size');
 });
 
 test('media references are rewritten to root-absolute /assets/ and ship the files', async () => {

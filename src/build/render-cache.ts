@@ -62,6 +62,8 @@ export function renderCacheRoot(opts: {
   contentRoot: string;
   /** Directories whose every file the two cached steps read. */
   srcDirs: string[];
+  /** External image sizes the pass folds into <img width> (image-size.ts). */
+  imageSizes?: Record<string, { width: number; height: number }>;
 }): string {
   const h = crypto.createHash('sha256');
   h.update(VERSION);
@@ -94,6 +96,12 @@ export function renderCacheRoot(opts: {
       h.update('\0');
       h.update(fs.readFileSync(abs));
       h.update('\0');
+    }
+  }
+  if (opts.imageSizes) {
+    for (const [url, s] of Object.entries(opts.imageSizes).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+      h.update(url);
+      h.update(`\0${s.width}x${s.height}\0`);
     }
   }
   return h.digest('hex');

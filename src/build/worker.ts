@@ -9,6 +9,17 @@ import { applyMermaid, type MermaidState } from '../render/mermaid.ts';
 import type { PandocServer } from '../render/pandoc.ts';
 import { sourceRelOf, type Page } from '../core/types.ts';
 import type { UiStrings } from '../site/strings.ts';
+import { localImageSize } from '../render/image-size.ts';
+import path from 'node:path';
+
+/** External image sizes the build measured before converting (image-size.ts). */
+export interface ImageSizeCtx {
+  /** The site's own host is served from disk, never probed. */
+  siteHost: string;
+  contentRoot: string;
+  /** url → size, from the cache or the network before the pass. */
+  known: Map<string, { width: number; height: number }>;
+}
 
 export interface WorkerCtx {
   pandoc: PandocServer;
@@ -32,6 +43,7 @@ export interface WorkerCtx {
   allowPrivateAssets: boolean;
   mermaid: MermaidState;
   cache: RenderCache;
+  imageSizes: ImageSizeCtx;
 }
 
 /** One worker loop; all workers share `cursor`, so each page converts once. */
@@ -106,6 +118,24 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
           },
         },
         isPublicAsset: (srcRel: string): boolean => !w.inPrivateSubtree(srcRel),
+        imageSize: (ref) => {
+          if (ref.local != null) {
+            try {
+              return localImageSize(path.resolve(w.imageSizes.contentRoot, ref.local));
+            } catch {
+              return null;
+            }
+          }
+          if (!ref.url) return null;
+          const known = w.imageSizes.known.get(ref.url);
+          if (known) return known;
+          try {
+            if (new URL(ref.url).host.toLowerCase() === w.imageSizes.siteHost.toLowerCase()) return null;
+          } catch {
+            return null;
+          }
+          return null;
+        },
         isPrivatePage: w.isPrivatePage,
         inPrivateSubtree: w.inPrivateSubtree,
         dirIndexHref: (dirRel: string): string | null => w.pageByRel.get(nfc(dirRel))?.href ?? null,

@@ -32,6 +32,10 @@ export interface PostprocessCtx {
   urlMap: ReadonlyMap<string, string>;
   assets: { add(ref: AssetRef): string | null };
   isPublicAsset(rel: string): boolean;
+  /** An image's pixel size for <img width height>, so a lazy image reserves
+   *  its box. `local` is a content-relative path (absent for external URLs,
+   *  which come from the probe in image-size.ts). Null → no attributes. */
+  imageSize?(ref: { local?: string; url?: string }): { width: number; height: number } | null;
   isPrivatePage(rel: string): boolean;
   /** True when rel is inside (or is) a private subtree — pages and directories alike. */
   inPrivateSubtree?(rel: string): boolean;

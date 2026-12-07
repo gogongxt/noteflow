@@ -22,6 +22,8 @@ import { DerivedCache } from './derived-cache.ts';
 import { CACHE_DIRS } from '../core/caches.ts';
 import { assertOwnedDir, assertPreviousOutput } from './owned-dir.ts';
 import { expandPageCards } from '../render/link-preview.ts';
+import { externalImageUrls, loadImageSizes } from '../render/image-size.ts';
+import type { ImageSizeCtx } from './worker.ts';
 import { makeAssetNamer } from '../render/attachments.ts';
 import { buildSearchIndex } from '../render/search-index.ts';
 import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, indexBacklinks, type SiteCtx, type PrevNext } from '../site/index.ts';
@@ -184,7 +186,17 @@ export async function convertBuild(
     await pandoc.smokeTest();
     log.info(`pandoc ${pandoc.info?.version} server ready (:${pandoc.port}${pandoc.shared ? ', the watcher\'s' : ''})`);
 
-    // --check is read-only; --no-render-cache converts every page.
+    // External image sizes are known before the first pass, so a page's <img
+    // box is part of its render-cache key. The pre-scan reads the Markdown
+    // (a URL in a code block is probed too — harmless, and cached).
+    const imageSizes: ImageSizeCtx = {
+      siteHost,
+      contentRoot: realRoot,
+      known: await loadImageSizes(
+        pages.flatMap((p) => externalImageUrls(p.content)),
+        { cacheDir: path.resolve(root, cfg.cacheDir), network: fix && boolArg(args['image-probe'], true), siteHost },
+      ),
+    };
     const cache = new RenderCache({
       read: boolArg(args['render-cache'], true),
       dir: path.resolve(root, cfg.cacheDir, CACHE_DIRS.render),
@@ -199,6 +211,7 @@ export async function convertBuild(
         contentRoot: realRoot,
         strings: t,
         srcDirs: [path.join(ROOT, 'src'), path.join(themeDir, 'css')],
+        imageSizes: Object.fromEntries(imageSizes.known),
       }),
       write: fix,
       contentRoot: realRoot,
@@ -227,6 +240,7 @@ export async function convertBuild(
           allowPrivateAssets,
           mermaid,
           cache,
+          imageSizes,
         }),
       ),
     );

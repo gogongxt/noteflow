@@ -421,7 +421,12 @@ function rewriteImage(node: P5Any, ctx: PostprocessCtx): void {
   if (!src) return;
   enhanceImage(node);
   if (/^data:image\//i.test(src)) return; // already whitelist-limited to bitmap types
-  if (isExternal(src)) return;
+  if (isExternal(src)) {
+    // An off-site image cannot be measured from disk; the build's probe may
+    // know it (image-size.ts, called after this pass).
+    if (ctx.imageSize) setSize(node, ctx.imageSize({ url: src }));
+    return;
+  }
   const pathPart = nfc(decodeURIComponentSafe(src)).split('#')[0].split('?')[0];
   // Root-absolute means the site root: resolving it against relDir would
   // silently publish a different file.
@@ -444,6 +449,14 @@ function rewriteImage(node: P5Any, ctx: PostprocessCtx): void {
   const out = addAsset(ctx, { srcRel: rel, origin: src, attr: 'src', node: 'img' }, node);
   if (!out) return;
   setAttr(node, 'src', ctx.basePath + '/' + encodePath(out));
+  if (ctx.imageSize) setSize(node, ctx.imageSize({ local: rel }));
+}
+
+/** Give a lazy image its box; the CSS keeps it fluid at width:100%, height:auto. */
+function setSize(node: P5Any, s: { width: number; height: number } | null): void {
+  if (!s || getAttr(node, 'width') || getAttr(node, 'height')) return;
+  setAttr(node, 'width', String(s.width));
+  setAttr(node, 'height', String(s.height));
 }
 
 /** The share image `cover:` names in a note's front matter: the author's https

@@ -44,11 +44,12 @@ const HELP: Record<string, HelpSpec> = {
         ],
       },
       {
-        title: 'Link cards',
+        title: 'Link cards and images',
         rows: [
           ['--no-link-fetch', 'use cached metadata only; never touch the network'],
           ['--refresh-links', 'refetch cached entries (needs network)'],
           ['--link-cache <dir>', 'cache directory (default: cacheDir/link-previews)'],
+          ['--no-image-probe', 'measure external image sizes from cache only; never touch the network'],
         ],
       },
     ],
