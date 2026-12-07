@@ -1537,6 +1537,16 @@ test('datePart: single-digit month/day are padded; a non-existent date is null',
   assert.equal(datePart('2026-11-12T23:00:00.000-05:00'), '2026-11-12', 'the prefix date is used as written');
 });
 
+test('description: a non-string fails the build; a body-less page falls back to its first paragraph; the meta tag is cut near 160', async () => {
+  const { descriptionOf } = await import('../src/site/helpers.ts');
+  const root = tmpDir();
+  writeFile(root, 'bad/index.md', '---\ntitle: T\npublic: true\ndescription: [a, b]\n---\nbody');
+  assert.throws(() => resolveTree(scanTree(root).root), /description must be a string/);
+  assert.equal(descriptionOf({ description: '  a subtitle ' } as never), 'a subtitle');
+  assert.equal(descriptionOf({ description: null, html: '<p>正文第一段。</p>' } as never), '正文第一段。');
+  assert.ok(Array.from(descriptionOf({ description: '长'.repeat(500) } as never)).length <= 161, 'the meta description is cut');
+});
+
 test('date: an unparseable frontmatter date fails the build instead of vanishing from archives', () => {
   const root = tmpDir();
   writeFile(root, 'a/index.md', '---\ntitle: T\npublic: true\ndate: 2026-02-30\n---\nbody');
