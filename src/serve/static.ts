@@ -9,6 +9,7 @@ import { decodeURIComponentSafe, realInside } from '../core/util.ts';
 import { basePathOf, type AppConfig } from '../core/config.ts';
 import { buildCsp, type CspHashes } from '../core/csp.ts';
 import { securityHeaders } from '../core/headers.ts';
+import type { Reload } from './reload.ts';
 import { ATTACHMENT_TYPES } from '../render/attachments.ts';
 
 export interface StaticSite {
@@ -19,6 +20,8 @@ export interface StaticSite {
   realRoot: string;
   config: () => Promise<AppConfig>;
   cspHashes: () => CspHashes;
+  /** Only `serve.ts --dev` sets it: open pages reload when a rebuild lands. */
+  reload?: Reload;
 }
 
 const TYPES: Record<string, string> = {
@@ -131,6 +134,7 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
     return;
   }
   const rawPath = url.pathname.slice(base.length) || '/';
+  if (site.reload?.handle(req, res, rawPath)) return;
 
   // Like nginx's try_files; never 301 to a trailing slash (see csp.ts).
   const file = await resolveFile(site, rawPath);
@@ -146,10 +150,10 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   }
 
   const rel = path.relative(site.realRoot, file).split(path.sep).join('/');
-  const { size, mtimeMs } = await fsp.stat(file);
+  const stat = await fsp.stat(file);
   const cache = cacheControl(rel);
   // Hashed from metadata: a video is never read to answer a HEAD or a 304.
-  const etag = `"${crypto.createHash('sha256').update(`${rel}:${size}:${mtimeMs}`).digest('base64url').slice(0, 27)}"`;
+  const etag = `"${crypto.createHash('sha256').update(`${rel}:${stat.size}:${stat.mtimeMs}`).digest('base64url').slice(0, 27)}"`;
   const headers: Record<string, string | number> = {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
     ETag: etag,
@@ -163,6 +167,10 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
     return;
   }
 
+  const injected = site.reload && path.extname(file).toLowerCase() === '.html'
+    ? Buffer.from(site.reload.inject(await fsp.readFile(file, 'utf8'), base))
+    : null;
+  const size = injected?.length ?? stat.size;
   const range = rangeOf(req.headers.range, size);
   if (range === 'invalid') {
     res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
@@ -175,6 +183,10 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   res.writeHead(range ? 206 : 200, { ...headers, ...body });
   if (req.method === 'HEAD' || size === 0) {
     res.end();
+    return;
+  }
+  if (injected) {
+    res.end(range ? injected.subarray(range.start, range.end + 1) : injected);
     return;
   }
   const stream = range ? fs.createReadStream(file, { start: range.start, end: range.end }) : fs.createReadStream(file);

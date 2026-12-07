@@ -38,7 +38,7 @@ npm install
 ./start.sh doctor              # check node / pandoc / content
 ./start.sh build               # build to dist/
 ./start.sh serve               # local preview at http://localhost:7060
-./start.sh watch               # rebuild + preview while you edit
+./start.sh watch               # rebuild + preview while you edit; open pages reload
 ./start.sh new "My note"       # scaffold a note (flags: ./start.sh new --help)
 npm run build:docs             # build the docs site (docs/, site.config.docs.mjs)
 npm test                       # full test suite (includes a real build)

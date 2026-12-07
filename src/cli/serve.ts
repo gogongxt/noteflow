@@ -8,6 +8,7 @@ import { basePathOf, loadConfig, repoPath, CONFIG_FILES, LOCAL_CONFIG_FILE, ROOT
 import { createStaticServer } from '../serve/static.ts';
 import { configFeed, hashFeed } from '../serve/live.ts';
 import { startSyncDaemon } from '../serve/daemon.ts';
+import { Reload } from '../serve/reload.ts';
 import { maybeHelp } from './help.ts';
 
 maybeHelp('serve');
@@ -43,7 +44,13 @@ const config = configFeed(
 );
 const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
 
-const server = createStaticServer({ root: ROOT, realRoot: REAL_ROOT, config, cspHashes: hashes });
+const server = createStaticServer({
+  root: ROOT,
+  realRoot: REAL_ROOT,
+  config,
+  cspHashes: hashes,
+  reload: args.dev === true ? new Reload(REAL_ROOT) : undefined,
+});
 
 // The config block travels with the notes repository, so it alone must not
 // turn every machine's preview into a resetting mirror: the daemon arms only

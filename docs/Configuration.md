@@ -207,6 +207,7 @@ Serves an existing build with production's CSP and cache policy, minus `upgrade-
 | `--root <dir>` | Directory to serve (default: `outDir`). |
 | `--port <n>` | Listen port (default: `PORT`, else 7060). |
 | `--host <addr>` | Interface to listen on (default: `127.0.0.1`). `0.0.0.0` reaches every interface — for other devices on the LAN, and for a serving host, which should keep a TLS proxy in front. |
+| `--dev` | Development preview: every page gets a small script, served by the preview and never written into the output, that reloads the page once a rebuild has landed. `./start.sh watch` passes it. |
 | `--sync` | Also run the config's [`sync`](#git-mirroring-sync) block as a mirror daemon; requires one. |
 
 ## watch
@@ -215,7 +216,7 @@ Serves an existing build with production's CSP and cache policy, minus `upgrade-
 ./start.sh watch [--config <file>] [--content <dir>] [build flags]
 ```
 
-Rebuilds on changes under the content tree, the theme, `src/` and the config files, and previews the result. Every `build` flag is forwarded to each rebuild.
+Rebuilds on changes under the content tree, the theme, `src/` and the config files, and previews the result; pages open in a browser reload by themselves once a rebuild has landed. Every `build` flag is forwarded to each rebuild.
 
 ## sync
 

@@ -16,7 +16,7 @@ test.after(cleanupTmpDirs);
 const COMMANDS: Record<string, string[]> = {
   build: ['--check', '--no-render-cache', '--no-mermaid', '--skip-audit', '--allow-private-assets', '--no-link-fetch', '--link-cache'],
   check: ['--check'],
-  serve: ['--root', '--port', '--host', '--sync'],
+  serve: ['--root', '--port', '--host', '--dev', '--sync'],
   watch: ['--content'],
   sync: ['--build'],
   clean: ['--out'],

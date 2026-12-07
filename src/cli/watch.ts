@@ -36,7 +36,7 @@ const runner = new BuildRunner({
   events: {
     start: () => log('Rebuilding…'),
     exit: (code, ms) =>
-      log(code === 0 ? `Build OK (${ms}ms) — refresh the browser` : `Build FAILED (exit ${code}); fix the error, saving the file retries`),
+      log(code === 0 ? `Build OK (${ms}ms)` : `Build FAILED (exit ${code}); fix the error, saving the file retries`),
   },
 });
 

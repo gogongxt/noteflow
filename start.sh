@@ -13,7 +13,7 @@
 #                           serving hosts add --sync: with a sync block configured, the
 #                           mirror daemon — poll the notes remote, rebuild on change,
 #                           pin new notes' abbrlinks back
-#   ./start.sh watch        rebuild on change + preview (edit your notes, refresh the browser)
+#   ./start.sh watch        rebuild on change + preview (open pages reload once a build lands)
 #   ./start.sh sync         one-shot: mirror the notes from their git remote, rebuild if
 #                           anything moved, push new notes' abbrlinks back
 #                           (sync must be configured)
@@ -258,8 +258,9 @@ do_watch() {
   watch_pid=$!
   info "Watching for changes; preview http://localhost:${PORT}/  ${DIM}(Ctrl+C to stop both)${RESET}"
   # "$@" carries --config: without it the preview would load the personal
-  # config stack (no base path) while serving a prefixed dist.
-  node src/cli/serve.ts --root "$OUT_DIR" --port "$PORT" "$@"
+  # config stack (no base path) while serving a prefixed dist. --dev reloads
+  # open pages once a build has landed.
+  node src/cli/serve.ts --root "$OUT_DIR" --port "$PORT" --dev "$@"
 }
 
 # -----------------------------------------------------------------------------
