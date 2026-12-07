@@ -5,7 +5,7 @@ import { CSP_META_TAG } from '../core/csp.ts';
 import { fillLayout } from './layout.ts';
 import type { SiteCtx, Theme } from './layout.ts';
 import { sourceRelOf, type Page } from '../core/types.ts';
-import { absImageUrl, absUrl, ancestorsOf, descriptionOf, firstParagraph, fmtDate, siteUrl, titleOf } from './helpers.ts';
+import { absUrl, ancestorsOf, descriptionOf, firstParagraph, fmtDate, siteUrl, titleOf } from './helpers.ts';
 import { header, pageClass } from './header.ts';
 import type { PageKind } from './header.ts';
 import { breadcrumbs, sidebar } from './sidebar.ts';
@@ -177,20 +177,18 @@ interface ShellOpts {
 }
 
 /** Link-preview tags: Open Graph, plus the Twitter names that older clients
- *  read instead of it. With an image the preview is a large card. */
+ *  read instead of it. */
 function socialMeta(ctx: SiteCtx, o: ShellOpts): string {
-  const image = o.page?.cover ? absImageUrl(ctx.site, o.page.cover) : null;
   const tags: [string, string][] = [
     ['property="og:type"', o.page ? 'article' : 'website'],
     ['property="og:site_name"', ctx.site.siteName],
     ['property="og:title"', o.pageTitle],
     ['property="og:description"', o.description],
     ['property="og:url"', o.canonical],
-    ['name="twitter:card"', image ? 'summary_large_image' : 'summary'],
+    ['name="twitter:card"', 'summary'],
     ['name="twitter:title"', o.pageTitle],
     ['name="twitter:description"', o.description],
   ];
-  if (image) tags.push(['property="og:image"', image], ['property="og:image:alt"', o.pageTitle], ['name="twitter:image"', image]);
   return tags.map(([attr, content]) => `<meta ${attr} content="${esc(content)}">\n`).join('');
 }
 

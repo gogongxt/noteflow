@@ -54,10 +54,6 @@ interface PageBase {
   /** The page carries a rendered mermaid diagram, so it alone links the
    *  diagram stylesheet. Filled after conversion in the pipeline. */
   diagrams: boolean;
-  /** The share image named by `cover:` in the front matter, for the page's
-   *  link preview: the author's https URL, or the URL of an image published
-   *  with the page. Filled after conversion in the pipeline. */
-  cover: string | null;
   /** The public pages this body links to, without fragment or query;
    *  template navigation is not part of it. Filled after conversion. */
   links: string[];

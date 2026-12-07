@@ -17,7 +17,6 @@ export interface CachedRender {
   /** The page's own inline style/script bytes, for the CSP hash set. */
   csp: { styles: string[]; scripts: string[] };
   assets: PinnedAsset[];
-  cover: string | null;
   broken: BrokenLink[];
   warnings: string[];
   privateWarns: string[];
@@ -34,7 +33,6 @@ function isRender(r: CachedRender | undefined): r is CachedRender {
     Array.isArray(r.csp?.styles) &&
     Array.isArray(r.csp?.scripts) &&
     Array.isArray(r.assets) &&
-    (typeof r.cover === 'string' || r.cover === null) &&
     Array.isArray(r.broken) &&
     Array.isArray(r.warnings) &&
     Array.isArray(r.privateWarns)
