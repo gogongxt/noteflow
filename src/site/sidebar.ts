@@ -1,4 +1,4 @@
-// Sidebar tree, breadcrumbs and their fly-out menus.
+// Sidebar tree and breadcrumbs.
 import { esc } from '../core/util.ts';
 import type { Page, SidebarItem } from '../core/types.ts';
 import type { SiteCtx } from './layout.ts';
@@ -82,54 +82,37 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
 export interface Crumb {
   title: string;
   href?: string | null;
+  /** The level the crumb sits on: the menu it opens lists that level. */
   level?: SidebarItem[];
   current?: boolean;
 }
 
-/** Menu panels live in one flat layer beside the breadcrumb, not nested inside
- *  its <ul>s: the client (js/crumb-menu.ts) positions each panel at its trigger
- *  and keeps exactly one open chain. A trigger and its panel share a key. */
-function crumbItem(item: SidebarItem, id: number[], currentHref: string | null, crumbHref: string | null, panels: PanelHtml[]): string {
-  const key = id.join('.');
-  const isCurrent = !!item.href && item.href === currentHref;
-  const isCrumb = !isCurrent && !!item.href && item.href === crumbHref;
-  const cls = isCurrent ? ' is-current' : isCrumb ? ' is-crumb' : '';
-  const mark = isCurrent ? ' aria-current="page"' : '';
-  const label = item.href
-    ? `<a class="crumb-item-link${cls}" href="${esc(item.href)}"${mark}>${esc(item.title)}</a>`
-    : `<span class="crumb-item-link${cls}">${esc(item.title)}</span>`;
-  if (!item.children.length) return `<li class="crumb-item">${label}</li>`;
-  panels.push({ depth: id.length, html: crumbPanel(item.children, id, currentHref, panels) });
-  return `<li class="crumb-item has-sub" data-crumb-key="${key}" aria-haspopup="true" aria-expanded="false">${label}</li>`;
+/** Where `level` sits in the sidebar tree, as the index path of the node whose
+ *  children it is ('' for the top level); null when it is not a level of `items`. */
+function levelPath(items: SidebarItem[], level: SidebarItem[], prefix = ''): string | null {
+  if (items === level) return prefix;
+  for (let i = 0; i < items.length; i++) {
+    const hit = levelPath(items[i].children, level, prefix ? `${prefix}.${i}` : String(i));
+    if (hit !== null) return hit;
+  }
+  return null;
 }
 
-interface PanelHtml {
-  depth: number;
-  html: string;
-}
-
-function crumbPanel(items: SidebarItem[], id: number[], currentHref: string | null, panels: PanelHtml[], crumbHref: string | null = null): string {
-  const lis = items.map((it, i) => crumbItem(it, [...id, i], currentHref, crumbHref, panels));
-  return `<ul class="crumb-panel" data-crumb-panel="${id.join('.')}" hidden>${lis.join('')}</ul>`;
-}
-
-export function breadcrumbs(ctx: SiteCtx, items: Crumb[], currentHref: string | null): string {
+/** The breadcrumb row alone: a crumb with a level behind it is a menu trigger,
+ *  keyed `<crumb>.<level path>`. The client (js/crumb-menu.ts) builds each menu
+ *  from that part of the sidebar tree when it first opens; its rows with
+ *  children extend the path. */
+export function breadcrumbs(ctx: SiteCtx, items: Crumb[]): string {
   const all: Crumb[] = [{ title: ctx.t.home, href: siteUrl(ctx.site, '/'), level: ctx.sidebar }, ...items];
-  const panels: PanelHtml[] = [];
   const lis = all.map((c, i) => {
-    const hasPanel = !!c.level?.length;
-    if (hasPanel) panels.push({ depth: 1, html: crumbPanel(c.level!, [i], currentHref, panels, c.current ? null : (c.href ?? null)) });
-    const key = hasPanel ? ` data-crumb-key="${i}" aria-haspopup="true" aria-expanded="false"` : '';
+    const path = c.level?.length ? levelPath(ctx.sidebar, c.level) : null;
+    if (c.level?.length && path === null) throw new Error('breadcrumbs(): a crumb level is not a level of the sidebar');
+    const hasMenu = path !== null;
+    const key = hasMenu ? ` data-crumb-key="${i}${path ? `.${path}` : ''}" aria-haspopup="true" aria-expanded="false"` : '';
     const label = c.href
       ? `<a class="crumb-label" href="${esc(c.href)}">${esc(c.title)}</a>`
-      : `<span class="crumb-label"${hasPanel ? ' tabindex="0"' : ''}>${esc(c.title)}</span>`;
+      : `<span class="crumb-label"${hasMenu ? ' tabindex="0"' : ''}>${esc(c.title)}</span>`;
     return `<li class="crumb${c.current ? ' current' : ''}"${c.current ? ' aria-current="page"' : ''}${key}>${label}</li>`;
   });
-  // Depth-first collection emits children before parents; sort so a deeper
-  // panel always paints above the one that spawned it where they touch.
-  const ordered = [...panels].sort((a, b) => a.depth - b.depth).map((p) => p.html);
-  return (
-    `<nav class="crumbs" aria-label="${esc(ctx.t.breadcrumb)}">\n<ol>\n` + lis.join('\n') + '\n</ol>\n</nav>\n' +
-    `<div class="crumb-layer" data-crumb-layer hidden>${ordered.join('')}</div>`
-  );
+  return `<nav class="crumbs" aria-label="${esc(ctx.t.breadcrumb)}">\n<ol>\n` + lis.join('\n') + '\n</ol>\n</nav>\n';
 }

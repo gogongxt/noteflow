@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
-import { cleanupTmpDirs, tmpDir, PNG, writeFile } from './helpers.ts';
+import { cleanupTmpDirs, readOut, tmpDir, PNG, writeFile } from './helpers.ts';
 import { computeAbbrlink } from '../src/content/abbrlink.ts';
 import { resolveTree } from '../src/content/visibility.ts';
 import { scanTree } from '../src/content/scan.ts';
@@ -679,21 +679,50 @@ test('page identity lives on <article>, never in a class on <body> (a shared cla
   }
 });
 
-test('breadcrumbs: the current page also gets a sibling menu; directory entries get cascading panels', async () => {
+test('breadcrumbs: only the row ships; every crumb is a menu trigger keyed by the sidebar level it lists', async () => {
   await shared;
   const html = findPageByTitle(dist, 'Level 4');
   const nav = html.slice(html.indexOf('<nav class="crumbs"'), html.indexOf('</nav>', html.indexOf('<nav class="crumbs"')));
   assert.ok(nav, 'the page should render breadcrumbs');
-  assert.equal((nav.match(/<li class="crumb\b/g) || []).length, 5, 'should contain Home / 技术笔记 / Docker / 深层 / 第四层');
-  const currentLi = nav.slice(nav.indexOf('<li class="crumb current"'));
-  assert.match(currentLi, /data-crumb-key="4"/, 'the current page\'s breadcrumb must open its own level');
-  // Panels are flat siblings in one layer, never nested inside the crumb list.
-  const layer = html.slice(html.indexOf('<div class="crumb-layer"'), html.indexOf('</div>', html.indexOf('<div class="crumb-layer"')));
-  assert.match(layer, /<ul class="crumb-panel" data-crumb-panel="4"/);
-  assert.match(layer, /<ul class="crumb-panel" data-crumb-panel="0"/);
-  // A directory row inside a panel is the trigger of its own panel, by key.
-  assert.match(layer, /<li class="crumb-item has-sub" data-crumb-key="[\d.]+"/);
-  assert.match(layer, /class="crumb-item-link is-current" href="[^"]+" aria-current="page"/);
+  assert.equal((nav.match(/<li class="crumb\b/g) || []).length, 5, 'should contain Home / Tech notes / Docker / deep / Level 4');
+  // The menus are the client's (js/crumb-menu.ts), built from the sidebar tree.
+  assert.ok(!/crumb-layer|crumb-panel|crumb-item/.test(html), 'no menu markup is shipped');
+  // A key is `<crumb>.<path of the level's parent in the sidebar>`: Home and the
+  // first ancestor list the top level; Docker lists tech's children (1), deep
+  // Docker's (1.0), Level 4 deep's (1.0.2).
+  assert.deepEqual(
+    [...nav.matchAll(/data-crumb-key="([^"]+)"/g)].map((m) => m[1]),
+    ['0', '1', '2.1', '3.1.0', '4.1.0.2'],
+  );
+  assert.equal((nav.match(/data-crumb-key="[^"]+" aria-haspopup="true" aria-expanded="false"/g) || []).length, 5, 'every crumb with a menu behind it says so, closed');
+  assert.match(nav, /<li class="crumb current" aria-current="page" data-crumb-key="4\.1\.0\.2" aria-haspopup="true" aria-expanded="false"><span class="crumb-label" tabindex="0">Level 4<\/span><\/li>/, "the current page's crumb opens its own level");
+  assert.equal((nav.match(/<span class="crumb-label" tabindex="0">/g) || []).length, 2, 'a crumb that is not a link is still a keyboard trigger');
+});
+
+test('archives, tags and tag pages: every crumb lists the top level', async () => {
+  await shared;
+  const keys = (rel: string): string[] => {
+    const html = readOut(dist, rel);
+    return [...html.slice(html.indexOf('<nav class="crumbs"'), html.indexOf('</nav>')).matchAll(/data-crumb-key="([^"]+)"/g)].map((m) => m[1]);
+  };
+  assert.deepEqual(keys('archives/index.html'), ['0', '1']);
+  assert.deepEqual(keys('tags/index.html'), ['0', '1']);
+  assert.deepEqual(keys('tags/docker/index.html'), ['0', '1', '2']);
+});
+
+test('a site with no public note has no sidebar, and its crumbs are plain links without menu triggers', async () => {
+  const tree = tmpDir('blog-sealed-');
+  writeFile(tree, 'private/index.md', '---\ntitle: Sealed\npublic: false\n---\n\nNothing public here.\n');
+  const out = tmpDir('blog-out-');
+  const r = await runBuild(['--content', tree, '--out', out]);
+  assert.equal(r.status, 0, r.stderr);
+  const html = readOut(out, 'archives/index.html');
+  assert.ok(html.includes('<div class="shell no-sidebar">'), 'the shell has no sidebar');
+  assert.ok(
+    html.includes('<li class="crumb"><a class="crumb-label" href="/">Home</a></li>\n<li class="crumb current" aria-current="page"><span class="crumb-label">Archives</span></li>'),
+    'the crumbs are Home and the page itself, without triggers',
+  );
+  assert.ok(!html.includes('data-crumb-key') && !html.includes('crumb-layer'), 'nothing hints at a menu');
 });
 
 test('CSP constraints: every inline <style>/<script>/handler in the output is covered by a CSP hash', async () => {

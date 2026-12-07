@@ -1,4 +1,5 @@
-// Breadcrumb menus. The build emits one flat layer of panels; this controller
+// Breadcrumb menus. The build ships the breadcrumb row alone; a menu is built
+// from the sidebar tree the first time its trigger is used. This controller
 // alone opens, places and closes them, so no hover state can resize an open
 // panel while the pointer is inside it.
 import { onNavigate } from "./spa.js";
@@ -16,7 +17,6 @@ interface Panel {
   trigger: HTMLElement;
   anchor: HTMLElement;
   parent: Panel | null;
-  depth: number;
 }
 
 let layer: HTMLElement | null = null;
@@ -37,31 +37,20 @@ function origin(): { x: number; y: number } {
   return { x: r.left, y: r.top };
 }
 
+/** Fresh with every page: soft navigation replaces the breadcrumb, and with it
+ *  the menus built so far. The layer goes right after the row, under the glass
+ *  header that is the panels' fixed containing block (origin()). */
 function collect(): void {
   openChain = [];
   panels = new Map();
-  layer = document.querySelector<HTMLElement>("[data-crumb-layer]");
-  if (!layer) return;
+  layer = null;
+  const crumbs = document.querySelector<HTMLElement>(".crumbs [data-crumb-key]")?.closest<HTMLElement>(".crumbs");
+  if (!crumbs) return;
+  layer = document.createElement("div");
+  layer.className = "crumb-layer";
+  layer.dataset.crumbLayer = "";
   layer.hidden = true;
-  const found: Panel[] = [];
-  for (const trigger of document.querySelectorAll<HTMLElement>("[data-crumb-key]")) {
-    const id = trigger.dataset.crumbKey!;
-    const el = layer.querySelector<HTMLElement>(`.crumb-panel[data-crumb-panel="${CSS.escape(id)}"]`);
-    if (!el) continue;
-    found.push({
-      el,
-      trigger,
-      anchor: trigger.querySelector<HTMLElement>(".crumb-item-link, .crumb-label") ?? trigger,
-      parent: null,
-      depth: id.split(".").length - 1,
-    });
-    panels.set(id, found[found.length - 1]);
-  }
-  // The chain is built by key, so parent links resolve in a second pass.
-  for (const p of found) {
-    const id = p.el.dataset.crumbPanel!;
-    p.parent = panels.get(id.slice(0, id.lastIndexOf("."))) ?? null;
-  }
+  crumbs.after(layer);
 }
 
 function chainXs(chain: Panel[], dir: "right" | "left", nat: Map<Panel, DOMRect>): number[] {
@@ -172,9 +161,72 @@ function closeNow(): void {
   setOpen(null);
 }
 
+/** The sidebar's list under the node at `path` ("0.2.1"): the top level when empty. */
+function levelOf(path: string[]): HTMLElement | null {
+  let ul = document.querySelector<HTMLElement>("#sidebar .tree");
+  for (const at of path) {
+    const item = ul?.children[Number(at)];
+    ul = item?.querySelector<HTMLElement>(":scope > details > ul") ?? null;
+  }
+  return ul;
+}
+
+/** One menu row for a sidebar item, in the markup the build used to ship. */
+function rowOf(item: Element, key: string, current: string | null, crumb: string | null): HTMLElement {
+  const label = item.querySelector<HTMLElement>(".tree-link, .tree-label")!;
+  const href = label instanceof HTMLAnchorElement ? label.getAttribute("href") : null;
+  const isCurrent = !!href && href === current;
+  const isCrumb = !isCurrent && !!href && href === crumb;
+  const hasSub = item.classList.contains("has-children");
+  const row = document.createElement("li");
+  row.className = hasSub ? "crumb-item has-sub" : "crumb-item";
+  if (hasSub) {
+    row.dataset.crumbKey = key;
+    row.setAttribute("aria-haspopup", "true");
+    row.setAttribute("aria-expanded", "false");
+  }
+  const link = document.createElement(href ? "a" : "span");
+  link.className = "crumb-item-link" + (isCurrent ? " is-current" : isCrumb ? " is-crumb" : "");
+  if (href) link.setAttribute("href", href);
+  if (isCurrent) link.setAttribute("aria-current", "page");
+  link.textContent = label.textContent ?? "";
+  row.append(link);
+  return row;
+}
+
+/** A trigger's key is `<crumb>.<path>`: its menu lists the children of the
+ *  sidebar node at <path>, and a row with children extends the path. The rows
+ *  are read off the sidebar's own items, as the build once shipped them: its
+ *  current link is the page, and a breadcrumb row is marked in its own menu. */
+function build(trigger: HTMLElement, key: string): Panel | null {
+  const level = levelOf(key.split(".").slice(1));
+  if (!level || !layer) return null;
+  const el = document.createElement("ul");
+  el.className = "crumb-panel";
+  el.dataset.crumbPanel = key;
+  el.hidden = true;
+  const current = document.querySelector("#sidebar .tree-link[aria-current='page']")?.getAttribute("href") ?? null;
+  const crumb = trigger.matches(".crumb") ? (trigger.querySelector(":scope > a.crumb-label")?.getAttribute("href") ?? null) : null;
+  let i = 0;
+  for (const item of level.children) el.append(rowOf(item, `${key}.${i++}`, current, crumb));
+  layer.append(el);
+  const host = trigger.closest<HTMLElement>(".crumb-panel");
+  return {
+    el,
+    trigger,
+    anchor: trigger.querySelector<HTMLElement>(".crumb-item-link, .crumb-label") ?? trigger,
+    parent: host ? (panels.get(host.dataset.crumbPanel!) ?? null) : null,
+  };
+}
+
+/** The menu a trigger opens, built on first use. Without a sidebar tree to
+ *  build it from there is none: the crumb stays what its markup says. */
 function panelOf(trigger: HTMLElement | null): Panel | null {
-  const id = trigger?.dataset.crumbKey;
-  return id ? (panels.get(id) ?? null) : null;
+  const key = trigger?.dataset.crumbKey;
+  if (!trigger || !key || !layer) return null;
+  const panel = panels.get(key) ?? build(trigger, key);
+  if (panel) panels.set(key, panel);
+  return panel;
 }
 
 const TRIGGER = ".crumb-item.has-sub, .crumb[data-crumb-key]";

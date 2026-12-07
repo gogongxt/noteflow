@@ -156,7 +156,7 @@ function crumbsFor(ctx: SiteCtx, page: Page): string {
   }));
   const level = chain.length ? chain[chain.length - 1].children : ctx.sidebar;
   items.push({ title: titleOf(page), current: true, level });
-  return breadcrumbs(ctx, items, page.href);
+  return breadcrumbs(ctx, items);
 }
 
 export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {

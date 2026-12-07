@@ -3,15 +3,10 @@
 import { test, suite, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
 import type { Browser, Page } from 'playwright-core';
-import { findChromiumExecutable } from '../src/render/mermaid.ts';
+import { REPO, NO_CHROMIUM, launchBrowser, openTab, serveSite, settled, type ServedSite, untilSwapped, violations, historyGo } from './browser.ts';
 import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
-
-const REPO = path.resolve(import.meta.dirname, '..');
-const CHROMIUM = process.env.MERMAID_CHROMIUM || findChromiumExecutable();
 
 /** 4×300, grey. The markup below gives it no size, so the page grows by its height only once it has loaded. */
 const TALL_PNG = Buffer.from(
@@ -19,38 +14,14 @@ const TALL_PNG = Buffer.from(
   'base64',
 );
 
-function runNode(args: string[]): ChildProcess {
-  return spawn(process.execPath, args, { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] });
-}
-
-function exited(p: ChildProcess): Promise<{ code: number | null; output: string }> {
-  return new Promise((resolve) => {
-    let output = '';
-    p.stdout?.on('data', (d: Buffer) => (output += d));
-    p.stderr?.on('data', (d: Buffer) => (output += d));
-    p.on('close', (code) => resolve({ code, output }));
-  });
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-suite('the built site in a browser', { skip: CHROMIUM ? false : 'Chromium is not installed: npx playwright-core install chromium' }, () => {
+suite('the built site in a browser', { skip: NO_CHROMIUM }, () => {
   const A = '/posts/aaaa0001';
   const B = '/posts/aaaa0002';
   const C = '/posts/aaaa0003';
   const D = '/posts/aaaa0004';
   let base: string;
   let browser: Browser;
-  let preview: ChildProcess;
+  let site: ServedSite;
 
   before(async () => {
     // The fixture tree plus, in a top-level directory: two notes long enough to
@@ -93,70 +64,21 @@ suite('the built site in a browser', { skip: CHROMIUM ? false : 'Chromium is not
     ].join('\n');
     writeFile(content, 'long/d/index.md', `---\ntitle: Long D\nabbrlink: "aaaa0004"\n---\n${sections(1, 10)}\n${closable}\n${sections(11, 40)}`);
 
-    const out = tmpDir('spa-dist-');
-    const build = await exited(
-      runNode(['src/cli/build.ts', '--config', 'site.config.mjs', '--content', content, '--out', out, '--manifest', path.join(out, '..', 'manifest.json'), '--skip-mermaid', '--no-link-fetch', '--link-cache', tmpDir('spa-links-')]),
-    );
-    assert.equal(build.code, 0, build.output);
-
-    const port = await freePort();
-    base = `http://localhost:${port}`;
-    preview = runNode(['src/cli/serve.ts', '--config', 'site.config.mjs', '--root', out, '--port', String(port)]);
-    for (let tries = 0; ; tries++) {
-      try {
-        if ((await fetch(base)).ok) break;
-      } catch {
-        /* not listening yet */
-      }
-      if (tries === 50) throw new Error(`the preview server did not come up:\n${await exited(preview)}`);
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    browser = await (await import('playwright-core')).chromium.launch({ executablePath: CHROMIUM ?? undefined });
+    site = await serveSite(content);
+    base = site.base;
+    browser = await launchBrowser();
   });
 
   after(async () => {
     await browser?.close();
-    preview?.kill();
+    site?.stop();
     cleanupTmpDirs();
   });
 
-  interface Tab {
-    page: Page;
-    /** Pathnames fetched as documents. */
-    documents: string[];
-    errors: string[];
-  }
-
-  /** A fresh tab: light scheme, no motion, and a record of everything that goes wrong. */
-  async function open(viewport: { width: number; height: number } = { width: 1280, height: 800 }): Promise<Tab> {
-    const page = await browser.newPage({ viewport });
-    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'light' });
-    await page.addInitScript(() => {
-      const w = window as unknown as { swaps: number; violations: string[] };
-      w.swaps = 0;
-      w.violations = [];
-      document.addEventListener('noteflow:navigated', () => w.swaps++);
-      document.addEventListener('securitypolicyviolation', (e) => w.violations.push(`${e.violatedDirective} ${e.blockedURI}`));
-    });
-    const tab: Tab = { page, documents: [], errors: [] };
-    page.on('pageerror', (err) => tab.errors.push(String(err)));
-    page.on('console', (m) => m.type() === 'error' && tab.errors.push(m.text()));
-    page.on('request', (r) => r.resourceType() === 'document' && tab.documents.push(new URL(r.url()).pathname));
-    return tab;
-  }
-
-  const settled = (page: Page): Promise<void> => page.waitForTimeout(250);
+  const open = (viewport?: { width: number; height: number }) => openTab(browser, viewport);
   const scrollY = (page: Page): Promise<number> => page.evaluate(() => window.scrollY);
   const scrollTo = (page: Page, top: number): Promise<void> => page.evaluate((y) => window.scrollTo(0, y), top);
-  /** Run what starts a soft navigation and wait for the swap it ends in. */
-  const untilSwapped = async (page: Page, action: () => Promise<void>): Promise<void> => {
-    const swaps = (): Promise<number> => page.evaluate(() => (window as unknown as { swaps: number }).swaps);
-    const before = await swaps();
-    await action();
-    await page.waitForFunction((n) => (window as unknown as { swaps: number }).swaps === n + 1, before, { timeout: 10_000 });
-    await settled(page);
-  };
-  const go = (page: Page, step: 'back' | 'forward'): Promise<void> => page.evaluate((s) => history[s](), step);
+  const go = historyGo;
 
   test('soft navigation: every way back finds the page where the reader left it, and none loads it again', async () => {
     const { page, documents, errors } = await open();
@@ -209,7 +131,7 @@ suite('the built site in a browser', { skip: CHROMIUM ? false : 'Chromium is not
     assert.equal(await scrollY(page), 900, 'Back from another page returns to where this one was left');
 
     assert.deepEqual(documents, [A, B, '/archives/', B], 'the hover, the click and every way back fetched one document each');
-    assert.deepEqual(await page.evaluate(() => (window as unknown as { violations: string[] }).violations), [], 'nothing was blocked by the CSP');
+    assert.deepEqual(await violations(page), [], 'nothing was blocked by the CSP');
     assert.deepEqual(errors, []);
   });
 
@@ -365,7 +287,6 @@ suite('the built site in a browser', { skip: CHROMIUM ? false : 'Chromium is not
     const hash = (page: Page): Promise<string> => page.evaluate(() => location.hash);
     const entries = (page: Page): Promise<number> => page.evaluate(() => history.length);
     const drawerOpen = (page: Page): Promise<boolean> => page.evaluate(() => document.documentElement.dataset.tocOpen === 'true');
-    const violations = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { violations: string[] }).violations);
     // The title is shown in two forms: the pinned column, and the phone drawer.
     // The first click lands on the icon, the second on the words.
     for (const [form, viewport, target] of [

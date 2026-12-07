@@ -100,7 +100,7 @@ function renderArchives(ctx: SiteCtx, theme: Theme): string {
     pageTitle: ctx.t.archives,
     description: `${ctx.t.allPostsByDate} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, '/archives'),
-    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.archives, current: true, level: ctx.sidebar }], null),
+    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.archives, current: true, level: ctx.sidebar }]),
   });
 }
 
@@ -122,7 +122,7 @@ function renderTags(ctx: SiteCtx, theme: Theme): string {
     pageTitle: ctx.t.tagsTitle,
     description: `${ctx.t.allTagsDescription} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, '/tags'),
-    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.tagsTitle, current: true, level: ctx.sidebar }], null),
+    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.tagsTitle, current: true, level: ctx.sidebar }]),
   });
 }
 
@@ -139,7 +139,7 @@ function renderTagPage(ctx: SiteCtx, theme: Theme, name: string, pages: Page[]):
     pageTitle: fill(ctx.t.tagTitle, { name }),
     description: `${fill(ctx.t.allPostsTagged, { tag: name })} · ${ctx.site.siteName}`,
     canonical: absUrl(ctx.site, tagLink(ctx, name)),
-    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.tagsTitle, href: siteUrl(ctx.site, '/tags'), level: ctx.sidebar }, { title: name, current: true, level: ctx.sidebar }], null),
+    breadcrumbs: breadcrumbs(ctx, [{ title: ctx.t.tagsTitle, href: siteUrl(ctx.site, '/tags'), level: ctx.sidebar }, { title: name, current: true, level: ctx.sidebar }]),
   });
 }
 

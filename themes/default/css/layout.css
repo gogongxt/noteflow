@@ -1016,8 +1016,9 @@ body::before {
   outline-offset: -1px;
 }
 
-/* Menu layer: the client positions each panel with inline left/top and
-   MaxHeight (JS) the first time it opens; CSS owns appearance only. */
+/* Menu layer and panels are the client's (js/crumb-menu.ts), built from the
+   sidebar tree and positioned with inline left/top and max-height as each
+   opens; CSS owns appearance only. */
 .crumb-layer {
   position: fixed;
   inset: 0;

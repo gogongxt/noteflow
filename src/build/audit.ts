@@ -258,7 +258,7 @@ function privatePathProbes(items: PrivateItem[]): string[] {
  *  template is still caught; only `summary` (which wraps every card and
  *  details block) is skipped. */
 const TITLE_HOLDERS = new Set(['title', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'meta', 'a']);
-const TITLE_CLASSES = new Set(['post-title', 'tree-link', 'tree-label', 'crumb-label', 'crumb-item-link', 'card-title', 'archive-title', 'e404-dir-name']);
+const TITLE_CLASSES = new Set(['post-title', 'tree-link', 'tree-label', 'crumb-label', 'card-title', 'archive-title', 'e404-dir-name']);
 const TITLE_SKIP = new Set(['summary']);
 
 function structuredText(html: string): string {
