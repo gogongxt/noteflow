@@ -1,8 +1,9 @@
 // The closing stage: audit the written tree, then write the manifest (repo
 // root) and the CSP hash copy inside dist/ that serve.ts reads.
 import path from 'node:path';
-import { BuildError } from '../core/util.ts';
+import { BuildError, log } from '../core/util.ts';
 import { runAuditDetailed } from './audit.ts';
+import type { DerivedCache } from './derived-cache.ts';
 import { cspHash, hashContent, hashDist, writeAtomic } from './outputs.ts';
 import type { AppConfig } from '../core/config.ts';
 import type { Page, PrivateItem } from '../core/types.ts';
@@ -14,6 +15,8 @@ export interface ManifestInput {
   privateItems: PrivateItem[];
   cfg: AppConfig;
   skipAudit: boolean;
+  /** The build's kept results: an output file whose bytes and context a previous build audited is not parsed again. */
+  memo?: DerivedCache;
   counts: { published: number; assets: number; searchDocs: number };
   buildTime: Date;
   pandocVersion: string | undefined;
@@ -34,7 +37,8 @@ export interface FinishedBuild {
 export function finishBuild(input: ManifestInput, manifestFile: string): FinishedBuild {
   // --skip-audit only waives the "style hashes are complete" claim (gen-nginx
   // refuses such a manifest); private-content and link findings always fail.
-  const audit = runAuditDetailed({ dist: input.dist, pages: input.pages, privateItems: input.privateItems, cfg: input.cfg });
+  const audit = runAuditDetailed({ dist: input.dist, pages: input.pages, privateItems: input.privateItems, cfg: input.cfg, memo: input.memo });
+  log.info(`  audit: ${audit.parsed} documents parsed, ${audit.reused} of them kept from the last audited build`);
   if (audit.findings.length) {
     throw new BuildError(
       `Output audit failed (${audit.findings.length} findings):\n` +

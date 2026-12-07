@@ -127,6 +127,7 @@ export interface AssetUrls {
   fonts: string;
   /** Empty when no page has a mermaid diagram. */
   diagrams: string;
-  /** Empty when the search index is not built. */
+  /** Written beside the pages, not under /static/: the index changes with
+   *  nearly every note, and under a content hash every page would with it. */
   searchIndex: string;
 }

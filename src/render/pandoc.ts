@@ -1,6 +1,8 @@
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
+import { promisify } from 'node:util';
 import type { ChildProcess } from 'node:child_process';
 import net from 'node:net';
+import path from 'node:path';
 import { BuildError } from '../core/util.ts';
 
 // Markdown dialect contract: a new extension also needs a sanitize.ts
@@ -63,68 +65,127 @@ interface PandocInfo {
 }
 
 export function pandocVersion(bin: string): PandocInfo {
-  const out = execFileSync(bin, ['--version'], { encoding: 'utf8' });
-  const version = out.match(/^pandoc ([\d.]+)/m)?.[1] ?? '';
-  const hasServer = /\+server/.test(out);
-  return { version, hasServer };
+  return parseVersion(execFileSync(bin, ['--version'], { encoding: 'utf8' }));
 }
 
-function assertVersion(bin: string): PandocInfo {
-  let info: PandocInfo;
-  try {
-    info = pandocVersion(bin);
-  } catch {
-    throw new BuildError(`pandoc not found: ${bin} (set PANDOC or the PANDOC_BIN env var)`);
-  }
-  const major = Number(info.version.split('.')[0] || 0);
-  if (!(major >= 3)) throw new BuildError(`pandoc too old: ${info.version}, need >= 3.0`);
-  if (!info.hasServer) throw new BuildError(`pandoc ${info.version} lacks the +server feature`);
-  return info;
+function parseVersion(out: string): PandocInfo {
+  return { version: out.match(/^pandoc ([\d.]+)/m)?.[1] ?? '', hasServer: /\+server/.test(out) };
 }
+
+/** The builder's requirement, checked without blocking: `pandoc --version` is a
+ *  process start of its own, so the server boots while it runs. */
+function checkedVersion(bin: string): Promise<PandocInfo> {
+  return promisify(execFile)(bin, ['--version'], { encoding: 'utf8' }).then(
+    (r) => {
+      const info = parseVersion(r.stdout);
+      const major = Number(info.version.split('.')[0] || 0);
+      if (!(major >= 3)) throw new BuildError(`pandoc too old: ${info.version}, need >= 3.0`);
+      if (!info.hasServer) throw new BuildError(`pandoc ${info.version} lacks the +server feature`);
+      return info;
+    },
+    () => {
+      throw new BuildError(`pandoc not found: ${bin} (set PANDOC or the PANDOC_BIN env var)`);
+    },
+  );
+}
+
+interface ConvertResult {
+  html: string | null;
+  error?: string;
+}
+
+/** How a long-running process lends its pandoc server to the builds it spawns
+ *  (startPandocHost): the port, and the version its binary was checked for. */
+const SHARED_PORT = 'NOTEFLOW_PANDOC_PORT';
+const SHARED_VERSION = 'NOTEFLOW_PANDOC_VERSION';
 
 export class PandocServer {
   readonly bin: string;
   readonly timeoutMs: number;
   proc: ChildProcess | null = null;
   port: number | null = null;
-  buildId: string;
   info: PandocInfo | null = null;
+  /** The watcher's server, lent through the environment: used, never stopped here. */
+  shared = false;
+  /** Resolves with the exit code once a server of this process's own is gone. */
+  readonly exited: Promise<number | null>;
+  private serverExited: (code: number | null) => void = () => {};
   private cleanupHooked = false;
 
   constructor({ bin = process.env.PANDOC_BIN || 'pandoc', timeoutMs = 30_000 }: { bin?: string; timeoutMs?: number } = {}) {
     this.bin = bin;
     this.timeoutMs = timeoutMs;
-    this.buildId = `blog-${process.pid}-${Date.now().toString(36)}`;
+    this.exited = new Promise((resolve) => (this.serverExited = resolve));
   }
 
+  /** A fresh server takes more than a second to load the syntax highlighter, so
+   *  the one the watcher lends is used when it answers; else one is started. */
   async start(): Promise<this> {
-    this.info = assertVersion(this.bin);
+    const lent = Number(process.env[SHARED_PORT]) || 0;
+    if (lent && (await this.borrow(lent))) return this;
+    const version = checkedVersion(this.bin);
+    version.catch(() => {}); // awaited below, whoever fails first
     this.port = await freePort();
     const proc = spawn(this.bin, ['server', '--port', String(this.port)], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, BLOG_BUILD_ID: this.buildId },
     });
     this.proc = proc;
-    proc.on('exit', () => {
-      if (this.proc === proc) this.proc = null;
-    });
     let stderr = '';
     proc.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
+    // Rejects as soon as the server is gone, before the health check can say so.
+    const gone = new Promise<never>((_resolve, reject) => {
+      proc.on('error', (err: NodeJS.ErrnoException) => {
+        if (this.proc === proc) this.proc = null;
+        reject(new BuildError(`pandoc server exited early: ${err.message}`));
+      });
+      proc.on('exit', (code) => {
+        if (this.proc === proc) this.proc = null;
+        this.serverExited(code);
+        reject(new BuildError(`pandoc server exited early: ${stderr.trim()}`));
+      });
+    });
+    gone.catch(() => {}); // reported through the race below
     this.hookSignals();
 
-    const deadline = Date.now() + 10_000;
-    while (Date.now() < deadline) {
-      if (this.proc === null) throw new BuildError(`pandoc server exited early: ${stderr.trim()}`);
-      try {
-        const res = await this.post({ text: 'ping', from: 'markdown', to: TO });
-        if (res.status === 200) return this;
-        throw new BuildError(`pandoc server health check failed: HTTP ${res.status} ${res.text}`);
-      } catch (err) {
-        if (err instanceof BuildError) throw err;
-        await new Promise((r) => setTimeout(r, 50));
+    const booted = (async (): Promise<void> => {
+      const deadline = Date.now() + 10_000;
+      while (Date.now() < deadline) {
+        try {
+          const res = await this.post({ text: 'ping', from: 'markdown', to: TO });
+          if (res.status === 200) return;
+          throw new BuildError(`pandoc server health check failed: HTTP ${res.status} ${res.text}`);
+        } catch (err) {
+          if (err instanceof BuildError) throw err;
+          await new Promise((r) => setTimeout(r, 50));
+        }
       }
+      throw new BuildError(`pandoc server not ready within 10s: ${stderr.trim()}`);
+    })();
+    // Both are waited for, so a pandoc that is missing or too old is named as
+    // such even though its server also fails to come up.
+    const [checked, up] = await Promise.allSettled([version, Promise.race([gone, booted])]);
+    if (checked.status === 'rejected') {
+      this.stop();
+      throw checked.reason;
     }
-    throw new BuildError(`pandoc server not ready within 10s: ${stderr.trim()}`);
+    if (up.status === 'rejected') throw up.reason;
+    this.info = checked.value;
+    return this;
+  }
+
+  private async borrow(port: number): Promise<boolean> {
+    const own = this.port;
+    this.port = port;
+    let up = false;
+    try {
+      up = (await this.post({ text: 'ping', from: 'markdown', to: TO }, 2_000)).status === 200;
+    } catch {
+      /* nothing answers there: a server of our own, then */
+    }
+    this.port = up ? port : own;
+    this.shared = up;
+    this.info = up ? { version: process.env[SHARED_VERSION] ?? '', hasServer: true } : null;
+    return up;
   }
 
   private hookSignals(): void {
@@ -144,9 +205,9 @@ export class PandocServer {
     });
   }
 
-  private async post(payload: Record<string, unknown>): Promise<PostResult> {
+  private async post(payload: Record<string, unknown>, timeoutMs = this.timeoutMs): Promise<PostResult> {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
       const res = await fetch(`http://127.0.0.1:${this.port}/`, {
         method: 'POST',
@@ -171,13 +232,18 @@ export class PandocServer {
       try {
         res = await this.post(payload);
       } catch (err) {
-        throw new BuildError(`pandoc request failed (timeout or process exited): ${(err as Error).message}`);
+        const why = (err as Error).message;
+        throw new BuildError(
+          this.shared ? `the watcher's pandoc server (port ${this.port}) stopped answering: ${why}` : `pandoc request failed (timeout or process exited): ${why}`,
+        );
       }
       if (res.status === 200) return { html: res.text };
       if (res.status >= 400 && res.status < 500) {
         throw new BuildError(`pandoc rejected the request (HTTP ${res.status}): ${res.text.trim()} — this is a builder configuration error`);
       }
-      if (this.proc === null) throw new BuildError(`pandoc server exited: ${res.text.trim()}`);
+      if (this.proc === null) {
+        throw new BuildError(this.shared ? `the watcher's pandoc server answered HTTP ${res.status}: ${res.text.trim()}` : `pandoc server exited: ${res.text.trim()}`);
+      }
       if (attempt >= 2) break;
       await new Promise((r) => setTimeout(r, 150));
     }
@@ -219,7 +285,54 @@ export class PandocServer {
   }
 }
 
-interface ConvertResult {
-  html: string | null;
-  error?: string;
+export interface PandocHost {
+  port: number;
+  version: string;
+  /** Lends the server to a build: spawn the build with this added to its environment. */
+  env: Record<string, string>;
+  /** The server is gone; with how long it had been up. */
+  exited: Promise<{ uptimeMs: number }>;
+  stop(): void;
+}
+
+/** A pandoc server for the builds a long-running process spawns — the
+ *  watcher's rebuilds — held by a child of that process (src/cli/pandoc-host.ts).
+ *  The holder stops the server when this process goes, however it goes: their
+ *  channel closes then. */
+export function startPandocHost(cwd: string): Promise<PandocHost> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(cwd, 'src/cli/pandoc-host.ts')], { cwd, stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    let upAt = 0;
+    let settled = false;
+    let serverPid = 0;
+    // A holder that was killed leaves its server behind: that is taken here.
+    const exited = new Promise<{ uptimeMs: number }>((done) =>
+      child.on('exit', () => {
+        if (serverPid) {
+          try {
+            process.kill(serverPid, 'SIGKILL');
+          } catch {
+            /* gone with its holder */
+          }
+        }
+        done({ uptimeMs: upAt ? Date.now() - upAt : 0 });
+      }),
+    );
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    child.on('error', fail);
+    child.on('exit', (code) => fail(new Error(`the pandoc holder exited (code ${code})`)));
+    child.on('message', (msg: { port?: unknown; version?: unknown; pid?: unknown; error?: unknown } | null) => {
+      if (settled) return;
+      if (!msg || typeof msg.port !== 'number' || typeof msg.pid !== 'number') return fail(new Error(typeof msg?.error === 'string' ? msg.error : 'the pandoc holder reported no server'));
+      settled = true;
+      serverPid = msg.pid;
+      upAt = Date.now();
+      const version = typeof msg.version === 'string' ? msg.version : '';
+      resolve({ port: msg.port, version, env: { [SHARED_PORT]: String(msg.port), [SHARED_VERSION]: version }, exited, stop: () => child.kill('SIGTERM') });
+    });
+  });
 }

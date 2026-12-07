@@ -7,6 +7,8 @@ import path from 'node:path';
 export interface BuildOpts {
   args: string[];
   cwd: string;
+  /** Added to every build's environment. */
+  env?: Record<string, string>;
 }
 
 export interface BuildEvents {
@@ -14,11 +16,11 @@ export interface BuildEvents {
   exit(code: number, ms: number): void;
 }
 
-function spawnBuild({ args, cwd }: BuildOpts): ChildProcess {
+function spawnBuild({ args, cwd, env }: BuildOpts): ChildProcess {
   return spawn(process.execPath, [path.join(cwd, 'src/cli/build.ts'), ...args], {
     cwd,
     stdio: 'inherit',
-    env: { ...process.env, PANDOC_BIN: process.env.PANDOC_BIN || 'pandoc' },
+    env: { ...process.env, PANDOC_BIN: process.env.PANDOC_BIN || 'pandoc', ...env },
   });
 }
 
@@ -33,6 +35,11 @@ export class BuildRunner {
 
   get busy(): boolean {
     return this.child !== null;
+  }
+
+  /** What every build to come is spawned with, beyond this process's environment. */
+  set env(env: Record<string, string> | undefined) {
+    this.opts.env = env;
   }
 
   request(): void {

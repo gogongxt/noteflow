@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { siteHostOf, basePathOf, sitePaths, ROOT, type SiteConfig } from '../core/config.ts';
+import { siteHostOf, basePathOf, sitePaths, ROOT, type SiteConfig, siteUrlOf } from '../core/config.ts';
 import { BuildError, boolArg, esc, log, nfc, toPosix, type CliArgs } from '../core/util.ts';
 import { assertReserved, scanTree } from '../content/scan.ts';
 import { buildCsp, CSP_META_TAG } from '../core/csp.ts';
@@ -18,6 +18,7 @@ import type { BrokenLink } from '../render/postprocess-types.ts';
 import { RenderCache, renderCacheRoot } from './render-cache.ts';
 import { convertWorker } from './worker.ts';
 import { finishBuild } from './manifest.ts';
+import { DerivedCache } from './derived-cache.ts';
 import { CACHE_DIRS } from '../core/caches.ts';
 import { assertOwnedDir, assertPreviousOutput } from './owned-dir.ts';
 import { expandPageCards } from '../render/link-preview.ts';
@@ -27,7 +28,7 @@ import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap
 import { strings } from '../site/strings.ts';
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
-import { cspHash, writeDiff, writeMissing } from './outputs.ts';
+import { cspHash, hashContent, writeDiff, writeMissing } from './outputs.ts';
 import { prepareMermaid, type MermaidState } from '../render/mermaid.ts';
 import type { Page, PrivateItem, SidebarItem, TreeNode } from '../core/types.ts';
 import type { AppConfig } from '../core/config.ts';
@@ -181,7 +182,7 @@ export async function convertBuild(
   try {
     await pandoc.start();
     await pandoc.smokeTest();
-    log.info(`pandoc ${pandoc.info?.version} server ready (:${pandoc.port})`);
+    log.info(`pandoc ${pandoc.info?.version} server ready (:${pandoc.port}${pandoc.shared ? ', the watcher\'s' : ''})`);
 
     // --check is read-only; --no-render-cache converts every page.
     const cache = new RenderCache({
@@ -257,6 +258,15 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
 
   const plan = await prepareBuild({ args, root });
   const { cfg, dist, manifestFile, themeDir, fix, site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel, assigned } = plan;
+  // What the audit of each output file and each page's search documents were
+  // last computed from: what did not change is not parsed again.
+  const derived = new DerivedCache({
+    dir: path.resolve(root, cfg.cacheDir, CACHE_DIRS.derived),
+    profile: [cfg.url, realRoot],
+    version: hashContent(path.join(ROOT, 'src')),
+    read: boolArg(args['render-cache'], true),
+    write: fix,
+  });
   // Only the "style hashes are complete" claim, never the private-content probes.
   const skipAudit = args['skip-audit'] === true;
   const { mermaid, assets, inlineStyles, inlineScripts, pandocVersion, warnings } = await convertBuild(plan);
@@ -304,20 +314,23 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   };
 
   const theme = await loadTheme(themeDir);
-  const searchIndex = buildSearchIndex(pages, { dirsOf: (p) => (ancestorsOf.get(p.relPath) ?? []).map((a) => a.title) });
+  const searchIndex = buildSearchIndex(pages, {
+    dirsOf: (p) => (ancestorsOf.get(p.relPath) ?? []).map((a) => a.title),
+    memo: derived.of('page'),
+  });
   const staticBundle = buildStaticAssets({
     themeDir,
     diagramsCss: mermaid.cssText,
-    searchIndexJson: JSON.stringify(searchIndex) + '\n',
     strip: stripTypes,
     basePath,
   });
-  siteCtx.assets = staticBundle.urls;
+  siteCtx.assets = { ...staticBundle.urls, searchIndex: siteUrlOf(cfg.url, '/search-index.json') };
 
   // Content-hashed assets enter the map before the pages: writeDiff then
   // emits them first, so a request landing mid-rebuild never sees a page
   // referencing an asset that is not on disk yet.
   const outputs: Map<string, string | Buffer> = new Map([...staticBundle.files].map(([rel, content]) => [toPosix(rel), content]));
+  outputs.set('search-index.json', JSON.stringify(searchIndex) + '\n');
   for (const [rel, content] of renderAll(siteCtx, theme)) outputs.set(rel, content);
   outputs.set('feed.xml', renderFeed(siteCtx));
   outputs.set('sitemap.xml', renderSitemap(siteCtx));
@@ -350,6 +363,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
       privateItems,
       cfg,
       skipAudit,
+      memo: derived,
       counts: { ...siteCtx.counts, assets: assets.count(), searchDocs: searchIndex.docs.length },
       buildTime,
       pandocVersion,
@@ -359,6 +373,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     },
     manifestFile,
   );
+  derived.flush();
   log.info(`✓ Output: ${written.written} written, ${written.removed} removed, ${written.total} total (unchanged files skipped)`);
   log.info(
     `✓ Build complete: ${finished.counts.published} public pages, ` +

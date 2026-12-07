@@ -1,6 +1,7 @@
 // Watch mode: rebuild on content/theme/config changes. Each rebuild is a child
 // process (a crash cannot poison the watcher; config edits take effect), debounced
-// so an editor save-storm is one rebuild.
+// so an editor save-storm is one rebuild. One pandoc server serves them all: a
+// build that starts its own waits more than a second for the highlighter to load.
 //
 // Linux watches files by inode: an fs.watch tree (recursive) or on a single file
 // silently follows the dead inode after an atomic save, so later in-place writes
@@ -14,11 +15,15 @@ import path from 'node:path';
 import { loadConfig, CONFIG_FILES, repoPath, ROOT, type AppConfig } from '../core/config.ts';
 import { argPath, fatal, parseArgs, underPath } from '../core/util.ts';
 import { BuildRunner } from '../build/runner.ts';
+import { startPandocHost, type PandocHost } from '../render/pandoc.ts';
 import { maybeHelp } from './help.ts';
 
 maybeHelp('watch');
 const args = parseArgs(process.argv.slice(2));
 const DEBOUNCE_MS = 300;
+/** A server that dies sooner than this after starting is not restarted by
+ *  itself: that would be a loop. The next save starts another. */
+const STABLE_MS = 5_000;
 const RECURSIVE_OK = process.platform === 'darwin' || process.platform === 'win32';
 
 function log(msg: string): void {
@@ -36,10 +41,42 @@ const runner = new BuildRunner({
 });
 
 let timer: NodeJS.Timeout | null = null;
+let host: PandocHost | null = null;
+let starting: Promise<void> | null = null;
+let scheduled = 0;
+
+/** Starts the shared server when there is none, then requests the build. */
+async function rebuild(): Promise<void> {
+  const ticket = ++scheduled;
+  if (!host) await (starting ??= startPandocHost(ROOT).then(
+    (h) => {
+      host = h;
+      runner.env = h.env;
+      h.exited.then(({ uptimeMs }) => hostGone(h, uptimeMs));
+    },
+    (err: Error) => log(`no shared pandoc server (${err.message}); each build starts its own`),
+  ).finally(() => {
+    starting = null;
+  }));
+  // Saves that arrived while the server started are one build, requested once.
+  if (ticket === scheduled) runner.request();
+}
 
 function scheduleRebuild(): void {
   if (timer) clearTimeout(timer);
-  timer = setTimeout(() => runner.request(), DEBOUNCE_MS);
+  timer = setTimeout(() => void rebuild(), DEBOUNCE_MS);
+}
+
+function hostGone(h: PandocHost, uptimeMs: number): void {
+  if (host !== h) return;
+  host = null;
+  runner.env = undefined;
+  if (uptimeMs < STABLE_MS) {
+    log('the shared pandoc server exited right after starting; the next save starts another');
+    return;
+  }
+  log('the shared pandoc server exited; restarting and rebuilding');
+  scheduleRebuild();
 }
 
 /** Editor temp files: .#foo (emacs), foo.swp/.swx (vim), 4913 (vim dir marker),
@@ -244,7 +281,7 @@ if (!fs.existsSync(contentArg ?? repoPath(cfg.contentDir))) {
 console.log(`noteflow watch: rebuilding on changes under ${cfg.contentDir}/, ${cfg.themeDir}/, src/ and the config files`);
 console.log('  Initial build…');
 watchAll(cfg);
-runner.request();
+void rebuild();
 
 // Re-run watchAll every 5s: a tree root replaced by a rename is re-watched
 // (its parent is not watched), and new content directories get attached. A
@@ -256,7 +293,9 @@ setInterval(() => {
   pollConfigs();
 }, 5000).unref();
 
-for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+// The shared pandoc server needs no handler here: its holder sees the watcher
+// go and stops it.
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
   process.on(sig, () => {
     runner.kill();
     process.exit(0);

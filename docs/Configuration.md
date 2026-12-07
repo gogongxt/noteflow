@@ -65,7 +65,7 @@ mermaid: {
 
 # Build cache
 
-`cacheDir` holds three caches, all of them derived data you can delete at any time:
+`cacheDir` holds four caches, all of them derived data you can delete at any time:
 
 - `mermaid/` — rendered diagram SVGs, keyed by diagram source.
 - `link-previews/` — fetched Open Graph metadata for link cards.
@@ -73,14 +73,20 @@ mermaid: {
   when its source, its URL, the attachments it references, the builder's own
   source and the versions of `sanitize-html`/`parse5` are all unchanged, so a
   warm rebuild skips pandoc for every page you did not touch and a library
-  upgrade still re-converts. `--check` never writes this cache.
+  upgrade still re-converts.
+- `derived/` — what the build computes from finished output: the audit's
+  result for each html/xml/json document, and each page's search documents.
+  Each is kept under a hash of the bytes and of everything else it depends on,
+  so a rebuild parses only the documents that changed — the build log says how
+  many it kept. Any change under `src/` empties it.
 
-To ignore it — for example to prove a suspicious page really is stale-proof —
-add `--no-render-cache`: every page converts, and existing entries are left
-alone (refreshed by a normal build). `./start.sh check --no-render-cache` is
+`--check` writes none of them. To ignore them — for example to prove a suspicious page really is stale-proof —
+add `--no-render-cache`: every page converts, every audit result and search
+document is computed again, and existing entries are left alone (refreshed by
+a normal build). `./start.sh check --no-render-cache` is
 then a cold verification: nothing read, nothing written.
 
-`./start.sh clean` removes `outDir` and these three directories — and
+`./start.sh clean` removes `outDir` and these four directories — and
 `cacheDir` itself only once nothing else is left in it, so a directory shared
 with other tools keeps their files. Both paths pass the overlap checks above
 first, so a mistyped `cacheDir` (the content tree, for instance) deletes
@@ -174,9 +180,9 @@ The `sync` block itself must survive the reset it configures: keep it in the ser
 | `--content <dir>` | Content tree (default: `contentDir`). |
 | `--out <dir>` | Output directory (default: `outDir`). |
 | `--manifest <file>` | Build manifest (default: `manifestFile`). |
-| `--check` | CI gate: writes `outDir`, but no abbrlinks, no render-cache entries and no network requests (missing abbrlinks are computed on the fly). `./start.sh check` implies this flag. |
+| `--check` | CI gate: writes `outDir`, but no abbrlinks, no cache entries and no network requests (missing abbrlinks are computed on the fly). `./start.sh check` implies this flag. |
 | `--reproducible` | Stamp the build from `SOURCE_DATE_EPOCH` (or epoch 0 when unset) instead of the current time. Setting `SOURCE_DATE_EPOCH` alone turns this on too. |
-| `--no-render-cache` | Re-convert every page; existing cache entries are left alone. |
+| `--no-render-cache` | Re-convert every page and recompute every kept audit result and search document; existing cache entries are left alone. |
 | `--no-mermaid` | Skip diagram prerendering (alias `--skip-mermaid`); diagrams show as source blocks. |
 | `--strict-mermaid` | Fail when Chromium is missing instead of degrading diagrams to source. |
 | `--skip-audit` | Waive only the CSP hash-coverage check, the one that proves every inline style, script and handler in the output has a published hash. Link and private-content findings still fail the build, and `gen-nginx` refuses such a manifest. |
@@ -267,6 +273,7 @@ The builder reads these; flags win over them, and `start.sh` exports `PANDOC_BIN
 | --- | --- |
 | `PANDOC_BIN` | pandoc executable to run (default: `pandoc` on `PATH`). |
 | `PANDOC` | `start.sh` only: pandoc binary to check and export as `PANDOC_BIN`. |
+| `NOTEFLOW_PANDOC_PORT` | `./start.sh watch` sets it (with `NOTEFLOW_PANDOC_VERSION`, the server's version) for the builds it starts: the pandoc server it keeps for them, which a build uses when it answers and otherwise starts its own. |
 | `PORT` | Preview port for `serve` (default: 7060), and the container's port (default: 8080). |
 | `MERMAID_CHROMIUM` | Explicit Chromium executable for diagram prerendering. |
 | `PLAYWRIGHT_BROWSERS_PATH` | Where playwright-core installed its browsers; where the build looks for Chromium when `MERMAID_CHROMIUM` is unset. |

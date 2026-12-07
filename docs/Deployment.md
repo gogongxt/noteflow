@@ -101,7 +101,7 @@ CSP hashes change with every build, so the server's snippet must be refreshed to
 node src/cli/gen-nginx.ts --out deploy/nginx/snippets/security-headers.conf
 ```
 
-`deploy/nginx/` holds the reference server config: content-addressed `/static/` and `/assets/` paths cache forever, HTML revalidates, and directory-style URLs (`/posts/<abbrlink>`) resolve without redirects. The proxy in front of a container needs a `proxy_buffer_size` that fits the response headers; the reference server block sets one.
+`deploy/nginx/` holds the reference server config: content-addressed `/static/` and `/assets/` paths cache forever, HTML and the search index (`/search-index.json`) revalidate, and directory-style URLs (`/posts/<abbrlink>`) resolve without redirects. The proxy in front of a container needs a `proxy_buffer_size` that fits the response headers; the reference server block sets one.
 
 Next to the CSP, every response carries `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, a `Permissions-Policy`, COOP, CORP and `Origin-Agent-Cluster`. They have one table, `src/core/headers.ts`: the container sends it and `gen-nginx.ts` writes it into the snippet.
 

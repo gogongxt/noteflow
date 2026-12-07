@@ -136,7 +136,7 @@ test('full build succeeds with no private content in output', async () => {
 
 test('search index contains only public pages; private titles and paths never appear', async () => {
   await shared;
-  const raw = fs.readFileSync(findAsset('search-index.json'), 'utf8');
+  const raw = fs.readFileSync(path.join(dist, 'search-index.json'), 'utf8');
   const index = JSON.parse(raw) as { v: number; docs: { u: string; t: string; p: string[]; x: string }[] };
   assert.equal(index.v, 1);
   assert.ok(index.docs.length > 0, 'index should not be empty');
@@ -1329,13 +1329,12 @@ test('a private title is a leak only where it names the page, not where a public
   }
 
   // The search index's prose field is covered by the path probes only; its title field is a leak.
-  const si = listFiles(path.join(out, 'static')).find((f) => path.basename(f).startsWith('search-index'));
-  assert.ok(si, 'the search index must exist');
+  const si = path.join(out, 'search-index.json');
   const raw = fs.readFileSync(si, 'utf8');
   const index = JSON.parse(raw) as { docs: Record<string, unknown>[] };
   const one = (patch: Record<string, string>) => {
     fs.writeFileSync(si, JSON.stringify({ v: 1, docs: [{ ...index.docs[0], ...patch }] }));
-    return probe(out).some((f) => f.startsWith('static/search-index'));
+    return probe(out).includes('search-index.json');
   };
   try {
     assert.equal(one({ x: 'Account secrets' }), false, 'the prose field is not a naming field');
@@ -1369,7 +1368,7 @@ test('a private-title probe sees through XML entities and JSON escapes', async (
     fs.writeFileSync(feed, origFeed);
   }
 
-  const si = listFiles(path.join(out, 'static')).find((f) => path.basename(f).startsWith('search-index'))!;
+  const si = path.join(out, 'search-index.json');
   const raw = fs.readFileSync(si, 'utf8');
   const index = JSON.parse(raw) as { v: number; docs: Record<string, string>[] };
   try {

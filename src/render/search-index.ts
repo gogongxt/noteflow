@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { parseFragment } from 'parse5';
 import { datePart } from '../core/util.ts';
 import { getAttr, type P5Any } from '../core/dom.ts';
@@ -155,36 +156,71 @@ function collect(node: P5Any): string {
 
 interface IndexOptions {
   dirsOf?: (page: Page) => string[];
+  /** The build's memo for per-page results (`DerivedCache.of('page')`): a
+   *  page's documents are kept under a hash of everything they are computed from. */
+  memo?: <T>(key: string, valid: (x: unknown) => x is T, compute: () => T) => T;
 }
 
 export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): SearchIndex {
   const dirsOf = opts.dirsOf ?? (() => []);
   const docs: SearchDoc[] = [];
-
   for (const page of pages) {
     if (!page.href) continue;
-    const dirs = dirsOf(page);
-    const file = page.relPath.split('/').pop() ?? '';
-    const base: Omit<SearchDoc, 'u' | 'h' | 'x'> = {
-      t: page.title,
-      f: file.replace(/\.md$/i, ''),
-      p: dirs,
-      g: page.tags.filter(Boolean).map(String),
-      d: datePart(page.date) ?? '',
-    };
+    // The directory titles are the one input that is not the page's own.
+    const own = opts.memo ? opts.memo(keyOf(page), isDocs, () => docsOf(page)) : docsOf(page);
+    for (const d of own) docs.push({ ...d, p: dirsOf(page) });
+  }
+  return { v: 1, docs };
+}
 
-    const sections = splitSections(page.html || '');
-    const leadParts: string[] = [];
-    if (sections[0]?.level === 0) leadParts.push(sections.shift()!.text);
-    // A leading h1 equal to the title would only repeat the group header.
-    if (sections[0]?.level === 1 && norm(sections[0].heading) === norm(page.title)) {
-      leadParts.push(sections.shift()!.text);
-    }
+/** Everything one page's documents are computed from, hashed: the memo's key. */
+function keyOf(page: Page): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify([page.title, page.relPath, page.tags, page.date, page.href, page.description, page.summary, page.html]))
+    .digest('hex');
+}
 
-    const description = page.description ? norm(String(page.description)) : '';
-    const summary = page.summary ? summaryPlainText(page.summary) : '';
-    const leadText = norm([description, summary, ...leadParts].filter(Boolean).join(' '));
-    docs.push({
+const isStrings = (x: unknown): x is string[] => Array.isArray(x) && x.every((s) => typeof s === 'string');
+
+/** A kept result is trusted only with the fields the client's search reads. */
+function isDocs(x: unknown): x is SearchDoc[] {
+  return (
+    Array.isArray(x) &&
+    x.every(
+      (d) =>
+        !!d &&
+        typeof d === 'object' &&
+        ['u', 't', 'f', 'x', 'd'].every((k) => typeof (d as Record<string, unknown>)[k] === 'string') &&
+        isStrings((d as Record<string, unknown>).p) &&
+        isStrings((d as Record<string, unknown>).g),
+    )
+  );
+}
+
+/** One page's documents. `p` (the directory titles) is the caller's to fill. */
+function docsOf(page: Page): SearchDoc[] {
+  const file = page.relPath.split('/').pop() ?? '';
+  const base: Omit<SearchDoc, 'u' | 'h' | 'x'> = {
+    t: page.title,
+    f: file.replace(/\.md$/i, ''),
+    p: [],
+    g: page.tags.filter(Boolean).map(String),
+    d: datePart(page.date) ?? '',
+  };
+  const sections = splitSections(page.html || '');
+  const leadParts: string[] = [];
+  if (sections[0]?.level === 0) leadParts.push(sections.shift()!.text);
+  // A leading h1 equal to the title would only repeat the group header.
+  if (sections[0]?.level === 1 && norm(sections[0].heading) === norm(page.title)) {
+    leadParts.push(sections.shift()!.text);
+  }
+
+  const description = page.description ? norm(String(page.description)) : '';
+  const summary = page.summary ? summaryPlainText(page.summary) : '';
+  const leadText = norm([description, summary, ...leadParts].filter(Boolean).join(' '));
+  const docs: SearchDoc[] = [
+    {
       ...base,
       u: page.href,
       h: '',
@@ -192,27 +228,26 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): Search
       y: pinyinStream(page.title) || undefined,
       i: pinyinInitials(page.title) || undefined,
       b: pinyinStream(leadText, BODY_PINYIN, false) || undefined,
-    });
+    },
+  ];
 
-    const seen = new Set<string>();
-    for (const s of sections) {
-      if (!s.heading && !s.text) continue;
-      const anchor = s.id ? `#${encodeURIComponent(s.id)}` : '';
-      if (anchor) {
-        if (seen.has(anchor)) continue;
-        seen.add(anchor);
-      }
-      docs.push({
-        ...base,
-        u: page.href + anchor,
-        h: s.heading,
-        x: s.text.slice(0, MAX_TEXT),
-        i: pinyinInitials(s.heading) || undefined,
-        s: pinyinStream(s.heading) || undefined,
-        b: pinyinStream(s.text, BODY_PINYIN, false) || undefined,
-      });
+  const seen = new Set<string>();
+  for (const s of sections) {
+    if (!s.heading && !s.text) continue;
+    const anchor = s.id ? `#${encodeURIComponent(s.id)}` : '';
+    if (anchor) {
+      if (seen.has(anchor)) continue;
+      seen.add(anchor);
     }
+    docs.push({
+      ...base,
+      u: page.href + anchor,
+      h: s.heading,
+      x: s.text.slice(0, MAX_TEXT),
+      i: pinyinInitials(s.heading) || undefined,
+      s: pinyinStream(s.heading) || undefined,
+      b: pinyinStream(s.text, BODY_PINYIN, false) || undefined,
+    });
   }
-
-  return { v: 1, docs };
+  return docs;
 }

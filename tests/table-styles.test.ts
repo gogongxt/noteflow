@@ -112,7 +112,7 @@ test('the generated sheet defines every width class and the alignment classes; i
   for (const [cls, align] of [['ta-l', 'left'], ['ta-c', 'center'], ['ta-r', 'right']]) {
     assert.match(theme, new RegExp(`\\.post-body \\.${cls} \\{\\s*text-align: ${align};`), `${cls} rule missing from article.css`);
   }
-  const bundle = buildStaticAssets({ themeDir: path.join(REPO, 'themes/default'), diagramsCss: '', searchIndexJson: '', strip: (s) => s, basePath: '' });
+  const bundle = buildStaticAssets({ themeDir: path.join(REPO, 'themes/default'), diagramsCss: '', strip: (s) => s, basePath: '' });
   const styleFile = [...bundle.files.keys()].find((k) => /^static\/style\.[0-9a-f]{8}\.css$/.test(k));
   assert.ok(styleFile, 'the style sheet is not emitted under a content hash');
   assert.ok(String(bundle.files.get(styleFile)).includes('.post-body .tw-42{width:42%}'), 'the generated widths must ship in style.css');

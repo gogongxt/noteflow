@@ -31,8 +31,6 @@ interface StaticInput {
   themeDir: string;
   /** Diagram CSS text; empty when no page needs it. */
   diagramsCss: string;
-  /** Search index JSON; empty when not built. */
-  searchIndexJson: string;
   /** Strip TS types from a browser script. */
   strip: (source: string) => string;
   /** URL-space base path ('' or '/repo') carried by every emitted asset URL. */
@@ -191,10 +189,6 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
     }
   }
 
-  const searchIndexUrl = input.searchIndexJson
-    ? add(hashedName('search-index.json', hash8(input.searchIndexJson)), input.searchIndexJson)
-    : '';
-
   return {
     files,
     urls: {
@@ -209,7 +203,7 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
       mark: markUrl,
       fonts: fontsUrl,
       diagrams: diagramsUrl,
-      searchIndex: searchIndexUrl,
+      searchIndex: '',
     },
   };
 }

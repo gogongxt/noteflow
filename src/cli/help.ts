@@ -29,14 +29,14 @@ const HELP: Record<string, HelpSpec> = {
       {
         title: 'Modes',
         rows: [
-          ['--check', 'CI gate: writes outDir, but no abbrlinks, render-cache entries or network requests'],
+          ['--check', 'CI gate: writes outDir, but no abbrlinks, cache entries or network requests'],
           ['--reproducible', 'stamp the build from SOURCE_DATE_EPOCH (0 when unset) instead of now'],
         ],
       },
       {
         title: 'Build',
         rows: [
-          ['--no-render-cache', 're-convert every page; existing cache entries are left alone'],
+          ['--no-render-cache', 're-convert every page and recompute every kept result; existing cache entries are left alone'],
           ['--no-mermaid', 'skip diagram prerendering (alias: --skip-mermaid)'],
           ['--strict-mermaid', 'fail when Chromium is missing instead of showing diagrams as source'],
           ['--skip-audit', 'waive only the "style hashes are complete" claim; other audit findings still fail'],
