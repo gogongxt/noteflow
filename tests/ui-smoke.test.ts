@@ -1,0 +1,317 @@
+// Browser smoke tests for the features the theme ships on every page: search,
+// the table of contents, code-block chrome and the image viewer. One feature
+// per test on its own tab, asserting what the reader sees (DOM, focus, scroll)
+// and that nothing errors on the console or trips the CSP.
+import { test, suite, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Browser, Page } from 'playwright-core';
+import { REPO, NO_CHROMIUM, launchBrowser, openTab, serveSite, settled, type ServedSite, untilSwapped, violations } from './browser.ts';
+import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
+
+suite('ui smoke', { skip: NO_CHROMIUM }, () => {
+  // The smoke note: unique words for search, headings for the TOC rail, and
+  // code blocks for the copy/fold chrome (one short, two long enough to fold,
+  // the last one line-numbered so deep links land inside it).
+  const SMOKE = '/posts/dddd0001';
+  const IMAGES = '/posts/c53c7429';
+  let base: string;
+  let browser: Browser;
+  let site: ServedSite;
+
+  before(async () => {
+    const content = tmpDir('ui-smoke-content-');
+    fs.cpSync(path.join(REPO, 'tests/fixtures/content'), content, { recursive: true });
+    const code = (lang: string, lines: number, prefix: string): string =>
+      `\`\`\`${lang}\n${Array.from({ length: lines }, (_, i) => `${prefix}${i + 1} = ${i + 1};`).join('\n')}\n\`\`\``;
+    writeFile(
+      content,
+      'smoke/index.md',
+      [
+        '---',
+        'title: Smoke kitchen sink',
+        'abbrlink: "dddd0001"',
+        'tags: [smoke]',
+        '---',
+        '',
+        'The xenolith corpus: every word here exists to be found.',
+        '',
+        '## Alpha section',
+        '',
+        'Prose under alpha, mentioning xenolith once more.',
+        '',
+        '```js',
+        'const one = 1;',
+        '```',
+        '',
+        '## Beta section',
+        '',
+        code('js', 40, 'const line'),
+        '',
+        '### Beta deeper',
+        '',
+        'A numbered block, also long enough to fold:',
+        '',
+        '```python {.numberLines}',
+        Array.from({ length: 45 }, (_, i) => `value_${i + 1} = ${i + 1}`).join('\n'),
+        '```',
+      ].join('\n'),
+    );
+    site = await serveSite(content);
+    base = site.base;
+    browser = await launchBrowser();
+  });
+
+  after(async () => {
+    await browser?.close();
+    site?.stop();
+    cleanupTmpDirs();
+  });
+
+  /** A tab on the smoke note, loaded and settled. */
+  async function smokeTab(viewport?: { width: number; height: number }): Promise<{ page: Page; documents: string[]; errors: string[] }> {
+    const tab = await openTab(browser, viewport);
+    await tab.page.goto(base + SMOKE, { waitUntil: 'load' });
+    await settled(tab.page);
+    return tab;
+  }
+
+  /** The code block whose text contains `needle`, with its fold state. */
+  const blockWith = (page: Page, needle: string): Promise<{ folded: boolean; expanded: boolean; clamped: boolean }> =>
+    page.evaluate((n) => {
+      const el = [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes(n))!;
+      const pre = el.querySelector('pre')!;
+      return { folded: el.classList.contains('code-fold'), expanded: el.classList.contains('is-expanded'), clamped: pre.scrollHeight > pre.clientHeight + 1 };
+    }, needle);
+
+  test('search: the dialog lists grouped results, the keyboard walks them, Enter goes to the note', async () => {
+    const { page, documents, errors } = await smokeTab();
+
+    await page.locator('.search-trigger').click();
+    await page.waitForSelector('dialog.search-dialog[open]');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'sr-input', 'opening the dialog focuses the input');
+
+    await page.fill('#sr-input', 'xenolith');
+    await page.waitForSelector('.sr-result-group');
+    const groups = await page.evaluate(() =>
+      [...document.querySelectorAll('.sr-result-group')].map((g) => ({
+        title: g.querySelector('.sr-group-title')!.textContent!,
+        rows: [...g.querySelectorAll('a.sr-row')].map((a) => ({ href: a.getAttribute('href')!, label: a.getAttribute('aria-label')! })),
+      })),
+    );
+    assert.equal(groups.length, 1, 'the one note mentioning the word is the one group offered');
+    assert.equal(groups[0].title, 'Smoke kitchen sink');
+    assert.ok(groups[0].rows.length >= 1);
+    assert.ok(groups[0].rows.every((r) => r.href.startsWith(SMOKE)), 'every row leads into the note');
+    assert.match(await page.evaluate(() => document.querySelector('a.sr-row .sr-row-snip')!.textContent!), /xenolith/, 'the row carries a snippet around the hit');
+
+    // The keyboard walks the rows; the input says which one is active.
+    const activeRow = (): Promise<string | null> => page.evaluate(() => document.querySelector('a.sr-row.is-active')?.id ?? null);
+    assert.equal(await activeRow(), 'sr-opt-0', 'the first row is active as soon as results render');
+    await page.keyboard.press('ArrowDown');
+    assert.notEqual(await activeRow(), 'sr-opt-0', 'ArrowDown moves the active row');
+    await page.keyboard.press('ArrowUp');
+    assert.equal(await activeRow(), 'sr-opt-0', 'ArrowUp moves it back');
+    assert.equal(
+      await page.evaluate(() => document.getElementById('sr-input')!.getAttribute('aria-activedescendant')),
+      await activeRow(),
+      'the input names the active row',
+    );
+
+    // Enter follows the active row to its note; the dialog closes with it.
+    // (A row leading back to the page on screen would be a same-document move
+    //  with no swap, so follow a word that lives on another note.)
+    await page.fill('#sr-input', 'bridge');
+    await page.waitForFunction(() => document.querySelectorAll('.sr-result-group').length > 0);
+    await untilSwapped(page, () => page.keyboard.press('Enter'));
+    assert.equal(await page.evaluate(() => location.pathname), '/posts/b9d515ff', 'Enter navigated to the note the active row names');
+    assert.equal(await page.evaluate(() => (document.querySelector('dialog.search-dialog') as HTMLDialogElement | null)?.open), false, 'the dialog is closed by the navigation');
+
+    // Escape closes an open dialog and hands focus back to the trigger.
+    await page.locator('.search-trigger').click();
+    await page.waitForSelector('dialog.search-dialog[open]');
+    await page.fill('#sr-input', 'alpha');
+    await page.waitForSelector('.sr-result-group');
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert.equal(await page.evaluate(() => (document.querySelector('dialog.search-dialog') as HTMLDialogElement | null)?.open), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('search-trigger')), true, 'focus returns to the trigger');
+
+    assert.deepEqual(documents, [SMOKE], 'the search itself and the navigation it made fetched no documents');
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('search: #tag lists the tagged notes, tag:name keeps the words inside one tag, and a miss shows the empty state', async () => {
+    const { page, errors } = await smokeTab();
+    const titles = (): Promise<string[]> => page.evaluate(() => [...document.querySelectorAll('.sr-group-title')].map((a) => a.textContent!));
+
+    await page.locator('.search-trigger').click();
+    await page.waitForSelector('dialog.search-dialog[open]');
+
+    await page.fill('#sr-input', '#k8s');
+    await page.waitForFunction(() => document.querySelectorAll('.sr-result-group').length > 0);
+    assert.deepEqual((await titles()).sort(), ['Docker', 'Docker networking'], '#k8s finds the notes tagged k8s (case-insensitive) and only those');
+
+    await page.fill('#sr-input', 'tag:docker container');
+    await page.waitForFunction(() => document.querySelectorAll('.sr-result-group').length > 0);
+    assert.deepEqual(await titles(), ['Docker'], 'tag:docker keeps the words matching inside notes tagged docker');
+
+    await page.fill('#sr-input', 'qqqqzzzz');
+    await page.waitForSelector('.sr-empty-title');
+    assert.equal(await page.evaluate(() => document.querySelector('.sr-empty-title')?.textContent), 'No matching notes');
+
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('toc: an entry scrolls its heading under the header and lights it; the phone drawer closes on an entry tap', async () => {
+    // Desktop: the rail lists the page's sections; clicking one lands it.
+    {
+      const { page, errors } = await smokeTab({ width: 1280, height: 800 });
+      assert.deepEqual(
+        await page.evaluate(() => [...document.querySelectorAll('.toc a[href^="#"]')].map((a) => [decodeURIComponent(a.getAttribute('href')!), a.textContent!.trim()])),
+        [
+          ['#alpha-section', 'Alpha section'],
+          ['#beta-section', 'Beta section'],
+          ['#beta-deeper', 'Beta deeper'],
+        ],
+        "the rail lists the page's sections in order",
+      );
+
+      await page.evaluate(() => document.querySelector<HTMLAnchorElement>('.toc a[href="#beta-section"]')!.click());
+      await settled(page);
+      const landed = await page.evaluate(() => {
+        const head = (document.querySelector('.site-header') as HTMLElement)!.offsetHeight;
+        return { top: Math.round(document.getElementById('beta-section')!.getBoundingClientRect().top - head), scrollY: window.scrollY };
+      });
+      assert.ok(landed.scrollY > 0, 'the page scrolled');
+      assert.ok(Math.abs(landed.top - 24) <= 2, `the heading lands in its place under the header (${landed.top}px; the anchor gap is 24)`);
+      assert.equal(await page.evaluate(() => document.querySelector('.toc a.active')?.getAttribute('href')), '#beta-section', 'the entry for the heading on top is the lit one');
+      assert.equal(await page.evaluate(() => document.querySelector('.toc a.active')?.getAttribute('aria-current')), 'location');
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(errors, []);
+    }
+
+    // Phone: #toc-btn opens the rail as a drawer; an entry tap closes it.
+    {
+      const { page, errors } = await smokeTab({ width: 390, height: 844 });
+      await page.locator('#toc-btn').click();
+      await page.waitForFunction(() => document.documentElement.dataset.tocOpen === 'true');
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('toc-panel')), true, 'the drawer takes focus');
+
+      await page.evaluate(() => document.querySelector<HTMLAnchorElement>('.toc a[href="#alpha-section"]')!.click());
+      await settled(page);
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.tocOpen === 'true'), false, 'an entry tap closes the drawer');
+      assert.ok((await page.evaluate(() => window.scrollY)) > 0, 'and follows the entry');
+      assert.deepEqual(await violations(page), []);
+      assert.deepEqual(errors, []);
+    }
+  });
+
+  test('code blocks: copy writes the block, a long block folds, and a deep link unfolds its line', async () => {
+    const { page, errors } = await smokeTab();
+
+    // The short block needs no fold; the long ones ship folded and clamped.
+    assert.deepEqual(await blockWith(page, 'const one'), { folded: false, expanded: false, clamped: false });
+    assert.deepEqual(await blockWith(page, 'line40 ='), { folded: true, expanded: false, clamped: true });
+    assert.deepEqual(await blockWith(page, 'value_45'), { folded: true, expanded: false, clamped: true });
+
+    // Copy: headless Chromium has no clipboard permission — stub the write.
+    await page.evaluate(() => {
+      (window as unknown as { __copies: string[] }).__copies = [];
+      navigator.clipboard.writeText = (t: string) => {
+        (window as unknown as { __copies: string[] }).__copies.push(t);
+        return Promise.resolve();
+      };
+    });
+    await page.evaluate(() => [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes('const one'))!.querySelector<HTMLButtonElement>('.code-copy')!.click());
+    await page.waitForFunction(() => (window as unknown as { __copies: string[] }).__copies.length === 1);
+    assert.deepEqual(
+      await page.evaluate(() => (window as unknown as { __copies: string[] }).__copies),
+      [await page.evaluate(() => [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes('const one'))!.querySelector<HTMLElement>('pre code, pre')!.innerText.replace(/\n$/, ''))],
+      "the copy button writes the block's text",
+    );
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes('const one'))!.querySelector<HTMLButtonElement>('.code-copy')!.dataset.copied), 'true', 'the button shows its success state');
+    assert.equal(
+      await page.evaluate(() => [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes('const one'))!.querySelector('.code-copy-label')!.textContent),
+      'Copied',
+    );
+
+    // The fold button expands the clamped block whole.
+    await page.evaluate(() => [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes('line40 ='))!.querySelector<HTMLButtonElement>('.code-fold-btn')!.click());
+    await settled(page);
+    assert.deepEqual(await blockWith(page, 'line40 ='), { folded: true, expanded: true, clamped: false }, 'unfolding removes the clamp');
+
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+
+    // A deep link into a folded line arrives expanded, on the line.
+    const deep = await openTab(browser);
+    await deep.page.goto(`${base}${SMOKE}#cb3-45`, { waitUntil: 'load' });
+    await settled(deep.page);
+    assert.equal(
+      await deep.page.evaluate(() => {
+        const el = [...document.querySelectorAll('.post-body div.sourceCode')].find((b) => b.textContent!.includes('value_45'))!;
+        return el.classList.contains('is-expanded') && document.getElementById('cb3-45')!.getBoundingClientRect().height > 0;
+      }),
+      true,
+      'the folded block behind the linked line is expanded and the line is visible',
+    );
+    assert.deepEqual(deep.errors, []);
+    assert.deepEqual(await violations(deep.page), []);
+  });
+
+  test('image viewer: a body image opens it, Escape and the close button close it and give focus back', async () => {
+    const { page, errors } = await openTab(browser, { width: 1280, height: 800 });
+    await page.goto(base + IMAGES, { waitUntil: 'load' });
+    await settled(page);
+    const bodyImage = '.post-body img:not([data-inline])';
+    const viewerOpen = (): Promise<boolean> => page.evaluate(() => {
+      const mv = document.querySelector('.mv') as HTMLElement | null;
+      return !!mv && !mv.hidden && document.body.classList.contains('mv-open');
+    });
+
+    assert.equal(
+      await page.evaluate(() => {
+        const icon = document.querySelector('.post-body img[data-inline]');
+        return !!icon && (icon.hasAttribute('data-zoomable') || icon.getAttribute('role') === 'button');
+      }),
+      false,
+      'the inline icon stays inline: no viewer affordance on it',
+    );
+
+    // The viewer is lazy: pointing at the image is the intent that loads it.
+    await page.hover(bodyImage);
+    await page.waitForSelector('.mv', { state: 'attached' });
+    await page.evaluate((s) => document.querySelector<HTMLImageElement>(s)!.click(), bodyImage);
+    await page.waitForFunction(() => !(document.querySelector('.mv') as HTMLElement)!.hidden);
+    assert.ok(await viewerOpen(), 'clicking the image opens the viewer');
+    assert.equal(
+      await page.evaluate((s) => (document.querySelector('.mv img.mv-canvas') as HTMLImageElement)?.currentSrc === document.querySelector<HTMLImageElement>(s)!.currentSrc, bodyImage),
+      true,
+      'the viewer shows that image',
+    );
+    await page.waitForFunction(() => document.activeElement?.className === 'mv-btn mv-close');
+    assert.ok(true, 'the close button takes focus');
+
+    await page.keyboard.press('Escape');
+    await settled(page);
+    assert.equal(await viewerOpen(), false, 'Escape closes it');
+    assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(s), bodyImage), true, 'focus returns to the image');
+
+    // A finished close swallows the next click for a moment; let it pass.
+    await page.waitForTimeout(450);
+    await page.evaluate((s) => document.querySelector<HTMLImageElement>(s)!.click(), bodyImage);
+    await page.waitForFunction(() => !(document.querySelector('.mv') as HTMLElement)!.hidden);
+    await page.locator('.mv-close').click();
+    await settled(page);
+    assert.equal(await viewerOpen(), false, 'the close button closes it');
+    assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(s), bodyImage), true, 'and focus returns too');
+
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+});
