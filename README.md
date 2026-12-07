@@ -18,6 +18,21 @@ keeps the drafts out — everything else publishes.
 | --- | --- |
 | ![Home page](./assets/shots/home-light.png) | ![Dark theme](./assets/shots/article-dark.png) |
 
+Mermaid diagrams are pre-rendered at build time and follow the light and dark
+themes — here in the default `redux-color` palette, with the source one switch
+away:
+
+![Mermaid diagrams: a colour-coded flowchart, pre-rendered at build time](./assets/shots/diagram.png)
+
+Math renders as MathML and is self-hosted, so formulas look the same on any OS:
+
+![Mathematics: inline and display math, numbered equations with cross-references](./assets/shots/math.png)
+
+Every diagram and image on a page opens one full-screen viewer, with a thumbnail
+rail for the rest:
+
+![The media viewer: a thumbnail rail of every image and diagram on the page](./assets/shots/viewer.png)
+
 ![Search groups hits per page and matches sections, not just pages](./assets/shots/search.png)
 
 <div align="center">
@@ -68,6 +83,8 @@ tree under version control. NoteFlow turns that tree into a fast static site:
 - **Stable URLs.** Every note gets a CRC32-based `abbrlink` written into its frontmatter on its first build; the URL `/posts/<abbrlink>` then survives renames and reorganization.
 - **The site can follow the notes repository.** A `sync` block in the config turns the serving host into a git mirror: clone on first start, poll the remote, rebuild when the branch tip moves, and push new notes' `abbrlink`s back. Edit anywhere, `git push`, the site catches up.
 - **pandoc-powered Markdown.** A long-lived `pandoc server` converts content; the Node side does link rewriting, sanitizing, and template rendering. On top of standard Markdown come callouts, GFM alerts, link cards, build-time mermaid SVG, tabs, columns, native media, and a `w-` component layer — all from plain Markdown.
+- **Diagrams and math, drawn at build time.** Mermaid renders to SVG with no client-side charting script, colour-coded out of the box (`redux-color`, light and dark), with a source/diagram toggle per figure. Math renders to MathML with self-hosted fonts, so formulas look identical on every OS and print cleanly.
+- **A viewer for every image and diagram.** One full-screen viewer with pan, zoom, rotate and a thumbnail rail — opening and closing never move the page.
 - **Search that also reads pinyin.** A client-side index groups its hits per page and matches sections, not just titles. Chinese text is found from a Latin keyboard too — `tidu` or `td` for 梯度 — and a query no note holds in full falls back to the notes holding some of its words.
 - **Notes can ship their own widgets.** A note may load a `.js` (and `.css`) placed beside it with a src-only `<script>`; the build hashes and publishes it same-origin, so the CSP stays unchanged.
 - **Security-first output.** Strict CSP (no inline scripts/styles except build-time sha256-hashed ones), no CDN, no external fonts, fail-closed builds (broken links and private-content leaks abort the build). The local preview enforces the same CSP and cache policy as production nginx, minus the TLS-only directives.
