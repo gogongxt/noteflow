@@ -67,10 +67,12 @@ mermaid: {
 
 # Build cache
 
-`cacheDir` holds four caches, all of them derived data you can delete at any time:
+`cacheDir` holds five caches, all of them derived data you can delete at any time:
 
 - `mermaid/` — rendered diagram SVGs, keyed by diagram source.
 - `link-previews/` — fetched Open Graph metadata for link cards.
+- `image-sizes/` — external images' pixel dimensions, so a lazy image reserves
+  its box; a failed probe is retried after a short TTL.
 - `render/` — each page's pandoc output and body HTML. A page is reused only
   when its source, its URL, the attachments it references, the builder's own
   source and the versions of `sanitize-html`/`parse5` are all unchanged, so a
@@ -88,7 +90,7 @@ document is computed again, and existing entries are left alone (refreshed by
 a normal build). `./start.sh check --no-render-cache` is
 then a cold verification: nothing read, nothing written.
 
-`./start.sh clean` removes `outDir` and these four directories — and
+`./start.sh clean` removes `outDir` and these five directories — and
 `cacheDir` itself only once nothing else is left in it, so a directory shared
 with other tools keeps their files. Both paths pass the overlap checks above
 first, so a mistyped `cacheDir` (the content tree, for instance) deletes

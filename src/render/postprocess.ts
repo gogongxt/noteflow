@@ -212,7 +212,8 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) =>
     // Any absolute URL that leaves the site opens a new tab, as do attachment
     // downloads below — what must stay in-tab is page navigation.
     if (href && isOffsiteHref(href, ctx.siteHost)) markExternal(node);
-    // The site's own absolute URL counts as a link too.
+    // The site's own absolute URL (the only absolute link not marked offsite)
+    // counts as a link too.
     else if (href && /^https?:\/\//i.test(href)) toPage(ownHostPath(href));
     return;
   }

@@ -74,32 +74,60 @@ export async function startSyncDaemon(o: SyncDaemonOptions): Promise<SyncDaemon>
 
   let fails = 0;
   let lastError = '';
-  const tick = async (): Promise<void> => {
-    if (!runner.busy && !pinning) {
-      try {
-        // A no-op once cloned; it lets the poll recover from a first clone
-        // that failed while an old dist served.
-        await git.ensureCloned();
-        const res = await git.sync();
-        fails = 0;
-        lastError = '';
-        if (res.changed) {
-          pinsPaused = false;
-          log(`sync: ${branch} → ${sha(res.sha)}, rebuilding`);
-          runner.request();
-        }
-      } catch (err) {
-        fails++;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg !== lastError) {
-          lastError = msg;
-          console.error(`[sync] ${msg}`);
+  /** One poll chain: each poll schedules exactly one next timer, and a webhook
+   *  either brings that timer forward or (mid-poll) asks for one more run. */
+  let timer: NodeJS.Timeout | null = null;
+  let polling = false;
+  let pending = false;
+  const intervalMs = (sync.intervalSec ?? 15) * 1000;
+  const interval = (): number => (fails ? intervalMs * Math.min(fails, 5) : intervalMs);
+  const wait = (ms: number): void => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => void poll(), ms).unref();
+  };
+  const poll = async (): Promise<void> => {
+    if (polling) {
+      pending = true;
+      return;
+    }
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    polling = true;
+    try {
+      if (!runner.busy && !pinning) {
+        try {
+          // A no-op once cloned; it lets the poll recover from a first clone
+          // that failed while an old dist served.
+          await git.ensureCloned();
+          const res = await git.sync();
+          fails = 0;
+          lastError = '';
+          if (res.changed) {
+            pinsPaused = false;
+            log(`sync: ${branch} → ${sha(res.sha)}, rebuilding`);
+            runner.request();
+          }
+        } catch (err) {
+          fails++;
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg !== lastError) {
+            lastError = msg;
+            console.error(`[sync] ${msg}`);
+          }
         }
       }
+    } finally {
+      polling = false;
     }
-    setTimeout(tick, (fails ? intervalMs * Math.min(fails, 5) : intervalMs)).unref();
+    if (pending) {
+      pending = false;
+      wait(0);
+    } else {
+      wait(interval());
+    }
   };
-  const intervalMs = (sync.intervalSec ?? 15) * 1000;
 
   try {
     const cloned = await git.ensureCloned();
@@ -121,7 +149,13 @@ export async function startSyncDaemon(o: SyncDaemonOptions): Promise<SyncDaemon>
     }
     console.error(`[sync] startup failed, serving the existing dist: ${msg}`);
   }
-  setTimeout(tick, intervalMs).unref();
-  // A webhook asks for the next poll now; the periodic tick keeps firing too.
-  return { armed: true, trigger: () => void tick() };
+  wait(intervalMs);
+  // A webhook asks for the next poll now; the periodic poll keeps firing too.
+  return {
+    armed: true,
+    trigger: () => {
+      if (polling) pending = true;
+      else wait(0);
+    },
+  };
 }

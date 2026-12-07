@@ -80,7 +80,7 @@ export interface MermaidBlock {
 }
 
 interface ExtractedSource {
-    markdown: string;
+  markdown: string;
   blocks: MermaidBlock[];
 }
 
@@ -1084,11 +1084,11 @@ export async function prepareMermaid(opts: {
   if (renderer) {
     if (!fs.existsSync(mermaidBin)) throw new BuildError(`mermaid not found: ${mermaidBin}\n  Run npm install before building.`);
     log.info(`✓ mermaid: prerendering ${blocks.length} diagrams`);
-    const t = Date.now();
+    const started = Date.now();
     try {
       const version = mermaidVersion(mermaidBin);
       rendered = await renderer.render(blocks, (b) => diagramHash(b, version, renderer.fontStack, mermaid));
-      log.info(`  mermaid rendering done in ${Date.now() - t}ms`);
+      log.info(`  mermaid rendering done in ${Date.now() - started}ms`);
     } catch (err) {
       const msg = (err as Error).message;
       // Fail closed: only the *known* browser-missing error may degrade to
