@@ -1364,14 +1364,21 @@ test('a sealed directory whose notes share a word with public prose still builds
   assert.ok(fs.existsSync(path.join(out, 'posts/feedbeef/index.html')));
 });
 
-test('no pandoc server is left running after the build', () => {
-  let out = '';
+test('no pandoc server is left running after the build', async () => {
+  const out = tmpDir('blog-leak-');
+  const r = await runBuild(['--out', out], { content: makeContentCopy(), out });
+  assert.equal(r.status, 0, r.stderr);
+  // By its own port: other tests, and a watcher running beside them, hold
+  // pandoc servers of their own.
+  const port = /server ready \(:(\d+)\)/.exec(r.stdout + r.stderr)?.[1];
+  assert.ok(port, `the build did not name its server's port:\n${r.stdout}${r.stderr}`);
+  let left = '';
   try {
-    out = execFileSync('pgrep', ['-af', '^pandoc server'], { encoding: 'utf8' }).trim();
+    left = execFileSync('pgrep', ['-af', `^pandoc server --port ${port}$`], { encoding: 'utf8' }).trim();
   } catch {
-    out = ''; // pgrep exits 1 when nothing matches, which is what we want
+    left = ''; // pgrep exits 1 when nothing matches, which is what we want
   }
-  assert.equal(out, '', `leftover process: ${out}`);
+  assert.equal(left, '', `leftover process: ${left}`);
 });
 
 
