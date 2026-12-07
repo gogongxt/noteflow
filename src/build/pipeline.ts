@@ -1,5 +1,9 @@
 // Build orchestration: scan → abbrlink → mermaid → pandoc → postprocess →
 // link cards → render → write → audit → manifest. Pure sequencing only.
+//
+// Three stages, so `lint` can run the first two and stop before anything is
+// written: prepareBuild reads the config and the tree, convertBuild converts
+// every page, buildSite adds the rest of the sequence and writes the output.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -16,7 +20,6 @@ import { convertWorker } from './worker.ts';
 import { finishBuild } from './manifest.ts';
 import { CACHE_DIRS } from '../core/caches.ts';
 import { assertOwnedDir, assertPreviousOutput } from './owned-dir.ts';
-import { prepareMermaid } from '../render/mermaid.ts';
 import { expandPageCards } from '../render/link-preview.ts';
 import { makeAssetNamer } from '../render/attachments.ts';
 import { buildSearchIndex } from '../render/search-index.ts';
@@ -25,17 +28,53 @@ import { strings } from '../site/strings.ts';
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
 import { cspHash, writeDiff, writeMissing } from './outputs.ts';
-import type { Page, SidebarItem, TreeNode } from '../core/types.ts';
+import { prepareMermaid, type MermaidState } from '../render/mermaid.ts';
+import type { Page, PrivateItem, SidebarItem, TreeNode } from '../core/types.ts';
+import type { AppConfig } from '../core/config.ts';
+import type { UiStrings } from '../site/strings.ts';
 
 const CONCURRENCY = 8;
 
-export async function buildSite({ args, root, t0 }: { args: CliArgs; root: string; t0: number }): Promise<void> {
-  if (process.env.BLOG_LOG_LEVEL === 'quiet') log.info = () => {};
+/** What the stages share: the config, the page set, and what the per-page
+ *  pass resolves against. */
+export interface SitePlan {
+  args: CliArgs;
+  root: string;
+  cfg: AppConfig;
+  content: string;
+  dist: string;
+  manifestFile: string;
+  themeDir: string;
+  /** A build writes abbrlinks back and fills the render cache; --check and lint do not. */
+  fix: boolean;
+  allowPrivateAssets: boolean;
+  noMermaid: boolean;
+  mermaidBin: string;
+  site: SiteConfig;
+  siteHost: string;
+  basePath: string;
+  buildTime: Date;
+  t: UiStrings;
+  realRoot: string;
+  pages: Page[];
+  privateItems: PrivateItem[];
+  treeRoot: TreeNode;
+  pageByNode: Map<TreeNode, Page>;
+  pageByRel: Map<string, Page>;
+  assigned: { labels: string[]; files: string[] };
+  /** relPath → href of every public page. */
+  urlMap: Map<string, string>;
+  /** Public pages by trimmed title: what `[[Title]]` resolves against. */
+  byTitle: Map<string, Page[]>;
+  privateRel: Set<string>;
+  isPrivatePage(rel: string): boolean;
+  inPrivateSubtree(rel: string): boolean;
+}
 
+/** Stage one: the config, the tree, and every page's identity — href and title. */
+export async function prepareBuild({ args, root, lint = false }: { args: CliArgs; root: string; lint?: boolean }): Promise<SitePlan> {
   const { cfg, content, dist, manifestFile, themeDir } = await sitePaths(args, root);
-  const fix = args.check !== true; // --fix by default; --check is read-only
-  // Only the "style hashes are complete" claim, never the private-content probes.
-  const skipAudit = args['skip-audit'] === true;
+  const fix = !lint && args.check !== true; // --fix by default; --check and lint are read-only
   const allowPrivateAssets = args['allow-private-assets'] === true;
   const noMermaid = args.mermaid === false || args['skip-mermaid'] === true;
   const mermaidBin = path.join(root, 'node_modules/mermaid/dist/mermaid.min.js');
@@ -49,9 +88,10 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   const t = strings(site.lang || 'en');
 
   if (!fs.existsSync(content)) throw new BuildError(`Content directory not found: ${content}`);
-  assertOwnedDir('outDir', dist, { content, themeDir });
+  // outDir is only a build's to guard: lint writes nothing.
+  if (!lint) assertOwnedDir('outDir', dist, { content, themeDir });
   assertOwnedDir('cacheDir', path.resolve(root, cfg.cacheDir), { content, themeDir });
-  assertPreviousOutput(dist);
+  if (!lint) assertPreviousOutput(dist);
   const loc = new Intl.Collator('zh-CN').resolvedOptions().locale;
   if (loc !== 'zh-CN') throw new BuildError(`Node lacks full ICU (zh-CN locale unavailable, got ${loc})`);
 
@@ -91,13 +131,37 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     const r = nfc(rel);
     return privateRel.has(r) || [...privatePrefixes].some((pre) => r.startsWith(pre));
   };
+  return {
+    args, root, cfg, content, dist, manifestFile, themeDir, fix, allowPrivateAssets, noMermaid, mermaidBin,
+    site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel,
+    assigned, urlMap, byTitle, privateRel, isPrivatePage, inPrivateSubtree,
+  };
+}
+
+interface Converted {
+  mermaid: MermaidState;
+  assets: ReturnType<typeof makeAssetNamer>;
+  /** Style and script bytes every page's CSP must cover. */
+  inlineStyles: Set<string>;
+  inlineScripts: Set<string>;
+  pandocVersion: string | undefined;
+  warnings: string[];
+}
+
+/** Stage two: mermaid, pandoc and the body pass over every page. Fills each
+ *  page's html, toc, links and backlinks; a broken reference aborts here. */
+export async function convertBuild(
+  p: SitePlan,
+  opts: { noMermaid?: boolean; report?: boolean } = {},
+): Promise<Converted> {
+  const { args, root, cfg, fix, allowPrivateAssets, themeDir, mermaidBin, siteHost, basePath, t, realRoot, pages, urlMap, byTitle, privateRel, pageByRel, isPrivatePage, inPrivateSubtree } = p;
 
   // ---- mermaid prerender ---------------------------------------------------
   const mermaid = await prepareMermaid({
     pages,
     themeDir,
     mermaidBin,
-    noMermaid,
+    noMermaid: opts.noMermaid ?? p.noMermaid,
     root,
     cacheDir: cfg.cacheDir,
     mermaid: cfg.mermaid,
@@ -166,7 +230,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
       ),
     );
     cache.prune();
-    cache.report();
+    if (opts.report !== false) cache.report();
   } finally {
     await pandoc.waitExit();
     await mermaid.renderer?.close();
@@ -184,13 +248,24 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     log.info(`  Note: public pages reference ${privateLeakWarns.length} attachments under private directories, published as public:`);
     for (const w of privateLeakWarns.slice(0, 10)) log.info(`    - ${w}`);
   }
+  indexBacklinks(pages);
+  return { mermaid, assets, inlineStyles, inlineScripts, pandocVersion: pandoc.info?.version, warnings };
+}
+
+export async function buildSite({ args, root, t0 }: { args: CliArgs; root: string; t0: number }): Promise<void> {
+  if (process.env.BLOG_LOG_LEVEL === 'quiet') log.info = () => {};
+
+  const plan = await prepareBuild({ args, root });
+  const { cfg, dist, manifestFile, themeDir, fix, site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel, assigned } = plan;
+  // Only the "style hashes are complete" claim, never the private-content probes.
+  const skipAudit = args['skip-audit'] === true;
+  const { mermaid, assets, inlineStyles, inlineScripts, pandocVersion, warnings } = await convertBuild(plan);
 
   // ---- link cards ----------------------------------------------------------
   await expandPageCards(pages, { args, root, cacheDir: cfg.cacheDir, siteHost, network: fix });
 
   // ---- site assembly -------------------------------------------------------
   for (const p of pages) p.childPages = collectChildPages(p.node, pageByNode);
-  indexBacklinks(pages);
   const sidebar = buildSidebar(treeRoot, pageByRel);
   const reading = readingOrder(sidebar, pageByRel);
   const prevNext = new Map<string, PrevNext>();
@@ -277,7 +352,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
       skipAudit,
       counts: { ...siteCtx.counts, assets: assets.count(), searchDocs: searchIndex.docs.length },
       buildTime,
-      pandocVersion: pandoc.info?.version,
+      pandocVersion,
       scriptHashes,
       styleHashes,
       abbrlinkWrites: fix ? assigned.files.map((abs) => toPosix(path.relative(realRoot, abs))) : [],

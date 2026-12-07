@@ -241,6 +241,20 @@ Removes `outDir` and the builder's caches (`render`, `mermaid`, `link-previews`)
 
 Scaffolds a loose leaf page with a fresh date and abbrlink. `--dir` places it in (and creates) a content subdirectory; `--public` asserts it is public and is refused inside a directory sealed with `public: false`; `--date` overrides today's local date. The title is the one positional argument, and a name the build would skip or refuse (hidden, reserved route, `sort.txt`, a directory's `index.md`) is rejected up front.
 
+## lint
+
+```bash
+./start.sh lint [--config <file>] [--content <dir>]
+```
+
+A content check for the author — what a build cannot tell one page at a time. It reports, grouped and sorted, every path relative to the content root:
+
+- **missing description** — public notes whose front matter has no `description`, the text that cards, the feed and share previews fall back to.
+- **duplicate titles** — the titles that make a `[[Title]]` link ambiguous: ones several public notes share (ambiguous now), and ones a public and a private note share — the private note marked `(private)` — which become ambiguous the day those notes are published.
+- **orphan notes** — public notes that no other public note's text links to. The sidebar, subpage lists, breadcrumbs and the home page's list are navigation and never count; a `[[link]]` does. A directory's own page (`index.md`) is reached through the tree and is not listed.
+
+It reads the tree the way `check` does (the render cache is reused, never written) and writes nothing at all: no output directory, no manifest, no abbrlinks. The exit status is 1 when there is a finding and 0 when the tree is clean, so it can gate. A tree with a broken reference has nothing to lint: the failure is reported and the exit status is 1.
+
 ## deploy / doctor
 
 `./start.sh deploy` builds, then runs `scripts/deploy.sh` (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)). `./start.sh doctor` checks node, pandoc, the content directory and Chromium.

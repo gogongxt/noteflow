@@ -21,6 +21,7 @@ const COMMANDS: Record<string, string[]> = {
   sync: ['--build'],
   clean: ['--out'],
   new: ['--dir', '--public', '--date', '--content', '--config'],
+  lint: ['--content', '--config'],
   doctor: [],
   deploy: [],
 };

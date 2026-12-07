@@ -133,6 +133,20 @@ const HELP: Record<string, HelpSpec> = {
       },
     ],
   },
+  lint: {
+    usage: './start.sh lint [--config <file>] [--content <dir>]',
+    summary:
+      'Check the content for the author: public notes without a description, duplicate titles (ones that make a [[Title]] link ambiguous, and ones a private note would), and orphan notes that nothing links to. Writes nothing; exit 1 when there is a finding.',
+    sections: [
+      {
+        title: 'Flags',
+        rows: [
+          ['--config <file>', 'named profile'],
+          ['--content <dir>', 'content tree (default: contentDir)'],
+        ],
+      },
+    ],
+  },
   'config-print': {
     usage: 'node src/cli/config-print.ts [--config <file>] <key> [key...] | --exists <key>',
     summary: 'Print resolved config values for shell scripts: one per line, or an exit status with --exists.',

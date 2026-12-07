@@ -19,6 +19,9 @@
 #                           (sync must be configured)
 #   ./start.sh clean        remove the build output and caches
 #   ./start.sh new "Title"  scaffold a note (flags: ./start.sh new --help)
+#   ./start.sh lint        content check for the author: public notes without a
+#                           description, duplicate titles, orphan notes; writes
+#                           nothing, exit 1 when there is a finding
 #   ./start.sh deploy       build + publish to the server
 #   ./start.sh doctor       check local dependencies
 #
@@ -49,7 +52,7 @@ die()  { printf '%s  ✗%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 # config is read, so even a checkout with a broken config can explain itself.
 help_command=""
 case "${1:-}" in
-  build|check|serve|watch|sync|clean|new|doctor|deploy) help_command="$1" ;;
+  build|check|serve|watch|sync|clean|new|lint|doctor|deploy) help_command="$1" ;;
 esac
 [ "$help_command" = check ] && help_command=build
 if [ -n "$help_command" ]; then
@@ -294,6 +297,21 @@ do_new() {
   fi
 }
 
+do_lint() {
+  need_node
+  need_pandoc
+  need_content
+  PANDOC_BIN="$(command -v "$PANDOC")"
+  export PANDOC_BIN
+  # With --config in argv the profile's own contentDir must win: no --content.
+  # The report and the exit status are the command's own: nothing is added.
+  if [ "$HAS_CONFIG_ARG" = 1 ]; then
+    node src/cli/lint.ts "$@"
+  else
+    node src/cli/lint.ts --content "$CONTENT_DIR" "$@"
+  fi
+}
+
 do_clean() {
   need_node
   info "Removing the build output and caches"
@@ -329,6 +347,7 @@ case "${1:-all}" in
   deploy) do_deploy ;;
   clean)  shift; do_clean "$@" ;;
   new)    shift; do_new "$@" ;;
+  lint)   shift; do_lint "$@" ;;
   all)    doctor; do_build; do_serve ;;
   *)      die "unknown command: ${1:-} (see ./start.sh --help)" ;;
 esac
