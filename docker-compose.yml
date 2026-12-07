@@ -41,6 +41,13 @@ services:
       # the directory mounted here.
       # CONFIG: site.config.docs.mjs
       PORT: "8080"
+    # Root without capabilities cannot write a notes tree owned by another uid,
+    # which the bind mount above relies on. DAC_OVERRIDE covers that and
+    # nothing else stays; no setuid binary may lift a process further.
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 # volumes:

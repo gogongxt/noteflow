@@ -28,6 +28,8 @@ The `:rw` matters: a note's abbrlink — and, if it has no date, a build-day dat
 docker compose up
 ```
 
+The compose file also drops every Linux capability but the one root needs to write notes owned by another uid, and forbids privilege escalation inside the container (`cap_drop`, `cap_add`, `no-new-privileges`). Nothing in the image needs any other capability. In sync mode even that one can go: the clone is root's own.
+
 ## The container as a mirror of your notes repository
 
 Mounting is one option; following the notes with git is the other. Configure [`sync`](https://gogongxt.github.io/noteflow/posts/5ec70f90#git-mirroring-sync) in the **project-root** `site.config.local.mjs` (or a `CONFIG` profile) and the entrypoint hands everything to the serve daemon — no notes mount, no pre-build. A `sync` block inside the notes tree is ignored, so the bind-mount recipe above never resets the mounted notes:
@@ -44,7 +46,7 @@ docker run -d -p 127.0.0.1:8080:8080 \
 
 On first start the container clones the notes repository into `/app/notes` (give it a volume so the clone survives restarts) and builds; afterwards it polls the remote and rebuilds whenever the branch tip moves. The ssh key must be readable inside the container and needs **push** access — after each successful build the container commits the frontmatter it wrote into new notes (an abbrlink, plus a build-day date when the note had none; exactly those files, nothing else) and pushes the commit back, so notes created in the gitea web UI or on a machine without noteflow get pinned and dated too. The first contact with your git host accepts its host key (`GIT_SSH_COMMAND` is overridable for your own ssh setup). The reset onto the remote tip is unconditional — hand edits on the mirror are simply discarded, so edit notes where you edit them; a failed poll or failed build keeps the previous site up.
 
-Without docker the same daemon is `./start.sh serve --sync` on the serving host; a `sync.proxy` setting routes git through an http proxy when the remote (a GitHub repository, say) sits behind a network restriction.
+Without docker the same daemon is  `sync.proxy` setting routes git through an http proxy when the remote (a GitHub repository, say) sits behind a network restriction.
 
 **Use your own config.** The image carries the neutral `site.config.mjs`. Your personal values go in `site.config.local.mjs` — the same plain-JavaScript shape, so copying the template is a working start — at the project root, or in the mounted notes directory (it travels with the notes). The project root wins if both exist. Mount the root one directly:
 
@@ -82,7 +84,7 @@ For a public host, terminate TLS in nginx and proxy to the container. Publish th
 docker run -d -p 127.0.0.1:8080:8080 … ghcr.io/gogongxt/noteflow:latest
 ```
 
-`deploy/nginx/noteflow-proxy.conf` in the repository is the reference server block: HSTS and the rate limits live there, everything else passes through. The container already sends the site's CSP and cache policy — production's set, minus `upgrade-insecure-requests`, which only matters behind TLS and is covered by HSTS. Do not add a second CSP header at the proxy: browsers enforce every CSP header they receive, so a stale extra policy would block the site's hashed scripts and styles.
+`deploy/nginx/noteflow-proxy.conf` in the repository is the reference server block: HSTS and the rate limits live there, everything else passes through. The container already sends the site's  — production's set, minus `upgrade-insecure-requests`, which only matters behind TLS and is covered by HSTS. Do not add a second CSP header at the proxy: browsers enforce every CSP header they receive, so a stale extra policy would block the site's hashed scripts and styles.
 
 (The nginx setup further down serves `dist/` straight from disk — that is the non-container path, when you deploy with `./start.sh deploy` instead of Docker.)
 
@@ -98,7 +100,6 @@ node src/cli/gen-nginx.ts --out deploy/nginx/snippets/security-headers.conf
 ```
 
 `deploy/nginx/` holds the reference server config: content-addressed `/static/` and `/assets/` paths cache forever, HTML revalidates, and directory-style URLs (`/posts/<abbrlink>`) resolve without redirects.
-
 # GitHub Pages
 
 The site can serve under a repository sub-path (`https://<user>.github.io/<repo>/`). Set `url` to that address — the `/repo` pathname becomes the base path every emitted link and asset carries — and enable `cspMeta`, because Pages cannot send response headers:
