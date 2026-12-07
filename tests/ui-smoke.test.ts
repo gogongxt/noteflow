@@ -321,6 +321,67 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
     assert.equal(await viewerOpen(), false, 'the close button closes it');
     assert.equal(await page.evaluate((s) => document.activeElement === document.querySelector(s), bodyImage), true, 'and focus returns too');
 
+    // Desktop keeps the rail as a column beside the stage.
+    await page.waitForTimeout(450);
+    await page.evaluate((s) => document.querySelector<HTMLImageElement>(s)!.click(), bodyImage);
+    await page.waitForFunction(() => !(document.querySelector('.mv') as HTMLElement).hidden);
+    assert.equal(
+      await page.evaluate(() => {
+        const stage = document.querySelector('.mv-stage')!.getBoundingClientRect();
+        const rail = document.querySelector('.mv-rail')!.getBoundingClientRect();
+        return document.querySelectorAll('.mv-tab').length === 2 && rail.left >= stage.right - 1;
+      }),
+      true,
+      'the rail is a column on the right with one thumb per image',
+    );
+
+    // One click shows the other image; clicking it again leaves for it.
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('.mv-tab')[1].click());
+    await settled(page);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.mv-tab')[1].getAttribute('aria-selected')), 'true', 'one click selects the image');
+    await page.evaluate(() => document.querySelectorAll<HTMLElement>('.mv-tab')[1].click());
+    await settled(page);
+    assert.equal(await viewerOpen(), false, 'a second click leaves the viewer');
+
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('image viewer: the phone rail is a bottom strip, a thumbnail click shows it, a second click leaves for the image', async () => {
+    const { page, errors } = await openTab(browser, { width: 390, height: 844 });
+    await page.goto(base + IMAGES, { waitUntil: 'load' });
+    await settled(page);
+    const first = '.post-body img:not([data-inline])';
+    const viewerOpen = (): Promise<boolean> => page.evaluate(() => !(document.querySelector('.mv') as HTMLElement).hidden);
+
+    await page.hover(first);
+    await page.evaluate((s) => document.querySelector<HTMLImageElement>(s)!.click(), first);
+    await page.waitForFunction(() => !(document.querySelector('.mv') as HTMLElement).hidden);
+
+    // The rail sits below the stage on phones, with one thumb per image.
+    const layout = await page.evaluate(() => {
+      const stage = document.querySelector('.mv-stage')!.getBoundingClientRect();
+      const rail = document.querySelector('.mv-rail')!.getBoundingClientRect();
+      return { below: rail.top >= stage.bottom - 1, tabs: document.querySelectorAll('.mv-tab').length };
+    });
+    assert.equal(layout.below, true, 'the rail is a bottom strip');
+    assert.equal(layout.tabs, 2, 'one thumb per body image');
+
+    // First click on the other image shows it; a second click leaves for it.
+    await page.evaluate(() => (document.querySelectorAll<HTMLElement>('.mv-tab')[1]).click());
+    await settled(page);
+    assert.equal(await page.evaluate(() => document.querySelectorAll('.mv-tab')[1].getAttribute('aria-selected')), 'true', 'one click selects the image');
+    assert.equal(await viewerOpen(), true, 'and the viewer stays open');
+
+    await page.evaluate(() => (document.querySelectorAll<HTMLElement>('.mv-tab')[1]).click());
+    await settled(page);
+    assert.equal(await viewerOpen(), false, 'a second click leaves the viewer');
+    assert.equal(
+      await page.evaluate(() => document.activeElement === document.querySelectorAll('.post-body img:not([data-inline])')[1]),
+      true,
+      'and focus lands on that image',
+    );
+
     assert.deepEqual(await violations(page), []);
     assert.deepEqual(errors, []);
   });

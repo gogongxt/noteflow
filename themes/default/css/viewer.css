@@ -145,8 +145,8 @@ html[data-js] .post-body .diagram-tools {
   width: 100vw;
   z-index: 120;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   color: var(--mv-fg);
   background: var(--mv-scrim);
   animation: mv-in 180ms var(--ease);
@@ -244,9 +244,11 @@ html[data-js] .post-body .diagram-tools {
 
 .mv-count {
   flex: none;
-  font-size: 0.875rem;
+  padding: 0 0.2rem;
+  font-size: 0.8125rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  text-align: center;
   color: var(--mv-fg);
   letter-spacing: 0.01em;
   user-select: none;
@@ -376,19 +378,18 @@ html[data-js] .post-body .diagram-tools {
   color: var(--mv-fg);
 }
 
-/* Filmstrip under the stage; one layout at every width. */
+/* Filmstrip: a column beside the stage above the tablet step (the docs' right
+   rail), a bottom strip on phones. */
 .mv-rail {
   position: relative;
   z-index: 2;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0.5rem 0.85rem;
-  width: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
   min-height: 0;
-  padding: 0.6rem 0.85rem calc(0.6rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.9rem 0.8rem;
   background: var(--mv-rail);
-  border-top: 1px solid var(--mv-border);
+  border-left: 1px solid var(--mv-border);
 }
 
 @supports (backdrop-filter: blur(1px)) {
@@ -404,13 +405,13 @@ html[data-js] .post-body .diagram-tools {
 
 .mv-tabs {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   gap: 0.5rem;
   min-height: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   scrollbar-width: thin;
-  overscroll-behavior-x: contain;
+  overscroll-behavior-y: contain;
 }
 
 .mv-tab {
@@ -418,9 +419,9 @@ html[data-js] .post-body .diagram-tools {
   position: relative;
   display: grid;
   place-items: center;
-  width: 5.5rem;
+  width: 11rem;
   aspect-ratio: 4 / 3;
-  padding: 0.35rem;
+  padding: 0.4rem;
   overflow: hidden;
   background: var(--mv-tab);
   border: 1px solid var(--mv-tab-border);
@@ -494,12 +495,36 @@ body.mv-open {
 }
 
 @media (max-width: 767.98px) {
-  .mv-tab {
-    width: 5rem;
+  .mv {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
 
   .mv-rail {
-    padding: 0.55rem 0.55rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 0.55rem calc(0.75rem + env(safe-area-inset-bottom, 0px));
+    border-left: 0;
+    border-top: 1px solid var(--mv-border);
+  }
+
+  .mv-count {
+    order: -1;
+    padding: 0 0.1rem;
+  }
+
+  .mv-tabs {
+    flex: 1 1 auto;
+    flex-direction: row;
+    gap: 0.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+  }
+
+  .mv-tab {
+    width: 7rem;
   }
 
   .mv-close {

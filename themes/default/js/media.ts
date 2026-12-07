@@ -206,6 +206,14 @@ export function initMediaViewer(): () => void {
   overlay.append(stage, rail, closeBtn);
   document.body.appendChild(overlay);
 
+  // Closing restores focus to lastFocus, so leaving for the item lands there.
+  const jumpTo = (it: Item): void => {
+    const target = hostOf(it.origin);
+    lastFocus = target;
+    close();
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   const item = (): Item => items[index];
   const padOf = (it: Item): number => (it.kind === "diagram" ? DIAGRAM_PAD : 0);
   const upright = (): boolean => rotation % 180 === 0;
@@ -426,15 +434,10 @@ export function initMediaViewer(): () => void {
     tab.title = it.label;
     tab.dataset.kind = it.kind;
     tab.appendChild(it.thumb);
+    // One click shows the image; clicking the selected one again leaves for it.
     tab.addEventListener("click", () => {
-      if (i !== index) goTo(i);
-    });
-    tab.addEventListener("dblclick", () => {
-      // Focus the host so close() restores focus at the media's place.
-      const target = hostOf(it.origin);
-      lastFocus = target;
-      close();
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (i === index) jumpTo(it);
+      else goTo(i);
     });
     tabs.appendChild(tab);
   });
