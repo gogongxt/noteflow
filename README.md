@@ -10,7 +10,8 @@ A static site generator for a personal knowledge base. Write Markdown in your ow
 git repository; the directory tree becomes the sidebar, and a `public: false`
 keeps the drafts out — everything else publishes.
 
-<!-- The screenshots below are generated from the docs site. -->
+<!-- The screenshots below are generated from the docs site: `npm run shots`
+     builds docs/ and recaptures every file in assets/shots/. -->
 
 ![An article page: sidebar tree, table of contents, and source/rendering comparison blocks](./assets/shots/article-light.png)
 
@@ -41,7 +42,7 @@ rail for the rest:
 
 **[Browse the live demo + docs →](https://gogongxt.github.io/noteflow/)** — the site is NoteFlow
 building its own documentation in [`docs/`](./docs), so it doubles as the demo.
-More screenshots in [`assets/shots/`](./assets/shots).
+More screenshots in [`assets/shots/`](./assets/shots) — regenerate them with `npm run shots`.
 
 ## Quick start
 
