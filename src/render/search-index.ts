@@ -231,7 +231,7 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): { inde
   return { index, body };
 }
 
-/** Everything one page's documents are computed from, hashed: the memo's key. */
+/** Everything a page's documents are computed from, hashed: the memo's key. */
 function keyOf(page: Page): string {
   return crypto
     .createHash('sha256')

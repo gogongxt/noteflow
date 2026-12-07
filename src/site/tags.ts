@@ -29,7 +29,7 @@ export function buildTagSlugs(pages: Page[]): Map<string, string> {
   return slugs;
 }
 
-/** Link to a tag's page; the dir table and the emitted directories share it. */
+/** The tag's page URL; the directory table and the emitted directories share it. */
 export function tagLink(ctx: SiteCtx, tag: string): string {
   const dir = ctx.tagSlugs.get(tagKey(tag)) ?? tagDir(tag);
   return siteUrlOf(ctx.site.url, `/tags/${encodeURIComponent(dir)}`);

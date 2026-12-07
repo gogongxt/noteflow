@@ -10,7 +10,6 @@ import { xmlEsc } from './sitemap.ts';
 import { fill } from './strings.ts';
 import { feedBody } from './feed-html.ts';
 
-/** 'YYYY-MM-DD' to the RFC-822 string for that day, 00:00:00 UTC. */
 function rfc822(dateStr: unknown): string | null {
   const d = datePart(dateStr);
   if (!d) return null;

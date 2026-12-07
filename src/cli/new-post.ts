@@ -68,7 +68,6 @@ runCli(async () => {
   const file = path.join(parent, `${name}.md`);
   const rel = toPosix(path.relative(contentRoot, file));
 
-  // What the build will do with the page, before it exists.
   const page = pageAt(contentRoot, parent, isPublic ? true : undefined);
   if (isPublic && page.sealed) {
     throw new BuildError(`Cannot create a public page at ${rel}: a public: false above it seals this directory.`);

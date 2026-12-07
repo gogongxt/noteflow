@@ -141,7 +141,6 @@ function setOpen(target: Panel | null): void {
   for (const p of openChain) if (!keep.has(p)) hide(p);
   layer.hidden = chain.length === 0;
   if (chain.length && !place(chain)) {
-    // Fits on neither side: nothing may stay painted.
     for (const p of chain) hide(p);
     layer.hidden = true;
     openChain = [];

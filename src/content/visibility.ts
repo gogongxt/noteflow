@@ -194,7 +194,7 @@ function scopeAt(contentRoot: string, absDir: string): Scope {
   return scope;
 }
 
-/** What the build would do with a page placed in `absDir` carrying `own`. */
+/** What a page placed in `absDir` carrying `own` would inherit. */
 export function pageAt(contentRoot: string, absDir: string, own?: boolean): { isPublic: boolean; sealed: boolean; scope: Scope } {
   return step(scopeAt(contentRoot, absDir), own);
 }

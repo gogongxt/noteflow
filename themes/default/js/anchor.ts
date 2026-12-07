@@ -78,7 +78,6 @@ export function glideToY(to: number): Promise<boolean> {
   });
 }
 
-/** Glide to an in-page anchor and tint it once the page has landed. */
 export function glideToAnchor(id: string): void {
   const target = document.getElementById(id);
   if (!target) return;
