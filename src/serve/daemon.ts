@@ -17,11 +17,15 @@ export interface SyncDaemonOptions {
   contentDir: string;
 }
 
-// Startup: clone if needed, sync once, build when anything moved or there is
-// no dist yet. A startup failure degrades to serving the existing dist; with
-// none there is nothing to serve, and this resolves false. Afterwards: poll;
-// a failure backs off and repeats its message only on change.
-export async function startSyncDaemon(o: SyncDaemonOptions): Promise<boolean> {
+/** A running daemon: the webhook calls `trigger()` to poll now. `armed` is
+ *  false when startup left nothing to serve (the caller exits then). */
+export interface SyncDaemon {
+  armed: boolean;
+  /** Run the poll once now (a webhook arrived); a no-op while a build is busy. */
+  trigger: () => void;
+}
+
+export async function startSyncDaemon(o: SyncDaemonOptions): Promise<SyncDaemon> {
   const { sync } = o;
   const branch = sync.branch ?? 'master';
   const log = (msg: string): void => console.log(`\x1b[2m[${new Date().toLocaleTimeString()}]\x1b[0m ${msg}`);
@@ -113,10 +117,11 @@ export async function startSyncDaemon(o: SyncDaemonOptions): Promise<boolean> {
     const msg = err instanceof Error ? err.message : String(err);
     if (!hasDist()) {
       console.error(`✗ sync startup failed and there is no dist to serve: ${msg}`);
-      return false;
+      return { armed: false, trigger: () => {} };
     }
     console.error(`[sync] startup failed, serving the existing dist: ${msg}`);
   }
   setTimeout(tick, intervalMs).unref();
-  return true;
+  // A webhook asks for the next poll now; the periodic tick keeps firing too.
+  return { armed: true, trigger: () => void tick() };
 }

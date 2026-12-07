@@ -7,7 +7,7 @@ import { argPath, BuildError, fatal, parseArgs, realPath } from '../core/util.ts
 import { basePathOf, loadConfig, repoPath, CONFIG_FILES, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT } from '../core/config.ts';
 import { createStaticServer } from '../serve/static.ts';
 import { configFeed, hashFeed, redirectsFeed } from '../serve/live.ts';
-import { startSyncDaemon } from '../serve/daemon.ts';
+import { startSyncDaemon, type SyncDaemon } from '../serve/daemon.ts';
 import { Reload } from '../serve/reload.ts';
 import { maybeHelp } from './help.ts';
 
@@ -45,25 +45,17 @@ const config = configFeed(
 const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
 const redirects = redirectsFeed(() => path.join(ROOT, 'redirects.json'));
 
-const server = createStaticServer({
-  root: ROOT,
-  realRoot: REAL_ROOT,
-  config,
-  cspHashes: hashes,
-  redirects,
-  reload: args.dev === true ? new Reload(REAL_ROOT) : undefined,
-});
-
 // The config block travels with the notes repository, so it alone must not
 // turn every machine's preview into a resetting mirror: the daemon arms only
 // with an explicit --sync (docker's entrypoint passes it).
+let daemon: SyncDaemon | null = null;
 if (args.sync === true) {
   if (!cfg.sync) {
     console.error('✗ --sync: no sync block in the config (site.config.local.mjs: sync: { remote, branch })');
     process.exit(1);
   }
   // Paths stay pinned to the boot config regardless of later edits.
-  const armed = await startSyncDaemon({
+  daemon = await startSyncDaemon({
     sync: cfg.sync,
     repoRoot: REPO_ROOT,
     buildArgs: process.argv.slice(2),
@@ -71,8 +63,20 @@ if (args.sync === true) {
     manifestFile: path.resolve(REPO_ROOT, cfg.manifestFile),
     contentDir: CONTENT_ARG ?? path.resolve(REPO_ROOT, cfg.contentDir),
   });
-  if (!armed) process.exit(1);
+  if (!daemon.armed) process.exit(1);
 }
+
+const server = createStaticServer({
+  root: ROOT,
+  realRoot: REAL_ROOT,
+  config,
+  cspHashes: hashes,
+  redirects,
+  reload: args.dev === true ? new Reload(REAL_ROOT) : undefined,
+  // Only a running mirror with a secret set answers the webhook; otherwise the
+  // path is an ordinary 404/405 like any other.
+  webhook: daemon?.armed && cfg.sync?.webhookSecret ? { secret: cfg.sync.webhookSecret, trigger: daemon.trigger } : undefined,
+});
 
 server.listen(PORT, HOST, () => {
   const base = basePathOf(config.current.url);

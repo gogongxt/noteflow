@@ -67,7 +67,7 @@ const HELP: Record<string, HelpSpec> = {
           ['--port <n>', 'listen port (default: PORT, else 7060)'],
           ['--host <addr>', 'interface to listen on (default: 127.0.0.1; a container passes 0.0.0.0)'],
           ['--dev', 'reload open pages once a rebuild lands (./start.sh watch passes it)'],
-          ['--sync', "also run the config's sync block as a mirror daemon (requires one)"],
+          ['--sync', "also run the config's sync block as a mirror daemon (requires one); with sync.webhookSecret set it answers POST /__sync to poll on demand"],
         ],
       },
     ],

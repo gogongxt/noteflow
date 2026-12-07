@@ -163,10 +163,13 @@ sync: {
   branch: 'master',     // the branch the site follows, 'master' by default
   intervalSec: 15,      // poll interval in seconds; failures back off up to 5×
   proxy: 'http://127.0.0.1:7890',  // optional: http proxy for http(s) remotes
+  webhookSecret: '<random token>',  // optional: a webhook triggers a poll now
 },
 ```
 
 `proxy` exists for hosts whose git remote sits behind a network restriction — a notes repository on GitHub, say. `''` explicitly disables proxies inherited from the environment (`http_proxy`/`https_proxy` reach git out of the box otherwise). It applies to http(s) remotes only; for ssh use `GIT_SSH_COMMAND` with your own ssh config.
+
+`webhookSecret` shortens the latency from "up to `intervalSec`" to "one poll" when the forge tells the site a push just landed. Set it and the mirror answers `POST /__sync`: with the secret in the `X-Webhook-Token` header (or `Authorization: Bearer <secret>`) it arms a poll immediately and returns `202`; a wrong or missing secret is `401`, and without a configured secret the path does not exist (a `POST` is the ordinary `405`). Polling keeps running regardless, so the webhook is an accelerator, never a dependency. Point a Gitea/GitHub webhook at `https://your.site/__sync` (its payload is drained and ignored — only the secret matters). Keep the secret in the serving host's `site.config.local.mjs`, never a public config; the same `timingSafeEqual` compare means a wrong-length token leaks no timing.
 
 An https remote carries the token in the URL (`https://<token>@host/you/notes.git`) — no ssh key, no host-key setup. The tool keeps the token out of harm's way: error messages have the credential redacted, and the mirror's clone is left without an `origin` so nothing sits in `.git/config`. Committing the token into a **private** notes repository is a deliberate trade: everyone who can read the repo can push to it (a Gitea token acts as your user, across all your repos on that host — scope it minimally when creating it). Prefer an ssh deploy key when you want a per-repository credential instead.
 
@@ -200,7 +203,7 @@ The `sync` block itself must survive the reset it configures: keep it in the ser
 | `--content <dir>` | Content tree (default: `contentDir`). |
 | `--out <dir>` | Output directory (default: `outDir`). |
 | `--manifest <file>` | Build manifest (default: `manifestFile`). |
-| `--check` | CI gate: writes `outDir`, but no abbrlinks, no cache entries and no network requests (missing abbrlinks are computed on the fly). `./start.sh check` implies this flag. |
+| `--check` | CI gate: writes `outDir`, but no abbrlinks, no cache entries and no network requests (missing abbrlinks are computed on the fly). It also prints the private notes it skipped and their titles to the terminal — a dry run is when an author wants to confirm nothing slipped through — which never enters `outDir`. `./start.sh check` implies this flag. |
 | `--reproducible` | Stamp the build from `SOURCE_DATE_EPOCH` (or epoch 0 when unset) instead of the current time. Setting `SOURCE_DATE_EPOCH` alone turns this on too. |
 | `--no-render-cache` | Re-convert every page and recompute every kept audit result and search document; existing cache entries are left alone. |
 | `--no-mermaid` | Skip diagram prerendering (alias `--skip-mermaid`); diagrams show as source blocks. |

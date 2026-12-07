@@ -282,6 +282,59 @@ test('the static server over a real socket', async (t) => {
   }
 });
 
+test('the sync webhook: a POST with the right secret arms a poll; nothing else does', async (t) => {
+  const root = tmpDir('nf-webhook-');
+  writeFile(root, 'index.html', '<p>hi</p>');
+  const cfg: AppConfig = await loadConfig(path.join(REPO, 'site.config.mjs'));
+  const SECRET = 's3cret-token-value';
+  let polls = 0;
+  const site: StaticSite = {
+    root, realRoot: root, config: async () => cfg, cspHashes: () => HASHES,
+    webhook: { secret: SECRET, trigger: () => polls++ },
+  };
+  const server = createStaticServer(site);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const at = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+  const post = (init: RequestInit): Promise<Response> => fetch(at + '/__sync', { method: 'POST', body: '{}', ...init });
+
+  const ok = await post({ headers: { 'x-webhook-token': SECRET } });
+  assert.equal(ok.status, 202);
+  assert.equal(polls, 1, 'the right token arms exactly one poll');
+
+  // A bearer token is the same secret.
+  const viaBearer = await post({ headers: { authorization: `Bearer ${SECRET}` } });
+  assert.equal(viaBearer.status, 202);
+  assert.equal(polls, 2);
+
+  // A missing, wrong, or wrong-length token is refused and arms nothing.
+  const badTokens: Record<string, string>[] = [{}, { 'x-webhook-token': 'wrong' }, { 'x-webhook-token': SECRET + 'x' }];
+  for (const headers of badTokens) {
+    const res = await post({ headers });
+    assert.equal(res.status, 401, JSON.stringify(headers));
+  }
+  assert.equal(polls, 2, 'a refused request never triggers a poll');
+
+  // The path is POST-only; a GET is 405, not the static 404.
+  assert.equal((await fetch(at + '/__sync')).status, 405);
+  // It also never collides with a page a build might write.
+  assert.equal((await fetch(at + '/')).status, 200);
+
+  // With no secret configured (no daemon), the endpoint does not exist.
+  const bare = createStaticServer({ root, realRoot: root, config: async () => cfg, cspHashes: () => HASHES });
+  await new Promise<void>((resolve) => bare.listen(0, '127.0.0.1', resolve));
+  t.after(() => bare.close());
+  const bareAt = `http://127.0.0.1:${(bare.address() as net.AddressInfo).port}`;
+  assert.equal((await fetch(bareAt + '/__sync', { method: 'POST', body: '{}' })).status, 405, 'no webhook armed: POST is the ordinary 405');
+
+  // A body past the cap is refused, not silently dropped; the secret is right.
+  const huge = await post({ headers: { 'x-webhook-token': SECRET }, body: 'x'.repeat(70 * 1024) }).catch(() => null);
+  assert.ok(huge === null || huge.status === 413, `an oversized body is 413, got ${huge?.status ?? 'a dropped socket'}`);
+  const pollsBefore = polls;
+  await post({ headers: { 'x-webhook-token': SECRET } });
+  assert.equal(polls, pollsBefore + 1, 'a normal POST still arms a poll afterwards');
+});
+
 test('serve.ts listens on loopback by default, and where --host says', async (t) => {
   const lan = Object.values(os.networkInterfaces())
     .flatMap((list) => list ?? [])

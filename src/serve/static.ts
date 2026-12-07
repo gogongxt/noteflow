@@ -9,6 +9,7 @@ import { basePathOf, type AppConfig } from '../core/config.ts';
 import { buildCsp, type CspHashes } from '../core/csp.ts';
 import { securityHeaders } from '../core/headers.ts';
 import type { Reload } from './reload.ts';
+import { handleWebhook, WEBHOOK_PATH } from './webhook.ts';
 import { ATTACHMENT_TYPES } from '../render/attachments.ts';
 
 export interface StaticSite {
@@ -23,6 +24,9 @@ export interface StaticSite {
   redirects?: () => Map<string, string>;
   /** Only `serve.ts --dev` sets it: open pages reload when a rebuild lands. */
   reload?: Reload;
+  /** The sync daemon's webhook, when armed: a POST to `/__sync` with the right
+   *  secret calls `trigger` to poll now instead of waiting for the interval. */
+  webhook?: { secret: string; trigger: () => void };
 }
 
 const TYPES: Record<string, string> = {
@@ -122,6 +126,20 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   const cfg = await site.config();
   const base = basePathOf(cfg.url);
   const security = (): Record<string, string> => securityHeaders(buildCsp(site.cspHashes(), cfg));
+  // URL space carries the base path, dist/ does not — like on the real host.
+  const url = new URL(req.url || '/', 'http://localhost');
+
+  // The webhook is the one write the server answers (and only with --sync armed
+  // and a secret configured). Every other method on every other path is 405.
+  if (site.webhook && inBase(url.pathname, base) && url.pathname.slice(base.length) === WEBHOOK_PATH) {
+    if (req.method !== 'POST') {
+      req.resume();
+      plain(res, 405, '405 Method Not Allowed', { ...security(), Allow: 'POST' });
+      return;
+    }
+    handleWebhook(req, res, site.webhook.secret, site.webhook.trigger);
+    return;
+  }
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     req.resume();
@@ -129,8 +147,6 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
     return;
   }
 
-  // URL space carries the base path, dist/ does not — like on the real host.
-  const url = new URL(req.url || '/', 'http://localhost');
   if (base && (url.pathname === '/' || url.pathname === base)) {
     res.writeHead(301, { Location: base + '/' + url.search });
     res.end();

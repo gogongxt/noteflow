@@ -52,6 +52,10 @@ export interface SyncConfig {
    *  hosts whose git remote is behind a network restriction. `''` explicitly
    *  disables proxies inherited from the environment. Ignored for ssh. */
   proxy?: string;
+  /** A shared secret the notes host may POST to `/__sync` to trigger an
+   *  immediate poll (a git webhook). Unset disables the endpoint — polling alone
+   *  keeps working; set it in `site.config.local.mjs` (never the public config). */
+  webhookSecret?: string;
 }
 
 /** The site footer: the credit and identity on the left, the filing number on
@@ -285,6 +289,7 @@ function checkSync(s: unknown, origin: string): void {
     bad(origin, 'sync.intervalSec must be a number of seconds >= 2');
   }
   if (s.proxy !== undefined && typeof s.proxy !== 'string') bad(origin, 'sync.proxy must be a proxy URL string (or "" to disable inherited proxies)');
+  if (s.webhookSecret !== undefined && !nonEmpty(s.webhookSecret)) bad(origin, 'sync.webhookSecret must be a non-empty string (omit it to disable the webhook endpoint)');
 }
 
 /** #rgb, #rrggbb, rgb()/rgba() or a colour name; `url(...)` stays out. */
