@@ -82,7 +82,7 @@ Fault tolerance is deliberate — writing should never block publishing:
 ```yaml
 ---
 title: Docker practice notes
-description: optional; a one-line subtitle, or a short abstract (see below)
+description: optional one-line subtitle for cards and the feed
 abbrlink: "796542b0"   # written into the page on its first build, never change it by hand
 date: 2026-09-12       # optional; enables archives, feed and the date display
 tags: [docker, ops]
@@ -107,12 +107,9 @@ cover: https://example.com/share.png   # optional; the image of the page's link 
   tree undated gets dated once and joins the timeline. A page that already has
   a `date` keeps it; the build never rewrites an existing one.
   `updated` shows a separate "updated" line when it differs from the date.
-- `description` is one field with two shapes. A single sentence is a subtitle:
-  it fills the cards on the home, tag and archive pages, the `<meta>`
-  description, the share card and the feed. Give it a blank line, a paragraph
-  break or a `- `/`1. ` list and it becomes an abstract — still a one-line
-  subtitle where those are shown, but also a collapsible card above the page
-  body. The text is plain, not Markdown: it is rendered literally and escaped.
+- `description` is a one-line subtitle: it fills the cards on the home, tag
+  and archive pages, the `<meta>` description, the share card and the feed.
+  The text is plain, not Markdown: it is rendered literally and escaped.
 - Links between pages use relative Markdown paths — `./other.md` for a leaf,
   `../section/index.md` or just `../section/` for a directory; the build rewrites
   them to stable `/posts/<abbrlink>` URLs and fails on any broken one. A link

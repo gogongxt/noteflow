@@ -2,7 +2,6 @@ import crypto from 'node:crypto';
 import { parseFragment } from 'parse5';
 import { datePart } from '../core/util.ts';
 import { getAttr, type P5Any } from '../core/dom.ts';
-import { descriptionPlainText } from '../content/description.ts';
 import { pinyinStream, pinyinInitials } from './pinyin.ts';
 import type { Page } from '../core/types.ts';
 
@@ -273,7 +272,7 @@ function docsOf(page: Page): SearchDoc[] {
     leadParts.push(sections.shift()!.text);
   }
 
-  const description = page.description ? descriptionPlainText(page.description) : '';
+  const description = page.description ? norm(page.description) : '';
   const leadText = norm([description, ...leadParts].filter(Boolean).join(' '));
   const docs: SearchDoc[] = [
     {

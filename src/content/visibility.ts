@@ -214,15 +214,15 @@ function normalizeTags(tags: unknown): string[] {
   return arr.map((t) => nfc(String(t)).trim()).filter(Boolean);
 }
 
-/** Free text handed to parseDescription; numbers and dates are stringified so
- *  `description: 42` / `2026-11-14` work. */
+/** A one-line subtitle; numbers and dates are stringified so `description: 42`
+ *  / `2026-11-14` work. */
 function normalizeDescription(value: unknown, label: string): string | null {
   if (value == null) return null;
   if (Array.isArray(value) || (typeof value === 'object' && !(value instanceof Date))) {
     throw new BuildError(`${label}: frontmatter field description must be a string, got ${JSON.stringify(value)}`);
   }
   const raw = value instanceof Date ? asDate(value, 'description', label) : String(value);
-  const text = nfc(raw).replace(/\r\n?/g, '\n').trim();
+  const text = nfc(raw).replace(/\s+/g, ' ').trim();
   return text || null;
 }
 

@@ -1,7 +1,6 @@
 // Shared HTML helpers for the page templates.
 import { datePart, decodeEntities, esc } from '../core/util.ts';
 import { basePathOf, siteUrlOf } from '../core/config.ts';
-import { descriptionPlainText } from '../content/description.ts';
 import type { Page, SidebarItem } from '../core/types.ts';
 import type { SiteCtx } from './layout.ts';
 import type { SiteConfig } from '../core/config.ts';
@@ -34,13 +33,10 @@ export function absImageUrl(site: SiteConfig | undefined, url: string): string {
   return /^https:\/\//i.test(url) ? url : absUrl(site, url);
 }
 
-/** The one-line description the meta tags and the feed carry: the first
- *  block of the page's `description`, flattened and cut to `limit`, else the
- *  body's first paragraph. */
+/** The one-line description the meta tags and the feed carry: the page's
+ *  `description`, cut to `limit`, else the body's first paragraph. */
 export function descriptionOf(page: Page, limit = 160): string {
-  if (page.description) {
-    return truncate(descriptionPlainText(page.description), limit);
-  }
+  if (page.description) return truncate(page.description.trim(), limit);
   return firstParagraph(page.html || '', limit);
 }
 

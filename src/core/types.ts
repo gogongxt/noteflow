@@ -42,9 +42,7 @@ interface PageBase {
   date: string | null;
   updated: string | null;
   tags: string[];
-  /** Raw frontmatter text: a one-line subtitle for cards and meta tags, or —
-   *  when it spans blocks or a list — an abstract the page renders above the
-   *  body. parseDescription (content/description.ts) owns the grammar. */
+  /** A one-line subtitle for the cards, the meta tags and the feed. */
   description: string | null;
   html: string;
   toc: TocItem[];

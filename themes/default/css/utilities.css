@@ -23,25 +23,6 @@
     display: none !important;
   }
 
-  /* On paper the inset surface reads as a stray gray box; print the text as
-     plain body copy. A collapsed summary stays collapsed (the UA hides it). */
-  .description-card {
-    display: block;
-    margin-bottom: 1.5rem;
-    padding: 0;
-    background: none;
-    border: 0;
-    border-radius: 0;
-  }
-
-  .description-card > summary {
-    display: none;
-  }
-
-  .description-card-body {
-    margin-top: 0;
-  }
-
   .shell {
     display: block;
     min-height: 0;

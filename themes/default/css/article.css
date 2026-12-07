@@ -104,92 +104,6 @@ article.page-post {
   color: var(--fg-faint);
 }
 
-/* Summary: a collapsible card between the header and the body. Kept visually
-   quieter than note bodies (own surface, no accent border) so it reads as
-   metadata, not as part of the article. */
-.description-card {
-  margin: 0 0 1.75rem;
-  padding: 0.75rem 1rem 0.85rem;
-  background: var(--bg-inset);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  font-size: 0.875rem;
-  line-height: 1.65;
-}
-
-.description-card > summary {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  color: var(--fg-muted);
-  font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-  user-select: none;
-  transition: color var(--dur) var(--ease);
-}
-
-.description-card > summary::-webkit-details-marker {
-  display: none;
-}
-
-.description-card > summary:hover {
-  color: var(--fg);
-}
-
-.description-card .i-spark {
-  flex: none;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.description-card .i-chev {
-  flex: none;
-  margin-left: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  transition: rotate var(--dur) var(--ease);
-}
-
-.description-card[open] .i-chev {
-  rotate: 180deg;
-}
-
-.description-card-body {
-  margin-top: 0.55rem;
-  color: var(--fg-muted);
-  overflow-wrap: break-word;
-}
-
-.description-card-body p {
-  margin: 0 0 0.6em;
-}
-
-.description-card-body > :last-child {
-  margin-bottom: 0;
-}
-
-.description-card-body ul,
-.description-card-body ol {
-  margin: 0.25rem 0 0.6rem;
-  padding-left: 1.15rem;
-}
-
-.description-card-body li {
-  margin: 0.15rem 0;
-}
-
-.description-card-body li::marker {
-  color: var(--list-marker);
-}
-
 .prose {
   max-width: var(--measure);
 }
@@ -356,8 +270,7 @@ article.page-post {
 }
 
 /* decimal markers hug the text tighter than discs (Chromium metrics); the padding must sit on the li itself — list padding moves markers too */
-.post-body ol > li,
-.description-card-body ol > li {
+.post-body ol > li {
   padding-left: 0.5em;
 }
 
