@@ -205,6 +205,17 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
       await settled(page);
       assert.equal(await page.evaluate(() => document.documentElement.dataset.tocOpen === 'true'), false, 'an entry tap closes the drawer');
       assert.ok((await page.evaluate(() => window.scrollY)) > 0, 'and follows the entry');
+
+      // The jump-to-comments foot has no # href; it must close the drawer too.
+      await page.evaluate(() => {
+        const foot = document.createElement('a');
+        foot.setAttribute('data-scroll-comments', '');
+        document.querySelector('.toc-panel')!.append(foot);
+      });
+      await page.locator('#toc-btn').click();
+      await page.waitForFunction(() => document.documentElement.dataset.tocOpen === 'true');
+      await page.evaluate(() => document.querySelector('[data-scroll-comments]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })));
+      assert.equal(await page.evaluate(() => document.documentElement.dataset.tocOpen === 'true'), false, 'the comments jump closes the drawer');
       assert.deepEqual(await violations(page), []);
       assert.deepEqual(errors, []);
     }

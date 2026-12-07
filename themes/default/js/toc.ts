@@ -250,7 +250,7 @@ export function initTocDrawer(): void {
     if (!isOpen()) return;
     // Entry taps navigate in-page; anything outside the drawer closes it.
     if (!target?.closest?.(".toc-rail")) close();
-    else if (target?.closest?.('.toc a[href^="#"], [data-scroll-top]')) close(false);
+    else if (target?.closest?.('.toc a[href^="#"], [data-scroll-top], [data-scroll-comments]')) close(false);
   });
 
   document.addEventListener("keydown", (e) => {
