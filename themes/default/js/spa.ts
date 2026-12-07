@@ -604,11 +604,23 @@ export function initSoftNav(): void {
     if (!a || !isSoftNavigable(a, e as MouseEvent)) return;
     const url = new URL(a.href, location.href);
     if (sameDocument(url)) {
-      if (!url.hash || url.hash === location.hash) e.preventDefault();
-      // A link by full path to a place in this page is an in-page link too,
-      // with an entry of its own (`#id` ones never come this far: article.ts).
-      else {
-        e.preventDefault();
+      // A link by full path to a place in this page is an in-page link too. A
+      // real navigation re-scrolls even when the fragment is unchanged (the
+      // reader may have scrolled away since), and a link to the page root
+      // returns to the top; preventDefault() would swallow both, so do it here.
+      e.preventDefault();
+      if (url.hash === location.hash) {
+        // Same address: no entry, but re-reveal the section (the reader may
+        // have scrolled away since the fragment was set), or return to the top.
+        if (url.hash) restoreScroll(url, null);
+        else window.scrollTo({ top: 0, behavior: INSTANT });
+      } else if (!url.hash) {
+        // A navigation to the article root drops the fragment; like any
+        // in-page link it gets its own entry, so Back returns to the section.
+        history.replaceState(entryState(window.scrollY), "", location.href);
+        history.pushState(entryState(0), "", location.pathname + location.search);
+        window.scrollTo({ top: 0, behavior: INSTANT });
+      } else {
         pushAnchor(url.hash);
         restoreScroll(url, null);
       }

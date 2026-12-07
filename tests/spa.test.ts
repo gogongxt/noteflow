@@ -386,4 +386,49 @@ suite('the built site in a browser', { skip: NO_CHROMIUM }, () => {
     assert.equal(await lit(moving.page), atTop);
     assert.deepEqual(moving.errors, []);
   });
+
+  test('a same-page link to a section scrolls there even when the address already carries it, and a link to the page root returns to the top', async () => {
+    const { page, documents, errors } = await open({ width: 1280, height: 800 });
+    await page.goto(base + A, { waitUntil: 'load' });
+    await settled(page);
+
+    // A search result row is a full-path link, `/posts/x#frag` — not a bare
+    // `#frag`, so it goes through the same-document branch of the router.
+    const clickFullPath = (hash: string): Promise<void> =>
+      page.evaluate((h) => {
+        const a = document.createElement('a');
+        a.href = location.pathname + h;
+        a.textContent = 'go';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, hash);
+
+    // Jump to a section, scroll back up but keep the fragment (as a prior jump
+    // leaves it), then click the very same section: it must scroll again, not
+    // be swallowed because `url.hash === location.hash`.
+    await clickFullPath('#part-90');
+    await page.waitForFunction(() => location.hash === '#part-90' && window.scrollY > 1000);
+    await scrollTo(page, 0);
+    await settled(page);
+    await clickFullPath('#part-90');
+    await page.waitForFunction(() => window.scrollY > 1000, null, { timeout: 5000 });
+    assert.ok((await scrollY(page)) > 1000, 'clicking the section again scrolls to it');
+
+    // A link to the page root (no fragment) returns to the top from anywhere.
+    await page.waitForFunction(() => window.scrollY > 1000);
+    await clickFullPath('');
+    await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 5000 });
+    assert.equal(await scrollY(page), 0, 'a link to the page root returns to the top');
+    assert.equal(await page.evaluate(() => location.hash), '', 'the fragment it left is dropped');
+
+    // It got its own history entry, so Back returns to the section.
+    await go(page, 'back');
+    await page.waitForFunction(() => window.scrollY > 1000, null, { timeout: 5000 });
+    assert.ok((await scrollY(page)) > 1000, 'Back returns to the section the root link left');
+
+    assert.deepEqual(documents, [A], 'none of it fetched a document');
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
 });
