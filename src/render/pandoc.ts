@@ -5,7 +5,8 @@ import { BuildError } from '../core/util.ts';
 
 // Markdown dialect contract: a new extension also needs a sanitize.ts
 // whitelist entry and a test (see AGENTS.md).
-const FROM = [
+const TITLE_LINKS = '+wikilinks_title_after_pipe';
+const DIALECT = [
   'markdown',
   '+task_lists',
   '+footnotes',
@@ -25,11 +26,16 @@ const FROM = [
   '+bracketed_spans',
   '+inline_code_attributes',
   '+table_attributes',
+  TITLE_LINKS,
   '-implicit_figures',
   '-yaml_metadata_block',
   '-raw_tex',
   '-raw_attribute',
-].join('');
+];
+const FROM = DIALECT.join('');
+/** The same dialect without `[[Title]]`: for a note that has `[[x]](url)`, a
+ *  link whose text is in brackets, which that reader takes for a title link. */
+const FROM_NO_TITLE_LINKS = DIALECT.filter((ext) => ext !== TITLE_LINKS).join('');
 
 const TO = 'html5';
 
@@ -157,8 +163,8 @@ export class PandocServer {
   // 4xx aborts the build (builder configuration error); a 5xx while the server
   // is still alive is retried a couple of times — an empty-body 500 has been
   // observed as a one-off — before surfacing as a per-page conversion error.
-  async convert(text: string, { sectionDivs = true } = {}): Promise<ConvertResult> {
-    const payload: Record<string, unknown> = { text, from: FROM, to: TO, wrap: 'none' };
+  async convert(text: string, { sectionDivs = true, titleLinks = true } = {}): Promise<ConvertResult> {
+    const payload: Record<string, unknown> = { text, from: titleLinks ? FROM : FROM_NO_TITLE_LINKS, to: TO, wrap: 'none' };
     if (sectionDivs) payload['section-divs'] = true;
     let res: PostResult;
     for (let attempt = 0; ; attempt++) {

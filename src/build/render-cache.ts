@@ -106,6 +106,11 @@ export class RenderCache {
   /** False for --no-render-cache: existing entries are ignored, not deleted. */
   private readonly read: boolean;
   private readonly contentRoot: string;
+  /** What `[[Title]]` links resolve against. Only pages whose Markdown holds
+   *  `[[` are keyed on it, so an added or renamed note re-converts those alone —
+   *  but does re-convert them: a cached page must not hide a link that stopped
+   *  resolving. */
+  private readonly titles: string;
   private readonly live = new Set<string>();
   /** Entries carry the build digest in their name: the docs profile and the
    *  personal build share `cacheDir`, and neither prune() may delete the
@@ -115,12 +120,15 @@ export class RenderCache {
   private converted = 0;
   private seq = 0;
 
-  constructor({ dir, root, write, read = true, contentRoot }: { dir: string; root: string; write: boolean; read?: boolean; contentRoot: string }) {
+  constructor({
+    dir, root, write, read = true, contentRoot, titles = '',
+  }: { dir: string; root: string; write: boolean; read?: boolean; contentRoot: string; titles?: string }) {
     this.dir = dir;
     this.root = root;
     this.write = write;
     this.read = read;
     this.contentRoot = contentRoot;
+    this.titles = titles;
     this.ns = root.slice(0, 16);
   }
 
@@ -154,7 +162,9 @@ export class RenderCache {
   }
 
   private keyOf(page: Page): string {
-    return crypto.createHash('sha256').update(this.root).update('\0').update(page.relPath).update('\0').update(page.abbrlink).update('\0').update(page.content).digest('hex');
+    const h = crypto.createHash('sha256').update(this.root).update('\0').update(page.relPath).update('\0').update(page.abbrlink).update('\0').update(page.content);
+    if (page.content.includes('[[')) h.update('\0').update(this.titles);
+    return h.digest('hex');
   }
 
   private fileOf(page: Page): string {

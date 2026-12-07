@@ -15,8 +15,8 @@ The reference is split in two:
 - **[Standard Markdown](./Standard%20Markdown.md)** — the everyday syntax:
   inline formatting, headings, lists, tables, code, math, links, footnotes.
 - **[NoteFlow features](./Features.md)** — what the builder adds on top:
-  callouts, link cards, mermaid diagrams, media, tabs and columns, components
-  and per-note widgets.
+  callouts, link cards, links by title, mermaid diagrams, media, tabs and
+  columns, components and per-note widgets.
 
 Both pages are built from this very tree, so the reference cannot drift from
 what the builder actually does.

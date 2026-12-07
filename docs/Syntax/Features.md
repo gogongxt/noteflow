@@ -81,6 +81,43 @@ the title fallback.
 [pandoc user's guide](https://pandoc.org/MANUAL.html){.link-preview}
 :::
 
+# Links by title
+
+A relative link breaks when a note moves or is renamed; a link by its title
+does not. `[[Note title]]` links to the public note with that `title` in its
+front matter, and `[[Note title|other text]]` links with other text:
+
+::: {.demo}
+````markdown
+- [[Standard Markdown]] and [[Content model|the content model]]
+- In a sentence: start with [[Getting Started]], then read [[Markdown syntax]].
+````
+- [[Standard Markdown]] and [[Content model|the content model]]
+- In a sentence: start with [[Getting Started]], then read [[Markdown syntax]].
+:::
+
+The match is exact, ignoring surrounding spaces, against the target's
+front-matter `title` (a note without one is known by its file name). The build
+fails closed: a title no public note carries, or one that several public notes
+share, aborts the build and names the file, the line and — for a shared title —
+every candidate. A private note is never a target: it does not resolve, it does
+not make a title ambiguous, and no failure names it.
+
+A link whose text is itself in brackets — `[[1\]](https://example.org)`, the
+shape reference lists are pasted in with — stays what plain Markdown makes of
+it. Pandoc cannot tell it from a title link, though, so a note holds one kind
+or the other: where such a link appears, every `[[Title]]` aborts the build.
+It is also why a title link takes a space before a parenthesis. Escape the
+inner bracket (`[\[1\]](…)`), and both kinds live on one note — this page
+links [\[1\]](#links-by-title) that way.
+
+The text after `|` is plain text, not Markdown. A `#heading` suffix is not
+supported — it reads as part of the title and fails; use a
+[path link](./Standard%20Markdown.md#links) for an anchor. Inside a pipe table,
+write the plain form: the escaped pipe `\|` leaves a stray `\` in the title, so
+the alias form cannot resolve there. A `[[link]]` counts like any other in the
+**Linked from** list of the page it points to.
+
 # Diagrams (Mermaid)
 
 A code block tagged `mermaid` becomes a vector diagram in place. It is

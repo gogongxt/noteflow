@@ -1,5 +1,5 @@
 // The interface between the build pipeline and the body HTML pass.
-import type { TocItem } from '../core/types.ts';
+import type { Page, TocItem } from '../core/types.ts';
 import type { UiStrings } from '../site/strings.ts';
 
 export interface BrokenLink {
@@ -7,6 +7,8 @@ export interface BrokenLink {
   msg: string;
   /** The heading of the section the broken element sits under, if any. */
   where?: string;
+  /** 1-based line in the source file, when the reference was found there. */
+  line?: number;
 }
 
 /** Argument to `assets.add`: what the author wrote, so a failure can name the
@@ -34,6 +36,14 @@ export interface PostprocessCtx {
   /** True when rel is inside (or is) a private subtree — pages and directories alike. */
   inPrivateSubtree?(rel: string): boolean;
   dirIndexHref?(relDir: string): string | null;
+  /** Public pages by trimmed title: what a `[[Title]]` link resolves against. */
+  pagesByTitle?: ReadonlyMap<string, readonly Page[]>;
+  /** False on a page converted without the title-link reader — one that has
+   *  `[[x]](url)`, a link whose text is in brackets (see `hasBracketLinks`). A
+   *  `[[` left in its prose is then reported, not shipped as plain text. */
+  titleLinks?: boolean;
+  /** The 1-based line of the source file holding `needle`, if it does. */
+  lineOf?(needle: string): number | undefined;
   onBroken?(b: BrokenLink): void;
   onWarn?(msg: string): void;
 }

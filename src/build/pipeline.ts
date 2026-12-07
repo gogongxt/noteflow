@@ -75,6 +75,15 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
     p.href = postHref(site, p.abbrlink);
     urlMap.set(p.relPath, p.href);
   }
+  // What `[[Title]]` resolves against. Public pages only, so a private note
+  // never resolves and never makes a title ambiguous.
+  const byTitle = new Map<string, Page[]>();
+  for (const p of pages) {
+    const key = nfc(p.title).trim();
+    const list = byTitle.get(key);
+    if (list) list.push(p);
+    else byTitle.set(key, [p]);
+  }
   const privateRel = new Set(privateItems.map((i) => i.relPath));
   const privatePrefixes = new Set(privateItems.map((i) => i.relPath + '/'));
   const isPrivatePage = (rel: string): boolean => privateRel.has(nfc(rel));
@@ -128,6 +137,8 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
       }),
       write: fix,
       contentRoot: realRoot,
+      // What `[[Title]]` pages are cached against (RenderCache.titles).
+      titles: JSON.stringify([...byTitle].map(([title, list]) => [title, list.map((p) => p.href)]).sort()),
     });
     const cursor = { next: 0 };
     await Promise.all(
@@ -145,6 +156,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
           inlineStyles,
           inlineScripts,
           pageByRel,
+          byTitle,
           isPrivatePage,
           inPrivateSubtree,
           allowPrivateAssets,
@@ -161,7 +173,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
   }
 
   if (broken.length) {
-    const lines = broken.slice(0, 20).map((b) => `  - ${b.relPath}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`);
+    const lines = broken.slice(0, 20).map((b) => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`);
     const more = broken.length > 20 ? `\n  … and ${broken.length - 20} more` : '';
     throw new BuildError(
       `Build failed: ${broken.length} broken reference(s)\n${lines.join('\n')}${more}\n` +

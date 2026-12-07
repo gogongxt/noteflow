@@ -1,7 +1,7 @@
 // The per-page conversion loop shared by every worker: pandoc, the body HTML
 // pass, and the render cache that lets an unchanged page skip both.
 import { BuildError, nfc } from '../core/util.ts';
-import { postprocess, resolveCover } from '../render/postprocess.ts';
+import { hasBracketLinks, postprocess, resolveCover } from '../render/postprocess.ts';
 import type { AssetRef, BrokenLink, PostprocessCtx } from '../render/postprocess-types.ts';
 import type { PinnedAsset, makeAssetNamer } from '../render/attachments.ts';
 import type { RenderCache, CachedRender } from './render-cache.ts';
@@ -25,6 +25,8 @@ export interface WorkerCtx {
   inlineStyles: Set<string>;
   inlineScripts: Set<string>;
   pageByRel: Map<string, Page>;
+  /** Public pages by trimmed title, for `[[Title]]` links. */
+  byTitle: ReadonlyMap<string, readonly Page[]>;
   isPrivatePage: (rel: string) => boolean;
   inPrivateSubtree: (rel: string) => boolean;
   allowPrivateAssets: boolean;
@@ -50,6 +52,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
       w.privateLeakWarns.push(...cached.privateWarns);
       for (const a of cached.assets) w.assets.restore(page.abbrlink, a);
     } else {
+      let titleLinks = true;
       let html: string;
       try {
         const res = await w.pandoc.convert(page.content);
@@ -58,6 +61,17 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
           continue;
         }
         html = res.html;
+        // `[[x]](url)`, a link whose text is in brackets, comes out of the
+        // title-link reader as a title link: the page is read again without it.
+        if (hasBracketLinks(html)) {
+          const plain = await w.pandoc.convert(page.content, { titleLinks: false });
+          if (plain.error || plain.html == null) {
+            w.broken.push({ relPath: sourceRel, msg: `pandoc conversion failed: ${plain.error}` });
+            continue;
+          }
+          titleLinks = false;
+          html = plain.html;
+        }
       } catch (err) {
         // Transport failure = the server is gone; fail with the single cause.
         pandocDead = `pandoc server failed while converting ${sourceRel}: ${(err as Error).message}`;
@@ -96,6 +110,12 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
         isPrivatePage: w.isPrivatePage,
         inPrivateSubtree: w.inPrivateSubtree,
         dirIndexHref: (dirRel: string): string | null => w.pageByRel.get(nfc(dirRel))?.href ?? null,
+        pagesByTitle: w.byTitle,
+        titleLinks,
+        lineOf: (needle: string): number | undefined => {
+          const at = page.raw.split('\n').findIndex((l) => l.includes(needle));
+          return at < 0 ? undefined : at + 1;
+        },
         onBroken: (b) => broken.push(b),
         onWarn: (m) => warnings.push(m),
       };

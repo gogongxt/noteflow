@@ -109,7 +109,9 @@ cover: https://example.com/share.png   # optional; the image of the page's link 
   `updated` shows a separate "updated" line when it differs from the date.
 - Links between pages use relative Markdown paths — `./other.md` for a leaf,
   `../section/index.md` or just `../section/` for a directory; the build rewrites
-  them to stable `/posts/<abbrlink>` URLs and fails on any broken one.
+  them to stable `/posts/<abbrlink>` URLs and fails on any broken one. A link
+  may also name its target by title, `[[Note title]]`, which survives a move —
+  see [Links by title](./Syntax/Features.md#links-by-title).
 - Every note page ends with a **Linked from** block naming the public notes
   whose text links to it, newest first (the rest behind a "more" toggle). Only
   links in a note's text count — the sidebar, subpage lists and breadcrumbs are

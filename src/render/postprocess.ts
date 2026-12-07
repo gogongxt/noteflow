@@ -14,7 +14,23 @@ import { normalizeCallout } from './callouts.ts';
 import { assertNoRawRefs, numberEquations, rewriteMathRefs } from './math.ts';
 import { ATTACHMENT_PATH, isOffsiteHref, markExternal } from './links.ts';
 import type { AssetRef, PostprocessCtx, PostprocessResult } from './postprocess-types.ts';
-import type { TocItem } from '../core/types.ts';
+import { sourceRelOf, type TocItem } from '../core/types.ts';
+
+/** True when pandoc's title-link reader took `[[x]](url)` — a link whose text
+ *  is in brackets — for a title link to `x\`, leaving the destination as text
+ *  right after it. The caller then converts the page without that reader
+ *  (`titleLinks: false`), under which it is an ordinary link. */
+export function hasBracketLinks(pandocHtml: string): boolean {
+  if (!pandocHtml.includes('class="wikilink"')) return false;
+  let found = false;
+  walk(parseFragment(pandocHtml) as unknown as P5Any, (node) => {
+    const siblings = node.parentNode?.childNodes;
+    if (found || !siblings || node.nodeName !== 'a' || !classesOf(node).includes('wikilink')) return;
+    const next = siblings[siblings.indexOf(node) + 1];
+    found = next?.nodeName === '#text' && !!next.value?.startsWith('(');
+  });
+  return found;
+}
 
 export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessResult {
   const t = ctx.strings ?? strings('en');
@@ -34,6 +50,10 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
 
   walk(root, (node) => {
     const name = node.nodeName;
+    if (name === '#text') {
+      if (ctx.titleLinks === false) titleLinkLeftAsText(node, ctx);
+      return;
+    }
     if (name === 'style' || name === 'iframe' || name === 'object' || name === 'embed') {
       // A <style> block is live CSS the page's CSP must hash. The guard runs on
       // the decoded text for the same reason as the attribute case below.
@@ -132,6 +152,24 @@ function broken(ctx: PostprocessCtx, msg: string, node: P5Any): void {
   reportBroken(ctx, msg, node);
 }
 
+/** Without the title-link reader a `[[Title]]` in the prose is text, not a link. */
+function titleLinkLeftAsText(node: P5Any, ctx: PostprocessCtx): void {
+  const value = node.value ?? '';
+  if (!value.includes('[[') || hasAncestor(node, (n) => n.nodeName === 'code' || n.nodeName === 'pre')) return;
+  for (let at = value.indexOf('[['); at >= 0; ) {
+    const end = value.indexOf(']]', at);
+    const shown = end < 0 ? `${value.slice(at, at + 40)}…` : value.slice(at, end + 2);
+    reportBroken(
+      ctx,
+      `wikilink ${shown} is not resolved: this note also has [[x]](url), which pandoc cannot tell from a title link followed by a parenthesis. ` +
+        'Escape the inner bracket of the bracketed link ([\\[x]](url)) or put a space before the parenthesis.',
+      node,
+      ctx.lineOf?.(value.slice(at)),
+    );
+    at = value.indexOf('[[', (end < 0 ? at : end) + 2);
+  }
+}
+
 /** Resolve an attachment through the context and report a failure like any
  *  other broken reference, instead of throwing an unlabelled error out of the
  *  worker (which would hide every other page's problems). */
@@ -167,6 +205,9 @@ function resolveIn(relDir: string, ref: string): string | null {
 }
 
 function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
+  // Before the href checks: a wikilink whose href the sanitizer dropped must
+  // still fail, not ship as a dead link.
+  if (classesOf(node).includes('wikilink')) return rewriteWikilink(node, ctx, toPage);
   const href = getAttr(node, 'href');
   if (!href || isExternal(href)) {
     // Any absolute URL that leaves the site opens a new tab, as do attachment
@@ -258,6 +299,33 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) =>
   } else {
     broken(ctx, `link target does not exist: ${pathPart}`, node);
   }
+}
+
+/** `[[Title]]` / `[[Title|text]]` (pandoc's `wikilink` class): the href is a
+ *  note's title, not a path. Public notes only — a private one never resolves,
+ *  never makes a title ambiguous, and is never named by a failure. */
+function rewriteWikilink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
+  const raw = getAttr(node, 'href');
+  const text = textOf(node);
+  // As written: the title alone, or with the text after the pipe.
+  const shown = raw === undefined ? `[[${text}]]` : text === raw ? `[[${raw}]]` : `[[${raw}|${text}]]`;
+  const line = ctx.lineOf?.(shown) ?? ctx.lineOf?.(shown.split('|')[0]);
+  const fail = (msg: string): void => reportBroken(ctx, `wikilink ${shown} ${msg}`, node, line);
+  if (raw === undefined) {
+    return fail('lost its title: a ":" in the first word, a leading "//" or an empty title reads as a URL, which the sanitizer drops');
+  }
+  if (!text.trim()) return fail('has no link text');
+  const found = ctx.pagesByTitle?.get(nfc(raw).trim()) ?? [];
+  if (found.length === 1) {
+    setAttr(node, 'href', found[0].href);
+    const rest = classesOf(node).filter((c) => c !== 'wikilink');
+    if (rest.length) setAttr(node, 'class', rest.join(' '));
+    else dropAttr(node, 'class');
+    toPage(found[0].href);
+    return;
+  }
+  if (!found.length) return fail('matches no public note');
+  fail(`is ambiguous between ${found.length} public notes: ${found.map((p) => sourceRelOf(p)).join(', ')}`);
 }
 
 /** The path of an absolute URL; '' when the URL does not parse. */
