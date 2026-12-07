@@ -13,7 +13,7 @@ import type { Crumb } from './sidebar.ts';
 import { tocMinimap, tocNav, tocRail } from './toc.ts';
 import { giscusComments } from './comments.ts';
 import { footer } from './footer.ts';
-import { parseSummary } from '../content/summary.ts';
+import { descriptionPlainText, isLongDescription, parseDescription } from '../content/description.ts';
 import { tagLink } from './tags.ts';
 import { fill, uiStringsScript } from './strings.ts';
 
@@ -27,7 +27,11 @@ function pager(t: SiteCtx['t'], prev: Page | null, next: Page | null): string {
 
 export function card(page: Page, heading = 'h2'): string {
   const date = fmtDate(page.date);
-  const fallback = page.description || (page.html ? firstParagraph(page.html, 90) : '');
+  const fallback = page.description
+    ? descriptionPlainText(page.description)
+    : page.html
+      ? firstParagraph(page.html, 90)
+      : '';
   const desc = fallback ? `<p class="card-desc">${esc(fallback)}</p>` : '';
   return (
     '<li class="card">\n' +
@@ -119,8 +123,8 @@ const ICON_SUMMARY_CHEVRON =
   '<svg class="icon i-chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">' +
   '<path d="M6.5 9 12 14.5 17.5 9"/></svg>';
 
-function summaryBlocks(summary: string): string {
-  return parseSummary(summary)
+function descriptionBlocks(text: string): string {
+  return parseDescription(text)
     .map((b) => {
       if (b.kind === 'p') return `<p>${esc(b.text)}</p>`;
       // Re-validate: the attribute must always be a plain integer.
@@ -130,19 +134,21 @@ function summaryBlocks(summary: string): string {
     .join('\n');
 }
 
-/** Collapsible abstract; native <details> keeps it keyboard-accessible. */
-function summaryCard(t: SiteCtx['t'], page: Page): string {
-  if (!page.summary) return '';
-  const body = summaryBlocks(page.summary);
+/** A description that is more than a one-line subtitle renders as a
+ *  collapsible abstract above the body; native <details> keeps it
+ *  keyboard-accessible. A single sentence stays in the card/meta only. */
+function descriptionCard(t: SiteCtx['t'], page: Page): string {
+  if (!page.description || !isLongDescription(page.description)) return '';
+  const body = descriptionBlocks(page.description);
   if (!body) return '';
   return (
-    '<details class="summary-card" open>\n' +
+    '<details class="description-card" open>\n' +
     '<summary>\n' +
     ICON_SUMMARY + '\n' +
-    `<span class="summary-card-label">${esc(t.summary)}</span>\n` +
+    `<span class="description-card-label">${esc(t.description)}</span>\n` +
     ICON_SUMMARY_CHEVRON + '\n' +
     '</summary>\n' +
-    '<div class="summary-card-body">\n' + body + '\n</div>\n' +
+    '<div class="description-card-body">\n' + body + '\n</div>\n' +
     '</details>\n'
   );
 }
@@ -170,7 +176,7 @@ export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
     '<div class="post-layout">\n' +
     '<div class="post-col">\n' +
     `<header class="post-header">\n${articleTitle(ctx, page)}${postMeta(page, ctx)}\n</header>\n` +
-    summaryCard(ctx.t, page) +
+    descriptionCard(ctx.t, page) +
     `<div class="post-body">\n${page.html}\n</div>\n` +
     childList(ctx.t, page.childPages) + '\n' +
     backlinksNav(ctx.t, page) + '\n' +

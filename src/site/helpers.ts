@@ -1,6 +1,7 @@
 // Shared HTML helpers for the page templates.
 import { datePart, decodeEntities, esc } from '../core/util.ts';
 import { basePathOf, siteUrlOf } from '../core/config.ts';
+import { descriptionPlainText } from '../content/description.ts';
 import type { Page, SidebarItem } from '../core/types.ts';
 import type { SiteCtx } from './layout.ts';
 import type { SiteConfig } from '../core/config.ts';
@@ -33,9 +34,19 @@ export function absImageUrl(site: SiteConfig | undefined, url: string): string {
   return /^https:\/\//i.test(url) ? url : absUrl(site, url);
 }
 
+/** The one-line description the meta tags and the feed carry: the first
+ *  block of the page's `description`, flattened and cut to `limit`, else the
+ *  body's first paragraph. */
 export function descriptionOf(page: Page, limit = 160): string {
-  if (page.description) return String(page.description).trim();
+  if (page.description) {
+    return truncate(descriptionPlainText(page.description), limit);
+  }
   return firstParagraph(page.html || '', limit);
+}
+
+function truncate(text: string, limit: number): string {
+  const chars = Array.from(text);
+  return chars.length > limit ? chars.slice(0, limit).join('') + '…' : text;
 }
 
 // `>` inside a quoted attribute does not close the tag.
@@ -53,8 +64,7 @@ export function firstParagraph(html: string, limit = 200): string {
   text = decodeEntities(text.replace(TAG, '').replace(/&nbsp;/g, ' '))
     .replace(/\s+/g, ' ')
     .trim();
-  const chars = Array.from(text);
-  return chars.length > limit ? chars.slice(0, limit).join('') + '…' : text;
+  return truncate(text, limit);
 }
 
 export function titleOf(page: Page | null | undefined): string {

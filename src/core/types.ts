@@ -6,7 +6,6 @@ export interface Frontmatter {
   date?: unknown;
   updated?: unknown;
   description?: unknown;
-  summary?: unknown;
   tags?: unknown;
   public?: unknown;
   abbrlink?: unknown;
@@ -21,7 +20,6 @@ export interface NodeState {
   date: string | null;
   tags: string[];
   description: string | null;
-  summary: string | null;
   updated: string | null;
   abbrlink: string | null;
   content: string;
@@ -44,9 +42,10 @@ interface PageBase {
   date: string | null;
   updated: string | null;
   tags: string[];
+  /** Raw frontmatter text: a one-line subtitle for cards and meta tags, or —
+   *  when it spans blocks or a list — an abstract the page renders above the
+   *  body. parseDescription (content/description.ts) owns the grammar. */
   description: string | null;
-  /** Raw frontmatter text; parseSummary (content/summary.ts) owns the block grammar. */
-  summary: string | null;
   html: string;
   toc: TocItem[];
   /** Only an explicit `comments: false` makes this false; otherwise it follows whether the site configured giscus. */

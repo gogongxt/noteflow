@@ -71,7 +71,7 @@ const EN = {
 
   subpages: 'Subpages',
   updated: 'Updated',
-  summary: 'Summary',
+  description: 'Abstract',
   editPage: 'Edit this page',
   moreTags: '{n} more',
   linkedFrom: 'Linked from',
@@ -203,7 +203,7 @@ const ZH_CN: UiStrings = {
 
   subpages: '子页面',
   updated: '更新于',
-  summary: '摘要',
+  description: '摘要',
   editPage: '编辑此页面',
   moreTags: '还有 {n} 个',
   linkedFrom: '反向链接',

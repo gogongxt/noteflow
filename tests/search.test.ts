@@ -15,7 +15,6 @@ function note(over: Partial<Page> & { relPath: string; title: string }): Page {
     updated: null,
     tags: [],
     description: null,
-    summary: null,
     html: '',
     toc: [],
     content: '',
@@ -102,12 +101,11 @@ test('index: the intro becomes its own entry, sections carry anchor URLs, duplic
   assert.equal(docs[1].h, '常用操作');
 });
 
-test('index: the Summary joins the lead entry text, ahead of the body lead', () => {
+test('index: the description joins the lead entry text, ahead of the body lead', () => {
   const p = note({
     relPath: '技术笔记/Docker',
     title: 'Docker 实践笔记',
-    description: '容器化相关的记录。',
-    summary: '本文讲容器编排。\n- 第一点\n- 第二点',
+    description: '容器化相关的记录。\n\n本文讲容器编排。\n- 第一点\n- 第二点',
     href: '/posts/abcd1234',
     html: '<p>导语正文</p>',
   });

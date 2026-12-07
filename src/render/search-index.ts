@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { parseFragment } from 'parse5';
 import { datePart } from '../core/util.ts';
 import { getAttr, type P5Any } from '../core/dom.ts';
-import { summaryPlainText } from '../content/summary.ts';
+import { descriptionPlainText } from '../content/description.ts';
 import { pinyinStream, pinyinInitials } from './pinyin.ts';
 import type { Page } from '../core/types.ts';
 
@@ -234,7 +234,7 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): { inde
 function keyOf(page: Page): string {
   return crypto
     .createHash('sha256')
-    .update(JSON.stringify([page.title, page.relPath, page.tags, page.date, page.href, page.description, page.summary, page.html]))
+    .update(JSON.stringify([page.title, page.relPath, page.tags, page.date, page.href, page.description, page.html]))
     .digest('hex');
 }
 
@@ -273,9 +273,8 @@ function docsOf(page: Page): SearchDoc[] {
     leadParts.push(sections.shift()!.text);
   }
 
-  const description = page.description ? norm(String(page.description)) : '';
-  const summary = page.summary ? summaryPlainText(page.summary) : '';
-  const leadText = norm([description, summary, ...leadParts].filter(Boolean).join(' '));
+  const description = page.description ? descriptionPlainText(page.description) : '';
+  const leadText = norm([description, ...leadParts].filter(Boolean).join(' '));
   const docs: SearchDoc[] = [
     {
       ...base,

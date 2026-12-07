@@ -157,7 +157,7 @@ test('lang builds: zh-CN shows the Chinese chrome, note text untouched; en stays
     '>Archives<', '>Tags<', '>RSS<', '>Search<', '>Subpages<', '>On this page<',
     '>Previous', '>Next', '>Updated ', 'Join the discussion', '>Comments<',
     'Skip to content', 'aria-label="Search notes"', 'Table of contents',
-    'class="summary-card-label">Summary<', ' — knowledge base and blog',
+    'class="description-card-label">Abstract<', ' — knowledge base and blog',
     '>Powered by ', '>By ', 'Powered by GitHub Discussions',
   ];
   for (const f of listHtml(zhOut)) {

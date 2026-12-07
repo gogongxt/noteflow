@@ -277,8 +277,7 @@ test("a page's search documents are kept under a hash of everything they are com
     { href: '/posts/b0000001' },
     { tags: ['k8s'] },
     { date: '2025-12-31' },
-    { description: 'Another lead.' },
-    { summary: '> quoted lead' },
+    { description: 'Another lead.\n\n- quoted lead' },
     { html: '<p>changed</p>' },
   ];
   for (const change of changes) {

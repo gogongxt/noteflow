@@ -118,7 +118,7 @@ test('feed bodies follow the base path; feedFullText: false leaves the feed as i
 test('an item’s full text is kept while the page, its address and the site are the same, and follows any change of them', () => {
   const HTML = '<p><a href="/noteflow/posts/abcd1234#part">in</a> <img src="/noteflow/assets/abcd1234/pic.png" alt=""></p>';
   const ctx = (html: string, url = SITE.url): SiteCtx =>
-    ({ site: { ...SITE, url, description: 'd' }, pages: [{ href: '/posts/abcd1234', title: 'T', date: '2026-01-02', html, description: null, summary: null } as Page], builtAt: new Date(0) }) as SiteCtx;
+    ({ site: { ...SITE, url, description: 'd' }, pages: [{ href: '/posts/abcd1234', title: 'T', date: '2026-01-02', html, description: null } as Page], builtAt: new Date(0) }) as SiteCtx;
   const dir = tmpDir('nf-feed-memo-');
   const open = (): DerivedCache => new DerivedCache({ dir, profile: ['feed'], version: 'v1', write: true });
 

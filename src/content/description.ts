@@ -1,8 +1,8 @@
-// The `summary` field is plain text, not Markdown: a blank line ends the block,
+// `description` is plain text, not Markdown: a blank line ends a block,
 // `- ` / `1. ` lines start lists, an unmarked line continues the item above.
-// The card and the search snippet share this parse.
+// Cards, the meta tags, the feed and the page's abstract all read it.
 
-type SummaryBlock =
+export type DescriptionBlock =
   | { kind: 'p'; text: string }
   | { kind: 'ul' | 'ol'; start: number; items: string[] };
 
@@ -16,10 +16,10 @@ function joinLines(a: string, b: string): string {
   return CJK.test(a.slice(-1)) || CJK.test(b.slice(0, 1)) ? a + b : `${a} ${b}`;
 }
 
-export function parseSummary(text: string): SummaryBlock[] {
-  const blocks: SummaryBlock[] = [];
+export function parseDescription(text: string): DescriptionBlock[] {
+  const blocks: DescriptionBlock[] = [];
   let para: string[] = [];
-  let list: SummaryBlock | null = null;
+  let list: DescriptionBlock | null = null;
   let afterBlank = false;
 
   const flush = (): void => {
@@ -64,11 +64,19 @@ export function parseSummary(text: string): SummaryBlock[] {
   return blocks;
 }
 
-/** One line for search: block structure flattened, list markers dropped. */
-export function summaryPlainText(text: string): string {
-  return parseSummary(text)
+/** One line for cards, meta tags and search: block structure flattened,
+ *  list markers dropped. */
+export function descriptionPlainText(text: string): string {
+  return parseDescription(text)
     .map((b) => (b.kind === 'p' ? b.text : b.items.join(' ')))
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** A description is more than a one-line subtitle when it spans several
+ *  blocks or any list: only then does the page render the abstract card. */
+export function isLongDescription(text: string): boolean {
+  const blocks = parseDescription(text);
+  return blocks.length > 1 || blocks.some((b) => b.kind !== 'p');
 }

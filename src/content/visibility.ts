@@ -103,8 +103,7 @@ export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
       title,
       date,
       tags: normalizeTags(data.tags),
-      description: data.description == null ? null : String(data.description),
-      summary: normalizeSummary(data.summary, label),
+      description: normalizeDescription(data.description, label),
       updated,
       abbrlink,
       content,
@@ -137,7 +136,6 @@ function collect(node: TreeNode, out: Page[]): void {
       updated: st.updated,
       tags: st.tags,
       description: st.description,
-      summary: st.summary,
       abbrlink: st.abbrlink ?? '',
       href: '',
       html: '',
@@ -216,13 +214,14 @@ function normalizeTags(tags: unknown): string[] {
   return arr.map((t) => nfc(String(t)).trim()).filter(Boolean);
 }
 
-/** Free text handed to parseSummary; numbers and dates are stringified so `summary: 42` / `2026-11-14` work. */
-function normalizeSummary(value: unknown, label: string): string | null {
+/** Free text handed to parseDescription; numbers and dates are stringified so
+ *  `description: 42` / `2026-11-14` work. */
+function normalizeDescription(value: unknown, label: string): string | null {
   if (value == null) return null;
   if (Array.isArray(value) || (typeof value === 'object' && !(value instanceof Date))) {
-    throw new BuildError(`${label}: frontmatter field summary must be a string, got ${JSON.stringify(value)}`);
+    throw new BuildError(`${label}: frontmatter field description must be a string, got ${JSON.stringify(value)}`);
   }
-  const raw = value instanceof Date ? asDate(value, 'summary', label) : String(value);
+  const raw = value instanceof Date ? asDate(value, 'description', label) : String(value);
   const text = nfc(raw).replace(/\r\n?/g, '\n').trim();
   return text || null;
 }
@@ -254,7 +253,7 @@ function normalizeUpdated(raw: string | null, data: Frontmatter, label: string):
 }
 
 function emptyState(): NodeState {
-  return { title: '', date: null, tags: [], description: null, summary: null, updated: null, abbrlink: null, content: '', raw: '', data: {} };
+  return { title: '', date: null, tags: [], description: null, updated: null, abbrlink: null, content: '', raw: '', data: {} };
 }
 
 export function buildSidebar(root: TreeNode, pageByRelPath: Map<string, Page>): SidebarItem[] {
