@@ -57,6 +57,8 @@ docker run --rm -p 8080:8080 \
   ghcr.io/gogongxt/noteflow:latest
 ```
 
+**Push access is code access.** Both files are JavaScript, and both run at every build — the notes-root copy included, on a mirror host too, next to its push key. Let only people you would trust to run code on that host push to the notes repository.
+
 Your `siteName`, copyright line and [footer options](https://gogongxt.github.io/noteflow/posts/5ec70f90#footer) go in the same file: the neutral config ships no `repoUrl`, so the header never points at this project's repository on your site, and the footer's backlinks are the linked © line and the "Powered by NoteFlow" credit (`footer.credit: false` removes the mark and that credit, leaving the © line as plain text unless you give it a `copyrightUrl`.)
 
 Setting `contentDir` there to anything but `notes` points the build elsewhere — though the notes-root copy cannot set `contentDir` (it was found by it); use the project-root copy for that. A `CONFIG=site.config.docs.mjs` profile replaces the whole stack instead — no local file is read then — so a profile's `siteName`, `url` and `contentDir` are yours to edit: mount the file, and point the notes mount at its `contentDir`.
