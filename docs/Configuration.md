@@ -129,7 +129,7 @@ The built URL is `{repoUrl}/_edit/{branch}/{path}` for Gitea — `/edit/…` on 
 
 # Git mirroring (`sync`)
 
-Edit your notes wherever you edit them, `git push`, and the site follows. A `sync` block configures the mirror daemon; on a serving host `./start.sh serve --sync` (the docker entrypoint passes the flag) arms it: it clones the repository on first start, polls `git ls-remote` every `intervalSec`, and when the branch tip has moved it fetches, hard-resets the content dir onto it and rebuilds. The flag is deliberate — the config block travels with the notes repository, and it alone must not turn every machine's preview into a resetting mirror; the container arms it only from the project-root copy (or a profile), so a notes-tree block cannot reset a bind mount.
+Edit your notes wherever you edit them, `git push`, and the site follows. A `sync` block configures the mirror daemon; on a serving host `./start.sh serve --sync --host 0.0.0.0` (the docker entrypoint passes both flags) arms it: it clones the repository on first start, polls `git ls-remote` every `intervalSec`, and when the branch tip has moved it fetches, hard-resets the content dir onto it and rebuilds. The flag is deliberate — the config block travels with the notes repository, and it alone must not turn every machine's preview into a resetting mirror; the container arms it only from the project-root copy (or a profile), so a notes-tree block cannot reset a bind mount.
 
 ```ts
 sync: {
@@ -188,10 +188,10 @@ The `sync` block itself must survive the reset it configures: keep it in the ser
 ## serve
 
 ```bash
-./start.sh serve [port] [--config <file>] [--root <dir>] [--port <n>] [--sync]
+./start.sh serve [port] [--config <file>] [--root <dir>] [--port <n>] [--host <addr>] [--sync]
 ```
 
-Serves an existing build with production's CSP and cache policy, minus `upgrade-insecure-requests` (this is plain http). The positional `port` is the shorthand for `--port`.
+Serves an existing build with production's CSP and cache policy, minus `upgrade-insecure-requests` (this is plain http). The positional `port` is the shorthand for `--port`. Only the machine itself can reach it: the preview listens on `127.0.0.1`, and answers nothing but `GET` and `HEAD`.
 
 | Flag | Meaning |
 | --- | --- |
@@ -199,6 +199,7 @@ Serves an existing build with production's CSP and cache policy, minus `upgrade-
 | `--content <dir>` | Content tree the config resolves against. |
 | `--root <dir>` | Directory to serve (default: `outDir`). |
 | `--port <n>` | Listen port (default: `PORT`, else 7060). |
+| `--host <addr>` | Interface to listen on (default: `127.0.0.1`). `0.0.0.0` reaches every interface — for other devices on the LAN, and for a serving host, which should keep a TLS proxy in front. |
 | `--sync` | Also run the config's [`sync`](#git-mirroring-sync) block as a mirror daemon; requires one. |
 
 ## watch

@@ -8,7 +8,8 @@
 #                           notes' frontmatter — commit them with the note)
 #   ./start.sh check        CI gate: writes dist/, but no abbrlinks, cache or
 #                           network; abbrlinks are computed on the fly
-#   ./start.sh serve        preview an existing dist/ (optional port: ./start.sh serve 7061)
+#   ./start.sh serve        preview an existing dist/ (optional port: ./start.sh serve 7061;
+#                           --host 0.0.0.0 to reach it from other devices)
 #                           serving hosts add --sync: with a sync block configured, the
 #                           mirror daemon — poll the notes remote, rebuild on change,
 #                           pin new notes' abbrlinks back

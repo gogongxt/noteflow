@@ -1,0 +1,210 @@
+// The server behind `serve.ts`: a built dist/ answered over plain http with
+// production's security headers and cache policy.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { decodeURIComponentSafe, realInside } from '../core/util.ts';
+import { basePathOf, type AppConfig } from '../core/config.ts';
+import { buildCsp, type CspHashes } from '../core/csp.ts';
+import { ATTACHMENT_TYPES } from '../render/attachments.ts';
+
+export interface StaticSite {
+  /** dist/ as it was given: the lexical escape check runs against it. */
+  root: string;
+  /** Where root really lives (it may be a symlink): the realpath check runs
+   *  against it, so a link inside dist/ cannot reach outside it. */
+  realRoot: string;
+  config: () => Promise<AppConfig>;
+  cspHashes: () => CspHashes;
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.pdf': 'application/pdf',
+};
+// Media types come from the build's own table: a new type must not be served
+// as octet-stream (Safari then refuses to play it). nginx mirrors the set.
+for (const [ext, mime] of Object.entries(ATTACHMENT_TYPES)) {
+  TYPES['.' + ext] = mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime;
+}
+
+function securityHeaders(csp: string): Record<string, string> {
+  return {
+    'Content-Security-Policy': csp,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  };
+}
+
+export const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+/** Mirrors deploy/nginx/noteflow.conf: content-addressed URLs (/static/,
+ *  assets/<abbrlink>/…) are immutable; everything else revalidates. */
+export function cacheControl(rel: string): string {
+  return rel.startsWith('static/') || rel.startsWith('assets/') ? IMMUTABLE : 'no-cache';
+}
+
+/** `bytes=a-b` / `bytes=a-` / `bytes=-n`; null for no (usable) range. A
+ *  multi-range request is answered with the whole file, which is legal. */
+export function rangeOf(header: string | undefined, size: number): { start: number; end: number } | null | 'invalid' {
+  const raw = String(header ?? '').trim();
+  if (raw.includes(',')) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(raw);
+  if (!m || (!m[1] && !m[2])) return null;
+  if (size === 0) return 'invalid';
+  if (!m[1]) {
+    const n = Number(m[2]);
+    return n === 0 ? 'invalid' : { start: Math.max(0, size - n), end: size - 1 };
+  }
+  const start = Number(m[1]);
+  const end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  return start > end || start >= size ? 'invalid' : { start, end };
+}
+
+const inBase = (pathname: string, base: string): boolean => !base || pathname === base || pathname.startsWith(base + '/');
+
+/** Legacy `/posts/<abbrlink>.html` → `/posts/<abbrlink>` (mirrors nginx). */
+export function legacyPostRedirect(url: string, base: string): string | null {
+  const { pathname, search } = new URL(url, 'http://localhost');
+  if (!inBase(pathname, base)) return null;
+  const m = pathname.slice(base.length).match(/^\/posts\/([^/]+)\.html$/);
+  if (!m) return null;
+  const seg = decodeURIComponentSafe(m[1]);
+  if (!/^[\w.-]+$/.test(seg) || seg.includes('..')) return null;
+  return `${base}/posts/${encodeURIComponent(seg)}${search}`;
+}
+
+/** Map a URL path to a file under root, honoring a directory's index.html. */
+export async function resolveFile(site: StaticSite, urlPath: string): Promise<string | null> {
+  const { root, realRoot } = site;
+  const decoded = decodeURIComponentSafe(urlPath);
+  if (decoded.includes('\0')) return null;
+  const abs = path.normalize(path.join(root, decoded));
+  if (abs !== root && !abs.startsWith(root + path.sep)) return null;
+  // The lexical check above cannot see where a symlink lands.
+  const real = await fsp.realpath(abs).catch(() => null);
+  if (!real || !realInside(realRoot, real)) return null;
+  const st = await fsp.stat(real).catch(() => null);
+  if (!st) return null;
+  if (st.isDirectory()) {
+    const idx = path.join(real, 'index.html');
+    const ist = await fsp.stat(idx).catch(() => null);
+    return ist?.isFile() ? idx : null;
+  }
+  return st.isFile() ? real : null;
+}
+
+function plain(res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', ...headers });
+  res.end(body);
+}
+
+export async function respond(req: IncomingMessage, res: ServerResponse, site: StaticSite): Promise<void> {
+  const cfg = await site.config();
+  const base = basePathOf(cfg.url);
+  const security = (): Record<string, string> => securityHeaders(buildCsp(site.cspHashes(), cfg));
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    req.resume();
+    plain(res, 405, '405 Method Not Allowed', { ...security(), Allow: 'GET, HEAD' });
+    return;
+  }
+
+  // URL space carries the base path, dist/ does not — like on the real host.
+  const url = new URL(req.url || '/', 'http://localhost');
+  const redirect = legacyPostRedirect(url.href, base);
+  if (redirect) {
+    res.writeHead(301, { Location: redirect });
+    res.end();
+    return;
+  }
+  if (base && (url.pathname === '/' || url.pathname === base)) {
+    res.writeHead(301, { Location: base + '/' + url.search });
+    res.end();
+    return;
+  }
+  if (!inBase(url.pathname, base)) {
+    plain(res, 404, '404 (this site is served under ' + base + '/)');
+    return;
+  }
+  const rawPath = url.pathname.slice(base.length) || '/';
+
+  // Like nginx's try_files; never 301 to a trailing slash (see csp.ts).
+  const file = await resolveFile(site, rawPath);
+  if (!file) {
+    const notFound = path.join(site.root, '404.html');
+    if (!fs.existsSync(notFound)) {
+      plain(res, 404, '404');
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...security() });
+    res.end(await fsp.readFile(notFound));
+    return;
+  }
+
+  const rel = path.relative(site.realRoot, file).split(path.sep).join('/');
+  const { size, mtimeMs } = await fsp.stat(file);
+  const cache = cacheControl(rel);
+  // Hashed from metadata: a video is never read to answer a HEAD or a 304.
+  const etag = `"${crypto.createHash('sha256').update(`${rel}:${size}:${mtimeMs}`).digest('base64url').slice(0, 27)}"`;
+  const headers: Record<string, string | number> = {
+    'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    ETag: etag,
+    'Cache-Control': cache,
+    'Accept-Ranges': 'bytes',
+    ...security(),
+  };
+  if (cache !== IMMUTABLE && req.headers['if-none-match'] === etag) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+
+  const range = rangeOf(req.headers.range, size);
+  if (range === 'invalid') {
+    res.writeHead(416, { ...headers, 'Content-Range': `bytes */${size}` });
+    res.end();
+    return;
+  }
+  const body = range
+    ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}`, 'Content-Length': String(range.end - range.start + 1) }
+    : { 'Content-Length': String(size) };
+  res.writeHead(range ? 206 : 200, { ...headers, ...body });
+  if (req.method === 'HEAD' || size === 0) {
+    res.end();
+    return;
+  }
+  const stream = range ? fs.createReadStream(file, { start: range.start, end: range.end }) : fs.createReadStream(file);
+  stream.on('error', () => res.destroy());
+  res.on('close', () => stream.destroy());
+  stream.pipe(res);
+}
+
+/** A failed request costs that request only: a client that disconnects or a
+ *  build that swaps files mid-request never takes the server down. */
+export function createStaticServer(site: StaticSite): Server {
+  const server = createServer(async (req, res) => {
+    try {
+      await respond(req, res, site);
+    } catch {
+      try {
+        if (!res.headersSent) plain(res, 500, '500');
+      } catch {
+        /* the socket is already gone */
+      }
+    }
+  });
+  server.on('clientError', (_err, socket) => socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'));
+  return server;
+}

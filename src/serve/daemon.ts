@@ -1,0 +1,122 @@
+// The mirror daemon of `serve.ts --sync`: poll the notes remote, build into
+// the served root when its tip moves, pin new notes' abbrlinks back.
+import fs from 'node:fs';
+import path from 'node:path';
+import type { SyncConfig } from '../core/config.ts';
+import { GitSync } from '../sync/git.ts';
+import { pushAbbrlinkPins } from '../sync/pins.ts';
+import { BuildRunner, runBuildChild } from '../build/runner.ts';
+
+export interface SyncDaemonOptions {
+  sync: SyncConfig;
+  repoRoot: string;
+  /** The build child's argv; --out and --manifest are added here. */
+  buildArgs: string[];
+  outDir: string;
+  manifestFile: string;
+  contentDir: string;
+}
+
+// Startup: clone if needed, sync once, build when anything moved or there is
+// no dist yet. A startup failure degrades to serving the existing dist; with
+// none there is nothing to serve, and this resolves false. Afterwards: poll;
+// a failure backs off and repeats its message only on change.
+export async function startSyncDaemon(o: SyncDaemonOptions): Promise<boolean> {
+  const { sync } = o;
+  const branch = sync.branch ?? 'master';
+  const log = (msg: string): void => console.log(`\x1b[2m[${new Date().toLocaleTimeString()}]\x1b[0m ${msg}`);
+  const sha = (s: string): string => s.slice(0, 8);
+
+  const buildArgs = [...o.buildArgs, '--out', o.outDir, '--manifest', o.manifestFile];
+  const git = new GitSync({ dir: o.contentDir, remote: sync.remote, branch, proxy: sync.proxy });
+  const pins = { sync: git, manifestFile: o.manifestFile, contentDir: o.contentDir, log };
+  const hasDist = (): boolean => fs.existsSync(path.join(o.outDir, 'build-info.json'));
+
+  let pinning = false;
+  let pinsPaused = false;
+  const pinAfterBuild = (): void => {
+    if (pinning || pinsPaused) return;
+    pinning = true;
+    pushAbbrlinkPins(pins)
+      .then((retry) => {
+        if (retry) runner.request();
+      })
+      .catch((err) => {
+        // A hard push failure (permissions, protected branch) leaves the pins
+        // unpushed; retrying every build would only churn — wait for the
+        // remote content to move again.
+        pinsPaused = true;
+        console.error(`[sync] pin push failed; pinning paused until the next content change: ${err instanceof Error ? err.message : err}`);
+      })
+      .finally(() => {
+        pinning = false;
+      });
+  };
+  const runner = new BuildRunner({
+    args: buildArgs,
+    cwd: o.repoRoot,
+    events: {
+      start: () => log('Rebuilding…'),
+      exit: (code, ms) => {
+        if (code === 0) {
+          log(`Build OK (${ms}ms)`);
+          pinAfterBuild();
+        } else {
+          console.error(`[sync] build FAILED (exit ${code}); still serving the previous dist — the next push retries`);
+        }
+      },
+    },
+  });
+
+  let fails = 0;
+  let lastError = '';
+  const tick = async (): Promise<void> => {
+    if (!runner.busy && !pinning) {
+      try {
+        // A no-op once cloned; it lets the poll recover from a first clone
+        // that failed while an old dist served.
+        await git.ensureCloned();
+        const res = await git.sync();
+        fails = 0;
+        lastError = '';
+        if (res.changed) {
+          pinsPaused = false;
+          log(`sync: ${branch} → ${sha(res.sha)}, rebuilding`);
+          runner.request();
+        }
+      } catch (err) {
+        fails++;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg !== lastError) {
+          lastError = msg;
+          console.error(`[sync] ${msg}`);
+        }
+      }
+    }
+    setTimeout(tick, (fails ? intervalMs * Math.min(fails, 5) : intervalMs)).unref();
+  };
+  const intervalMs = (sync.intervalSec ?? 15) * 1000;
+
+  try {
+    const cloned = await git.ensureCloned();
+    const res = await git.sync();
+    if (!cloned && !res.changed && hasDist()) {
+      log(`sync: up to date, ${branch}@${sha(res.sha)}`);
+    } else {
+      log(cloned ? 'sync: cloned; building…' : `sync: ${branch} → ${sha(res.sha)}; building…`);
+      if ((await runBuildChild({ args: buildArgs, cwd: o.repoRoot })) !== 0) {
+        throw new Error('the initial build failed (see its output above)');
+      }
+      if (await pushAbbrlinkPins(pins)) runner.request();
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!hasDist()) {
+      console.error(`✗ sync startup failed and there is no dist to serve: ${msg}`);
+      return false;
+    }
+    console.error(`[sync] startup failed, serving the existing dist: ${msg}`);
+  }
+  setTimeout(tick, intervalMs).unref();
+  return true;
+}

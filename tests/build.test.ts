@@ -1734,9 +1734,9 @@ test('CSP: one builder, identical across serve / gen-nginx / checked-in snippet'
   assert.ok(gen.includes(`Content-Security-Policy "${prod}"`), 'gen-nginx CSP drifted from src/core/csp.ts');
   assert.equal(buildCsp(hashes, cfg), prod.replace(/; upgrade-insecure-requests$/, ''),
     'preview and production CSP must differ only by upgrade-insecure-requests');
-  // serve.ts must go through the same builder (grep: importing it boots a server).
-  const serve = fs.readFileSync(path.join(REPO, 'src/cli/serve.ts'), 'utf8');
-  assert.ok(serve.includes('buildCsp('), 'serve.ts must build its CSP via src/core/csp.ts');
+  // The preview must send the same two tables (grep: the CLI boots a server on import).
+  const serve = fs.readFileSync(path.join(REPO, 'src/serve/static.ts'), 'utf8');
+  assert.ok(serve.includes('buildCsp('), 'the preview must build its CSP via src/core/csp.ts');
   // The checked-in snippet must be current. It is generated from a build of
   // this repo's own fixture content, so the theme's inline-script hashes are
   // reproducible here and compared exactly; style hashes are content-derived

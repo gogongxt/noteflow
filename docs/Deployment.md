@@ -46,7 +46,7 @@ docker run -d -p 127.0.0.1:8080:8080 \
 
 On first start the container clones the notes repository into `/app/notes` (give it a volume so the clone survives restarts) and builds; afterwards it polls the remote and rebuilds whenever the branch tip moves. The ssh key must be readable inside the container and needs **push** access — after each successful build the container commits the frontmatter it wrote into new notes (an abbrlink, plus a build-day date when the note had none; exactly those files, nothing else) and pushes the commit back, so notes created in the gitea web UI or on a machine without noteflow get pinned and dated too. The first contact with your git host accepts its host key (`GIT_SSH_COMMAND` is overridable for your own ssh setup). The reset onto the remote tip is unconditional — hand edits on the mirror are simply discarded, so edit notes where you edit them; a failed poll or failed build keeps the previous site up.
 
-Without docker the same daemon is  `sync.proxy` setting routes git through an http proxy when the remote (a GitHub repository, say) sits behind a network restriction.
+Without docker the same daemon is `./start.sh serve --sync --host 0.0.0.0` on the serving host — without `--host` the preview listens on loopback only; a `sync.proxy` setting routes git through an http proxy when the remote (a GitHub repository, say) sits behind a network restriction.
 
 **Use your own config.** The image carries the neutral `site.config.mjs`. Your personal values go in `site.config.local.mjs` — the same plain-JavaScript shape, so copying the template is a working start — at the project root, or in the mounted notes directory (it travels with the notes). The project root wins if both exist. Mount the root one directly:
 

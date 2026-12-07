@@ -54,7 +54,7 @@ const HELP: Record<string, HelpSpec> = {
     ],
   },
   serve: {
-    usage: './start.sh serve [port] [--config <file>] [--root <dir>] [--port <n>] [flags]',
+    usage: './start.sh serve [port] [--config <file>] [--root <dir>] [--port <n>] [--host <addr>] [flags]',
     summary: "Preview an existing build with production's CSP and cache policy (minus upgrade-insecure-requests).",
     sections: [
       {
@@ -64,6 +64,7 @@ const HELP: Record<string, HelpSpec> = {
           ['--content <dir>', 'content tree the config resolves against'],
           ['--root <dir>', 'directory to serve (default: outDir)'],
           ['--port <n>', 'listen port (default: PORT, else 7060)'],
+          ['--host <addr>', 'interface to listen on (default: 127.0.0.1; a container passes 0.0.0.0)'],
           ['--sync', "also run the config's sync block as a mirror daemon (requires one)"],
         ],
       },

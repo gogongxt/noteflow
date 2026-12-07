@@ -49,11 +49,11 @@ if [ "$sync" = 0 ]; then
   status=$?
   set -e
   [ "$status" -ne 0 ] && exit "$status"
-  exec node src/cli/serve.ts --root dist --port "${PORT:-8080}" $config_args
+  exec node src/cli/serve.ts --root dist --host 0.0.0.0 --port "${PORT:-8080}" $config_args
 fi
 
 # Sync mode: an absent content dir is the clone target; --sync arms the mirror.
 serve_content_args=""
 [ -n "${CONTENT_DIR:-}" ] && serve_content_args="--content $CONTENT_DIR"
 echo "==> Serving on :${PORT:-8080}, syncing the notes from their remote"
-exec node src/cli/serve.ts --root dist --port "${PORT:-8080}" --sync $serve_content_args $config_args
+exec node src/cli/serve.ts --root dist --host 0.0.0.0 --port "${PORT:-8080}" --sync $serve_content_args $config_args
