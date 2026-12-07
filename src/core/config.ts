@@ -82,11 +82,11 @@ export interface FooterConfig {
 }
 
 /** Selectable mermaid themes; each has a real dark twin. */
-export const MERMAID_THEMES = ['default', 'redux', 'redux-color', 'neo'] as const;
+export const MERMAID_THEMES = ['redux-color', 'redux', 'neo', 'default'] as const;
 export type MermaidTheme = (typeof MERMAID_THEMES)[number];
 
 export interface MermaidConfig {
-  /** Light-mode theme; the build pairs it with its dark twin. Default 'default'. */
+  /** Light-mode theme; the build pairs it with its dark twin. Default 'redux-color'. */
   theme?: MermaidTheme;
   /** CSS-colour overrides applied to both modes. */
   themeVariables?: Record<string, string>;

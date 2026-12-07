@@ -124,20 +124,57 @@ A code block tagged `mermaid` becomes a vector diagram in place. It is
 pre-rendered to SVG at build time (the page loads no charting script), so it is
 visible on first paint, zoomable, and follows the light and dark themes.
 
+The default theme (`redux-color`) paints each node with a colour from its
+categorical palette; `classDef` classes tint them further.
+
 ::: {.demo}
 ````markdown
 ```mermaid
 flowchart LR
-  A[Request] --> B{Cache hit?}
-  B -->|Yes| C[Return]
-  B -->|No| D[Fetch origin]
+  subgraph edge [Edge]
+    LB[Load balancer]
+  end
+  subgraph app [Application]
+    GW[API gateway] --> AUTH{Authenticated?}
+    AUTH -->|no| DENY[401]
+    AUTH -->|yes| CACHE{Cache hit?}
+    CACHE -->|yes| HIT[Return cached]
+    CACHE -->|no| SVC[Service]
+  end
+  DB[(Primary DB)] --> REPL[(Replica)]
+  SVC --> DB
+  SVC -->|miss| ORIGIN[Fetch origin]
+  LB --> GW
+  ORIGIN -.warms.-> CACHE
+  HIT --> RESP[Response]
+  classDef deny fill:#FB7185,stroke:#E11D48,color:#fff
+  classDef hit fill:#38BDF8,stroke:#0284C7,color:#fff
+  class DENY deny
+  class CACHE,HIT,RESP hit
 ```
 ````
 ```mermaid
 flowchart LR
-  A[Request] --> B{Cache hit?}
-  B -->|Yes| C[Return]
-  B -->|No| D[Fetch origin]
+  subgraph edge [Edge]
+    LB[Load balancer]
+  end
+  subgraph app [Application]
+    GW[API gateway] --> AUTH{Authenticated?}
+    AUTH -->|no| DENY[401]
+    AUTH -->|yes| CACHE{Cache hit?}
+    CACHE -->|yes| HIT[Return cached]
+    CACHE -->|no| SVC[Service]
+  end
+  DB[(Primary DB)] --> REPL[(Replica)]
+  SVC --> DB
+  SVC -->|miss| ORIGIN[Fetch origin]
+  LB --> GW
+  ORIGIN -.warms.-> CACHE
+  HIT --> RESP[Response]
+  classDef deny fill:#FB7185,stroke:#E11D48,color:#fff
+  classDef hit fill:#38BDF8,stroke:#0284C7,color:#fff
+  class DENY deny
+  class CACHE,HIT,RESP hit
 ```
 :::
 

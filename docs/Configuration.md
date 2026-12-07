@@ -47,19 +47,19 @@ comment at the top of the template gives editors autocomplete; `npx tsc
 
 # Diagram theme
 
-Mermaid diagrams pick one of the packages' built-in themes. The build renders both modes, so a light theme is paired with its dark twin automatically — pick one name and both follow:
+Mermaid diagrams pick one of the packages' built-in themes; the default is `redux-color`, so diagrams are colour-coded without any configuration. The build renders both modes, so a light theme is paired with its dark twin automatically — pick one name and both follow:
 
 ```ts
 mermaid: {
-  theme: 'redux-color',                       // default | redux-color | redux | neo
+  theme: 'redux-color',                        // redux-color (default) | redux | neo | default
   themeVariables: { primaryColor: '#ECECFE' }, // optional CSS-colour overrides, both modes
 },
 ```
 
 | `theme` | Look |
 | --- | --- |
-| `default` | mermaid's stock purple/slate theme (the build's default). |
-| `redux-color` | mermaid.ai's own palette: each cluster, entity and participant gets a colour from a categorical set. |
+| `redux-color` | mermaid.ai's own palette: each cluster, entity and participant gets a colour from a categorical set (the build's default). |
+| `default` | mermaid's stock purple/slate theme. |
 | `redux` | The same palette, without the per-element colouring. |
 | `neo` | The neo shape language with gradient borders. |
 

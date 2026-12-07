@@ -23,7 +23,10 @@ const DARK_TWIN: Record<MermaidTheme, string> = {
   neo: 'neo-dark',
 };
 
-export function renderTheme(fontFamily: string, theme: MermaidTheme = 'default', vars: Record<string, string> = {}) {
+/** The theme a config with no `mermaid.theme` gets. */
+export const DEFAULT_THEME: MermaidTheme = 'redux-color';
+
+export function renderTheme(fontFamily: string, theme: MermaidTheme = DEFAULT_THEME, vars: Record<string, string> = {}) {
   const shared = { ...vars, fontFamily, fontSize: '16px' };
   return {
     // The redux presets are drawn for the neo look; classic would stretch
@@ -326,7 +329,7 @@ export function diagramHash(block: MermaidBlock, version: string, fontStack = SY
   h.update('\0');
   h.update(block.source);
   h.update('\0');
-  h.update(JSON.stringify(renderTheme(fontStack, mermaid.theme ?? 'default', mermaid.themeVariables)));
+  h.update(JSON.stringify(renderTheme(fontStack, mermaid.theme ?? DEFAULT_THEME, mermaid.themeVariables)));
   h.update('\0');
   h.update(fontStack);
   h.update('\0');
@@ -431,7 +434,7 @@ export class PlaywrightMermaidRenderer {
     this.executablePath = executablePath ?? process.env.MERMAID_CHROMIUM ?? null;
     this.face = themeFontFace(this.fontsDir);
     this.fontStack = this.face ? `"${this.face.family}", ${SYSTEM_FONT_STACK}` : SYSTEM_FONT_STACK;
-    this.themes = renderTheme(this.fontStack, mermaid.theme ?? 'default', mermaid.themeVariables ?? {});
+    this.themes = renderTheme(this.fontStack, mermaid.theme ?? DEFAULT_THEME, mermaid.themeVariables ?? {});
     this.pageColors = pageColorsOf(themeDir);
   }
 

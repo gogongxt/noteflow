@@ -29,9 +29,9 @@ export default {
   postPattern: '/posts/{abbrlink}',
   pageSize: { home: 20, feed: 20 },
 
-  // Diagram theme: default (bundled) or redux-color (mermaid.ai's palette).
+  // Diagram theme: 'redux-color' (default), 'redux', 'neo' or mermaid's stock 'default'.
   // See docs/Configuration.md; the dark mode is derived from the same choice.
-  // mermaid: { theme: 'redux-color' },
+  // mermaid: { theme: 'neo' },
 
   // Optional: a header GitHub icon linking to your repository. Remove to hide.
   // repoUrl: 'https://github.com/you/your-notes',
