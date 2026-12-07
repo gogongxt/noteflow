@@ -242,11 +242,15 @@ suite('the build', () => {
 
 
 let clock = Date.now();
-/** Rewrite with an mtime no earlier rewrite used: the feed keys on mtime alone. */
+/** Rewrite with an mtime no earlier rewrite used: the feed keys on mtime alone.
+ *  Pass Date objects (ms), not a raw number: `utimesSync` reads a number as
+ *  seconds, and an out-of-range value (year ~58,000) is clamped by ext4 on CI,
+ *  giving every rewrite the same mtime. */
 function rewrite(file: string, body: string): void {
   clock += 60_000;
   fs.writeFileSync(file, body);
-  fs.utimesSync(file, clock, clock);
+  const when = new Date(clock);
+  fs.utimesSync(file, when, when);
 }
 
 suite('the preview server', () => {

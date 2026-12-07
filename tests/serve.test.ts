@@ -34,11 +34,15 @@ async function freePort(): Promise<number> {
 
 let clock = Date.now();
 /** Rewrite a file with an mtime no earlier rewrite used: two writes can land
- *  in the same clock tick, and the feeds key on mtime alone. */
+ *  in the same clock tick, and the feeds key on mtime alone. `utimesSync` takes
+ *  a number in seconds, so pass Date objects (ms) rather than a raw clock: an
+ *  out-of-range value is clamped by the filesystem (ext4 on CI) and every
+ *  rewrite would share one mtime. */
 function rewrite(file: string, content: string): void {
   clock += 60_000;
   fs.writeFileSync(file, content);
-  fs.utimesSync(file, clock, clock);
+  const when = new Date(clock);
+  fs.utimesSync(file, when, when);
 }
 
 test('rangeOf: the forms a <video> seeks with, and what is refused', () => {
