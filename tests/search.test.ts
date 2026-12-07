@@ -338,6 +338,12 @@ test('index: hanzi titles and headings gain pinyin fields; Latin-only text gains
   const d = indexDocs([latin])[0];
   assert.equal(d.y, undefined, 'a Latin title needs no pinyin field');
   assert.equal(d.b, undefined);
+
+  // The page's lead prose (the intro before the first heading) rides the body
+  // file's pinyin too, and expand() reattaches it to the lead document.
+  const lead = note({ relPath: 'ai/lead', title: 'Lead', href: '/posts/cccc0003', html: '<p>梯度调度策略</p><h2 id="s">标题</h2><p>x</p>' });
+  const { index, body } = buildSearchIndex([lead]);
+  assert.match(expand(index, body)[0].b ?? '', /TiDuDiaoDu/, 'the lead document carries its body pinyin');
 });
 
 test('pinyin streams mark syllables: a polyphonic character carries its alternate reading', () => {

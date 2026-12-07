@@ -183,9 +183,14 @@ export function expand(index: SearchIndex, body: SearchBody | null): SearchDoc[]
       i: d.i,
       s: d.s,
       x: d.u ? body?.text[i] ?? "" : body?.lead[d.p] ?? "",
-      b: d.u ? body?.pinyin[i] : undefined,
+      b: body?.pinyin[i],
     } as SearchDoc;
   });
+}
+
+/** expand() + prepare(), for the whole index in one pass. */
+function prepareAll(index: SearchIndex, body: SearchBody | null): Prepared[] {
+  return expand(index, body).map((doc, i) => prepare(doc, i));
 }
 
 function ensureLoaded(): Promise<void> {
@@ -203,7 +208,7 @@ function ensureLoaded(): Promise<void> {
     })
     .then((index) => {
       core = index;
-      prepared = expand(index, null).map((doc, i) => prepare(doc, i));
+      prepared = prepareAll(index, null);
       loadFailed = false;
     })
     .catch(() => {
@@ -231,7 +236,7 @@ function ensureBodies(): Promise<void> {
       return res.json() as Promise<SearchBody>;
     })
     .then((body) => {
-      prepared = expand(core!, body).map((doc, i) => prepare(doc, i));
+      prepared = prepareAll(core!, body);
       bodiesIn = true;
       if (lastQuery) runSearch(lastQuery);
     })
@@ -716,8 +721,15 @@ function messageBox(title: string, note: string, retry: boolean): HTMLElement {
     btn.className = "btn";
     btn.textContent = t().retry;
     btn.addEventListener("click", () => {
+      // loadFailed cleared, so ensureLoaded() fetches the index again.
       loading = null;
-      runSearch(input?.value || "");
+      loadFailed = false;
+      renderMessage(t().loadingIndex, "", false);
+      void ensureLoaded().then(() => {
+        if (!dialog?.open) return;
+        if (loadFailed) renderMessage(t().searchFailed, t().searchFailedNote, true);
+        else runSearch(input?.value || "");
+      });
     });
     box.append(btn);
   }

@@ -218,6 +218,9 @@ export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): { inde
       u: own[0].u, t: own[0].t, f: own[0].f, p: dirsOf(page), g: own[0].g, d: own[0].d, y: own[0].y, i: own[0].i,
     }) - 1;
     body.lead[pi] = own[0].x;
+    // The lead doc (own[0], h: '') lands at index.docs.length; its body pinyin
+    // rides the body file like every section's.
+    if (own[0].b) body.pinyin[index.docs.length] = own[0].b;
     own.forEach((d, s) => {
       index.docs.push({ p: pi, u: d.u.slice(own[0].u.length), h: d.h, i: d.i, s: d.s });
       if (s > 0) {
