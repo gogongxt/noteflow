@@ -187,8 +187,9 @@ port_pids() {
 }
 
 # A stale preview from a previous run is the usual cause of a port clash. Kill
-# it only when it really is this project's serve.ts: never anything else that
-# happens to hold the port.
+# it only when it really is this project's preview: never anything else that
+# happens to hold the port, and never the sync daemon — stopping that takes a
+# site offline.
 free_port() {
   local pids cmd pid
   pids="$(port_pids)"
@@ -196,14 +197,12 @@ free_port() {
 
   for pid in $pids; do
     cmd="$(ps -o args= -p "$pid" 2>/dev/null || true)"
+    # `npm run serve` starts it without --root; both forms are ours.
     case "$cmd" in
-      # `npm run serve` starts it without --root; both forms are ours.
-      *src/cli/serve.ts*) ;;
-      *)
-        printf '%s  !%s port %s is held by an unrelated process (pid %s): %s\n' "$RED" "$RESET" "$PORT" "$pid" "${cmd:-unknown}" >&2
-        die "refusing to kill it; stop it yourself or pick another port: ./start.sh serve 7061"
-        ;;
+      *src/cli/serve.ts*) [[ "$cmd" == *--sync* ]] || continue ;;
     esac
+    printf '%s  !%s port %s is held by another process (pid %s): %s\n' "$RED" "$RESET" "$PORT" "$pid" "${cmd:-unknown}" >&2
+    die "refusing to kill it; stop it yourself or pick another port: ./start.sh serve 7061"
   done
 
   # Word splitting is intended: $pids is a newline-separated PID list.

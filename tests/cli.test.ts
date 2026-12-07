@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { cleanupTmpDirs, tmpDir } from './helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -56,6 +56,72 @@ test('./start.sh new scaffolds into a temp content tree', () => {
   assert.match(text, /date: 2026-01-02/);
   assert.match(text, /abbrlink: "[0-9a-f]{8}"/);
   assert.ok(!text.includes('public:'), 'published by default');
+});
+
+// free_port, lifted verbatim from start.sh with the helpers it prints through.
+const FREE_PORT = [
+  'set -euo pipefail',
+  "RED=''; GREEN=''; RESET=''; BLUE=''; DIM=''",
+  ...fs.readFileSync(path.join(REPO, 'start.sh'), 'utf8').match(/^(?:info|ok|die)\(\) +\{.*|^(?:port_pids|free_port)\(\) \{[\s\S]*?^\}/gm)!,
+  'PORT="$1"',
+  'free_port',
+].join('\n');
+
+/** A loopback listener whose command line ends with `argvTail`. */
+async function holdPort(argvTail: string[]): Promise<Holder> {
+  const script = "require('node:http').createServer().listen(0, '127.0.0.1', function () { console.log(this.address().port) })";
+  const child = spawn(process.execPath, ['-e', script, '--', ...argvTail], { cwd: REPO, stdio: ['ignore', 'pipe', 'inherit'] });
+  const port = await new Promise<number>((resolve, reject) => {
+    let out = '';
+    child.stdout!.on('data', (chunk: Buffer) => {
+      out += chunk;
+      if (/^\d+\n/.test(out)) resolve(Number(out));
+    });
+    child.on('exit', (code) => reject(new Error(`the holder exited early (${code}): ${out}`)));
+  });
+  return { child, port };
+}
+interface Holder {
+  child: ChildProcess;
+  port: number;
+}
+// exit events cannot be delivered while spawnSync blocks, so let them land first
+const alive = async ({ child }: Holder): Promise<boolean> => {
+  for (let i = 0; i < 50 && child.exitCode === null && child.signalCode === null; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return child.exitCode === null && child.signalCode === null;
+};
+
+test('serve and watch free their port from a stale preview, never from the sync daemon or a stranger', async (t) => {
+  const has = (cmd: string, flag: string): boolean => spawnSync(cmd, [flag]).error === undefined;
+  if (!has('ss', '-V') && !has('lsof', '-v')) return t.skip('needs ss or lsof to see who holds a port');
+  const run = (port: number) => spawnSync('bash', ['-c', FREE_PORT, 'free-port', String(port)], { encoding: 'utf8' });
+  const holders: Holder[] = [];
+  try {
+    const daemon = await holdPort(['src/cli/serve.ts', '--root', 'dist', '--sync']);
+    holders.push(daemon);
+    const refused = run(daemon.port);
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.match(refused.stderr, /port \d+ is held by another process .*serve\.ts --root dist --sync/);
+    assert.ok(await alive(daemon), 'stopping the sync daemon would take a site offline');
+
+    const stranger = await holdPort(['some-other-server.ts']);
+    holders.push(stranger);
+    const strangerOut = run(stranger.port);
+    assert.equal(strangerOut.status, 1, strangerOut.stderr);
+    assert.match(strangerOut.stderr, /port \d+ is held by another process .*some-other-server\.ts/);
+    assert.ok(await alive(stranger), 'a stranger on the port is left alone');
+
+    const stale = await holdPort(['src/cli/serve.ts', '--root', 'dist']);
+    holders.push(stale);
+    const freed = run(stale.port);
+    assert.equal(freed.status, 0, freed.stderr);
+    assert.match(freed.stdout, /Stopped the previous preview/);
+    assert.ok(!(await alive(stale)), 'a stale preview of this project is stopped');
+  } finally {
+    for (const h of holders) h.child.kill();
+  }
 });
 
 test('an unknown command still fails, pointing at --help', () => {
