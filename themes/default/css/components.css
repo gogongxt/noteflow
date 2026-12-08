@@ -451,8 +451,9 @@
   line-height: 1.5;
 }
 
-/* Section-divs give every h1 margin-top 0, so the container carries the
-   1.2em rhythm on both sides (it also spaces itself inside a .demo). */
+/* A heading that opens a card drops its top margin (article.css), so the
+   container carries the 1.2em rhythm on both sides (it also spaces itself
+   inside a .demo). */
 .w-card,
 .w-grid {
   margin: 1.2em 0;

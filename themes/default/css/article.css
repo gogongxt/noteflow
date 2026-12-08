@@ -124,8 +124,10 @@ article.page-post {
   overflow-wrap: break-word;
 }
 
+/* Against the 1.7 line-height and the 1.2em paragraph gap: about a line box of
+   white below a heading, more above it than between paragraphs. */
 .post-body h1 {
-  margin: 2.25rem 0 0.75rem;
+  margin: 2.75rem 0 1.125rem;
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.3;
@@ -133,7 +135,7 @@ article.page-post {
 }
 
 .post-body h2 {
-  margin: 2.1rem 0 0.6rem;
+  margin: 2.5rem 0 1.125rem;
   font-size: 1.3125rem;
   font-weight: 650;
   line-height: 1.35;
@@ -141,12 +143,17 @@ article.page-post {
   text-wrap: balance;
 }
 
-.post-body :is(h1, h2):first-child {
+/* Section-divs puts every heading first in a <section> of its own, so a
+   heading is always a :first-child. Drop its top margin only where the
+   <section> opens the box — the article, a card, a callout, a tab, or the
+   rendered half of a demo — so the box supplies that space. */
+.post-body section:first-child > :first-child,
+.post-body .demo > section:first-of-type > :first-child {
   margin-top: 0;
 }
 
 .post-body h3 {
-  margin: 1.6rem 0 0.4rem;
+  margin: 2.125rem 0 1rem;
   font-size: 1.125rem;
   font-weight: 650;
   line-height: 1.45;
@@ -154,14 +161,14 @@ article.page-post {
 }
 
 .post-body h4 {
-  margin: 1.35rem 0 0.35rem;
+  margin: 1.625rem 0 0.875rem;
   font-size: 1rem;
   font-weight: 600;
 }
 
 .post-body h5,
 .post-body h6 {
-  margin: 1.2rem 0 0.3rem;
+  margin: 1.3125rem 0 0.75rem;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--fg-muted);
