@@ -133,6 +133,10 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
     assert.deepEqual(panels.slice(1).map((p) => p.marks), [[], []], 'a nested menu marks nothing');
     // Each menu sits beside the one that opened it, never on top.
     assert.ok(panels[1].box[0] >= panels[0].box[0] + panels[0].box[2] - 1 && panels[2].box[0] >= panels[1].box[0] + panels[1].box[2] - 1, JSON.stringify(panels.map((p) => p.box)));
+    // …and its first row at the height of the row that opened it, not a padding deeper.
+    const rowY = await page.evaluate(() => ['.crumb-panel[data-crumb-panel="1"] > .crumb-item:nth-child(3) > .crumb-item-link', '.crumb-panel[data-crumb-panel="1.2"] > .crumb-item:nth-child(2) > .crumb-item-link'].map((s) => Math.round(document.querySelector(s)!.getBoundingClientRect().top)));
+    const firstRowY = await page.evaluate(() => ['.crumb-panel[data-crumb-panel="1.2"]', '.crumb-panel[data-crumb-panel="1.2.1"]'].map((s) => Math.round(document.querySelector(`${s} > .crumb-item > .crumb-item-link`)!.getBoundingClientRect().top)));
+    assert.deepEqual(firstRowY, rowY, 'a nested menu lines its first row up with the row that opened it');
     assert.deepEqual(await expanded(page), ['1', '1.2', '1.2.1'], 'exactly the triggers of the open chain report aria-expanded');
     assert.equal(await built(page), 3, 'only the menus that were used are built');
 

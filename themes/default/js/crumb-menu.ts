@@ -84,7 +84,13 @@ function place(chain: Panel[]): boolean {
     p.el.style.maxHeight = "";
   }
   const nat = new Map<Panel, DOMRect>();
-  for (const p of chain) nat.set(p, p.el.getBoundingClientRect());
+  /** Border and padding between a panel's top edge and its first row. */
+  const inset = new Map<Panel, number>();
+  for (const p of chain) {
+    const box = p.el.getBoundingClientRect();
+    nat.set(p, box);
+    inset.set(p, (firstRow(p)?.getBoundingClientRect().top ?? box.top) - box.top);
+  }
 
   // Keep the side chosen when the chain first opened; only switch it when the
   // current side no longer fits, so a panel under the pointer never jumps.
@@ -104,7 +110,9 @@ function place(chain: Panel[]): boolean {
   for (let i = 0; i < chain.length; i++) {
     const p = chain[i];
     const box = nat.get(p)!;
-    const pTop = i === 0 ? top : Math.max(EDGE, Math.min(p.anchor.getBoundingClientRect().top, vh - EDGE - box.height));
+    // A nested panel's first row lines up with the row that opened it: pinned
+    // by its own edge it would sit that inset lower, once more per level.
+    const pTop = i === 0 ? top : Math.max(EDGE, Math.min(p.anchor.getBoundingClientRect().top - inset.get(p)!, vh - EDGE - box.height));
     const left = Math.max(EDGE, Math.min(xs[i], vw - EDGE - box.width));
     const cap = parseFloat(getComputedStyle(p.el).maxHeight);
     p.el.style.left = `${left - o.x}px`;
