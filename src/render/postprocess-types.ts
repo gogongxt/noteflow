@@ -9,6 +9,9 @@ export interface BrokenLink {
   where?: string;
   /** 1-based line in the source file, when the reference was found there. */
   line?: number;
+  /** A security boundary the content crossed, not a reference that failed to
+   *  resolve: the build aborts rather than publishing the page. */
+  fatal?: boolean;
 }
 
 /** Argument to `assets.add`: what the author wrote, so a failure can name the
@@ -40,11 +43,8 @@ export interface PostprocessCtx {
   /** True when rel is inside (or is) a private subtree — pages and directories alike. */
   inPrivateSubtree?(rel: string): boolean;
   dirIndexHref?(relDir: string): string | null;
-  /** What `[[Title]]` resolves against. */
-  pagesByTitle?: ReadonlyMap<string, readonly Page[]>;
-  /** False on a page read without the title-link reader (see
-   *  `hasBracketLinks`): a `[[` left in its prose is then an error. */
-  titleLinks?: boolean;
+  /** What `[[abbrlink]]` resolves against: public pages, by slug. */
+  pagesByAbbrlink?: (slug: string) => Page | undefined;
   /** The 1-based line of the source file holding `needle`, if it does. */
   lineOf?(needle: string): number | undefined;
   onBroken?(b: BrokenLink): void;
@@ -61,4 +61,6 @@ export interface PostprocessResult {
    *  `<script>` bodies and `on…` handler values in `scripts` (handlers need
    *  script-src 'unsafe-hashes', which is set for the site as a whole). */
   csp: { styles: string[]; scripts: string[] };
+  /** Unresolved references, as the same one-line messages the log carries. */
+  brokenRefs: string[];
 }

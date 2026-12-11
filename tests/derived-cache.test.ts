@@ -407,9 +407,10 @@ test('a rebuild keeps what did not change, writes the output a build that keeps 
 
   const afterEdit = bytesOf(store);
   writeFile(s.content, 'c.md', note('C', 'a0000003', '[Nowhere](./nowhere.md)', '2026-01-04'));
-  const failed = build(s);
-  assert.notEqual(failed.status, 0, 'a broken link fails the build');
-  assert.deepEqual(bytesOf(store), afterEdit, 'a build that fails writes nothing');
+  // A broken link does not abort a build; --check is the strict gate.
+  const failed = build(s, s.out, ['--check']);
+  assert.notEqual(failed.status, 0, '--check fails on a broken link');
+  assert.deepEqual(bytesOf(store), afterEdit, 'a check that fails writes nothing');
 });
 
 

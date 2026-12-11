@@ -140,11 +140,14 @@ authoring habits follow from that. Worth knowing before you write notes:
   runtime's injected styles would be blocked. This is why the build wants
   headless Chromium when the content has diagrams.
 - **Audio and video are native HTML elements** with attached files; an off-site
-  `src` fails the build. Third-party video is an iframe from a fixed allowlist
+  `src` aborts the build. Third-party video is an iframe from a fixed allowlist
   (Bilibili, YouTube).
-- **Fail-closed**: a broken link, a private-content leak, or any audit hit
-  aborts the build. The site you deploy is exactly the site that passed every
-  check — there is no partial publish.
+- **Security boundaries are fail-closed**: a private-content leak, a style that
+  fetches, or any audit hit aborts the build. An ordinary unresolved reference
+  (a link or `[[abbrlink]]` that matches nothing) does not: it is named in the
+  build log *and* marked in place on the page, so you see it on the deployed
+  site too. `./start.sh check` and `./start.sh lint` are the strict gates that
+  fail on any unresolved reference.
 
 # Unicode data
 

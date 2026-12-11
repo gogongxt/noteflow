@@ -69,9 +69,9 @@ function snapshot(target: string): Map<string, string> {
 
 /** One finding of every kind, each through a different link form. */
 function findingTree(content: string): void {
-  write(content, 'described.md', note('Described', 'd0000001', '[[Linked]]', 'description: d\n'));
+  write(content, 'described.md', note('Described', 'd0000001', '[[d0000002]]', 'description: d\n'));
   write(content, 'linked.md', note('Linked', 'd0000002', '[described](./described.md)'));
-  write(content, 'wl.md', note('Wl', 'd0000003', '[[Wl target|the target]]', 'description: w\n'));
+  write(content, 'wl.md', note('Wl', 'd0000003', '[[d0000004|the target]]', 'description: w\n'));
   write(content, 'wl-target.md', note('Wl target', 'd0000004', 'No description, but linked by title.'));
   write(content, 'orphan.md', note('Orphan', 'd0000005', 'Nothing links here.', 'description: o\n'));
   write(content, 'self.md', note('Self', 'd0000006', 'A link to itself is no link in: [me](./self.md).', 'description: s\n'));
@@ -101,13 +101,13 @@ test('lint reports each kind of finding, grouped and sorted, with paths relative
       '  wl-target.md',
       '',
       'duplicate titles',
-      '  "Duo" — becomes ambiguous once its private note is published',
+      '  "Duo" — shared with a private note',
       '    secret/twin.md  (private)',
       '    shared.md',
-      '  "Dup" — ambiguous for [[Dup]]',
+      '  "Dup" — shared by several public notes',
       '    dup-a.md',
       '    dup/index.md',
-      '  "Pair" — becomes ambiguous once 2 private notes are published',
+      '  "Pair" — shared with 2 private notes',
       '    secret/one.md  (private)',
       '    secret/two.md  (private)',
       '',
@@ -131,7 +131,7 @@ test('lint reports each kind of finding, grouped and sorted, with paths relative
 test('a clean tree exits 0 and says so', () => {
   const s = site(tmpDir('lint-clean-'));
   write(s.content, 'a.md', note('A', 'c0000001', 'On to [B](./b.md).', 'description: a\n'));
-  write(s.content, 'b.md', note('B', 'c0000002', 'On to [[C]].', 'description: b\n'));
+  write(s.content, 'b.md', note('B', 'c0000002', 'On to [[c0000003]].', 'description: b\n'));
   write(s.content, 'c/index.md', note('C', 'c0000003', 'Back to [A](../a.md).', 'description: c\n'));
   const r = lint(s.profile);
   assert.equal(r.status, 0, r.stdout + r.stderr);
@@ -178,12 +178,11 @@ test('a tree that does not build does not lint: the failure is reported and the 
   assert.match(r.stderr, /The tree does not build, so there is nothing to lint/);
   assert.match(r.stderr, /a\.md: link target does not exist: \.\/nowhere\.md/);
 
-  write(s.content, 'a.md', note('A', 'b0000001', '[[B]]', 'description: a\n'));
-  write(s.content, 'b1.md', note('B', 'b0000002', 'Body.', 'description: b\n'));
-  write(s.content, 'b2.md', note('B', 'b0000003', 'Body.', 'description: b\n'));
+  // An unresolved abbrlink reference: strict here too, not a marked page.
+  write(s.content, 'a.md', note('A', 'b0000001', '[[nope0001]]', 'description: a\n'));
   const dup = lint(s.profile);
   assert.equal(dup.status, 1);
-  assert.match(dup.stderr, /wikilink \[\[B\]\] is ambiguous between 2 public notes: b1\.md, b2\.md/);
+  assert.match(dup.stderr, /wikilink \[\[nope0001\]\] matches no public note/);
 });
 
 test('./start.sh lint runs the check with the personal config and passes the exit status through', () => {

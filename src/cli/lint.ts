@@ -23,8 +23,9 @@ const listed = (entries: Entry[]): string[] => entries.sort(byPath).map((e) => e
 async function lintSite({ args, root }: { args: CliArgs; root: string }): Promise<{ text: string; findings: number }> {
   const plan = await prepareBuild({ args, root, lint: true });
   // Like --check: the render cache is read and never written; diagrams are not
-  // rendered, since no link depends on them.
-  await convertBuild(plan, { noMermaid: true, report: false }).catch((err: unknown) => {
+  // rendered, since no link depends on them. Strict: an unresolved reference
+  // is a finding, never a marked-but-published page.
+  await convertBuild(plan, { noMermaid: true, report: false, strict: true }).catch((err: unknown) => {
     if (err instanceof BuildError) throw new BuildError(`The tree does not build, so there is nothing to lint:\n${err.message}`);
     throw err;
   });
@@ -42,8 +43,9 @@ function lintReport(pages: Page[], privateItems: PrivateItem[], realRoot: string
   if (undescribed.length) groups.push(['missing description', ...listed(undescribed).map((l) => '  ' + l)]);
   findings += undescribed.length;
 
-  // `[[Title]]` matches public pages only; a private note of the same title
-  // turns a resolved link into an ambiguous one the day it is published.
+  // `[[link]]` goes by abbrlink, so a shared title breaks nothing; two pages
+  // under one title are still hard to tell apart in search, the sidebar and a
+  // share card.
   const titled = new Map<string, Entry[]>();
   const add = (title: string, entry: Entry): void => {
     const key = nfc(title).trim();
@@ -63,8 +65,8 @@ function lintReport(pages: Page[], privateItems: PrivateItem[], realRoot: string
     const privateCount = entries.length - publicCount;
     const why =
       publicCount >= 2
-        ? `ambiguous for [[${title}]]`
-        : `becomes ambiguous once ${privateCount === 1 ? 'its private note is' : `${privateCount} private notes are`} published`;
+        ? 'shared by several public notes'
+        : `shared with ${privateCount === 1 ? 'a private note' : `${privateCount} private notes`}`;
     duplicates.push(`  "${title}" — ${why}`, ...listed(entries).map((l) => '    ' + l));
     findings += entries.length;
   }

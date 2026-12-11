@@ -1,5 +1,11 @@
-// One HTML pass: sanitize → parse5 → rewrite links/images → semantic extras
-// (code chrome, callouts, equations, TOC), serialized as a fragment.
+// One HTML pass: sanitize → parse5 → expand [[abbrlink]] wikilinks → rewrite
+// links/images → semantic extras (code chrome, callouts, equations, TOC),
+// serialized as a fragment.
+//
+// A reference this pass cannot resolve does not abort the build. It is
+// reported (the log names it) and the page carries a visible marker where the
+// reference stood, so the author sees it on the deployed page too. Only a
+// security boundary (a style that fetches, private content) is fatal.
 import { parseFragment, serialize } from 'parse5';
 import { decodeURIComponentSafe, encodePath, nfc } from '../core/util.ts';
 import { append, classesOf, dropAttr, element, getAttr, hasAncestor, setAttr, replaceWithText, SKIP, text, textOf, walk, type P5Any } from '../core/dom.ts';
@@ -14,22 +20,12 @@ import { normalizeCallout } from './callouts.ts';
 import { assertNoRawRefs, numberEquations, rewriteMathRefs } from './math.ts';
 import { ATTACHMENT_PATH, isOffsiteHref, markExternal } from './links.ts';
 import type { AssetRef, PostprocessCtx, PostprocessResult } from './postprocess-types.ts';
-import { sourceRelOf, type TocItem } from '../core/types.ts';
+import type { TocItem } from '../core/types.ts';
 
-/** True when pandoc's title-link reader took `[[x]](url)` — a link whose text
- *  is in brackets — for a title link to `x\`, leaving the destination as text:
- *  the page must be converted without that reader (`titleLinks: false`). */
-export function hasBracketLinks(pandocHtml: string): boolean {
-  if (!pandocHtml.includes('class="wikilink"')) return false;
-  let found = false;
-  walk(parseFragment(pandocHtml) as unknown as P5Any, (node) => {
-    const siblings = node.parentNode?.childNodes;
-    if (found || !siblings || node.nodeName !== 'a' || !classesOf(node).includes('wikilink')) return;
-    const next = siblings[siblings.indexOf(node) + 1];
-    found = next?.nodeName === '#text' && !!next.value?.startsWith('(');
-  });
-  return found;
-}
+// `[[slug]]`, `[[slug|alias]]`, `[[slug#anchor]]`. The slug is an abbrlink,
+// not a title: a title is a moving name, the abbrlink is the URL itself.
+const WIKILINK = /\[\[([^\[\]\n]*?)\]\]/g;
+const ABBRLINK_OK = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessResult {
   const t = ctx.strings ?? strings('en');
@@ -42,6 +38,8 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
   // a public page's — however the author wrote it.
   const pageHrefs = new Set(ctx.urlMap.values());
   const links = new Set<string>();
+  const brokenRefs: string[] = [];
+  reportTo(ctx, brokenRefs);
   const toPage = (href: string): void => {
     const key = href.split('#')[0].split('?')[0].replace(/\/+$/, '');
     if (pageHrefs.has(key)) links.add(key);
@@ -50,7 +48,7 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
   walk(root, (node) => {
     const name = node.nodeName;
     if (name === '#text') {
-      if (ctx.titleLinks === false) titleLinkLeftAsText(node, ctx);
+      expandWikilinks(node, ctx, toPage);
       return;
     }
     if (name === 'style' || name === 'iframe' || name === 'object' || name === 'embed') {
@@ -60,7 +58,9 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
         const css = (node.childNodes ?? []).map((c) => c.value ?? '').join('');
         if (css.trim()) {
           if (cssValueUnsafe(css)) {
-            broken(ctx, 'a <style> block contains url()/image()/expression()/@import, which the CSP cannot make safe', node);
+            // A style that fetches or executes is a security boundary, not a
+            // broken reference: the page is never published in that shape.
+            broken(ctx, 'a <style> block contains url()/image()/expression()/@import, which the CSP cannot make safe', node, true);
           } else {
             styles.push(css);
           }
@@ -80,7 +80,7 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
     if (style !== undefined) {
       // Escape sequences are decoded before the check: `u\72l(…)` is url().
       if (cssValueUnsafe(style)) {
-        broken(ctx, 'a style attribute contains url()/image()/expression()/@import, which the CSP cannot make safe', node);
+        broken(ctx, 'a style attribute contains url()/image()/expression()/@import, which the CSP cannot make safe', node, true);
         dropAttr(node, 'style');
       } else {
         // The CSP hashes the attribute value the parser decoded, so the scan
@@ -114,7 +114,92 @@ export function postprocess(fragment: string, ctx: PostprocessCtx): PostprocessR
   rewriteMathRefs(root, labels, ctx);
   assertNoRawRefs(root, ctx);
   collectHeadings(root, toc);
-  return { html: serialize(root as never), toc, links: [...links], csp: { styles, scripts } };
+  return { html: serialize(root as never), toc, links: [...links], csp: { styles, scripts }, brokenRefs };
+}
+
+/** `[[abbrlink]]` / `[[abbrlink|text]]` / `[[abbrlink#anchor]]` in prose. The
+ *  alias is plain text. Code samples keep the syntax: a `<code>`/`<pre>`
+ *  ancestor, or a link's own text, is never expanded. */
+function expandWikilinks(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
+  const value = node.value ?? '';
+  if (!value.includes('[[')) return;
+  if (hasAncestor(node, (n) => n.nodeName === 'code' || n.nodeName === 'pre' || n.nodeName === 'a')) return;
+  const parent = node.parentNode;
+  if (!parent?.childNodes) return;
+  let last = 0;
+  const pieces: P5Any[] = [];
+  for (const m of value.matchAll(WIKILINK)) {
+    const at = m.index ?? 0;
+    const [whole, inner] = m;
+    const bar = inner.indexOf('|');
+    const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
+    const alias = bar < 0 ? '' : inner.slice(bar + 1).trim();
+    if (at > last) pieces.push(textEl(value.slice(last, at)));
+    last = at + whole.length;
+    const replaced = resolveWikilink(target, alias, whole, ctx, toPage, node);
+    if (replaced) pieces.push(replaced);
+    else pieces.push(textEl(whole));
+  }
+  if (last === 0) {
+    // A pair whose inner text spans a line is prose, not a reference; one left
+    // open ships literal, so name it when it looks like a reference opener.
+    if (unclosedOpener(value)) reportBroken(ctx, `unclosed [[ in "${value.trim().slice(0, 60)}" (a missing ]])`, node);
+    return;
+  }
+  if (last < value.length) pieces.push(textEl(value.slice(last)));
+  for (const p of pieces) p.parentNode = parent;
+  parent.childNodes.splice(parent.childNodes.indexOf(node), 1, ...pieces);
+}
+
+/** A `[[` with no `]]` after it, whose first word could have been a slug. */
+function unclosedOpener(value: string): boolean {
+  const at = value.lastIndexOf('[[');
+  if (at < 0 || value.indexOf(']]', at) >= 0) return false;
+  return ABBRLINK_OK.test(value.slice(at + 2).trim().split(/[\s\]|#]/)[0] ?? '');
+}
+
+function textEl(value: string): P5Any {
+  return { nodeName: '#text', value, parentNode: null };
+}
+
+/** The link a `[[…]]` becomes, or a marker when it does not resolve. Returns
+ *  null when the brackets never named a target at all (left as the text it
+ *  was): `[[` and `]]` around prose is a typo, not a reference. */
+function resolveWikilink(
+  target: string,
+  alias: string,
+  whole: string,
+  ctx: PostprocessCtx,
+  toPage: (href: string) => void,
+  node: P5Any,
+): P5Any | null {
+  const hash = target.indexOf('#');
+  const slug = (hash < 0 ? target : target.slice(0, hash)).trim();
+  const anchor = hash < 0 ? '' : target.slice(hash + 1).trim();
+  if (!slug) return null; // `[[|text]]` is prose with brackets, not a reference
+  const line = ctx.lineOf?.(slug);
+  const fail = (msg: string): P5Any => {
+    reportBroken(ctx, msg, node, line);
+    return markerNode(msg);
+  };
+  if (!ABBRLINK_OK.test(slug)) return fail(`wikilink ${whole} does not name an abbrlink (letters, digits, '-' or '_')`);
+  const page = ctx.pagesByAbbrlink?.(slug);
+  if (!page) return fail(`wikilink ${whole} matches no public note (abbrlink ${slug})`);
+  const show = alias || slug;
+  const a = element('a');
+  setAttr(a, 'href', anchor ? `${page.href}#${encodeURIComponent(decodeURIComponentSafe(anchor))}` : page.href);
+  a.childNodes = [textEl(show)];
+  for (const c of a.childNodes) c.parentNode = a;
+  toPage(page.href);
+  return a;
+}
+
+function markerNode(msg: string): P5Any {
+  const marker = element('span', 'nf-broken');
+  setAttr(marker, 'title', msg);
+  marker.childNodes = [textEl(`⚠ ${firstLine(msg)}`)];
+  marker.childNodes[0].parentNode = marker;
+  return marker;
 }
 
 /** A done/undone checkbox inside pandoc's task list is a display of state, not
@@ -147,27 +232,37 @@ function expandSoleEmbed(node: P5Any, ctx: PostprocessCtx): void {
   parent.childNodes[parent.childNodes.indexOf(node)] = wrap;
 }
 
-function broken(ctx: PostprocessCtx, msg: string, node: P5Any): void {
-  reportBroken(ctx, msg, node);
+/** Every failure message also reaches `brokenRefs`, so the rendered page can
+ *  repeat the list an author would otherwise have to fetch from the log. */
+function reportTo(ctx: PostprocessCtx, sink: string[]): void {
+  const prev = ctx.onBroken;
+  ctx.onBroken = (b) => {
+    if (!b.fatal) sink.push(b.msg);
+    prev?.(b);
+  };
 }
 
-/** Under `titleLinks: false` a `[[Title]]` left in the prose is an error. */
-function titleLinkLeftAsText(node: P5Any, ctx: PostprocessCtx): void {
-  const value = node.value ?? '';
-  if (!value.includes('[[') || hasAncestor(node, (n) => n.nodeName === 'code' || n.nodeName === 'pre')) return;
-  for (let at = value.indexOf('[['); at >= 0; ) {
-    const end = value.indexOf(']]', at);
-    const shown = end < 0 ? `${value.slice(at, at + 40)}…` : value.slice(at, end + 2);
-    const title = value.slice(at + 2, end < 0 ? undefined : end).split('|')[0];
-    reportBroken(
-      ctx,
-      `wikilink ${shown} is not resolved: this note also has [[x]](url), which pandoc cannot tell from a title link followed by a parenthesis. ` +
-        'Escape the inner bracket of the bracketed link ([\\[x]](url)) or put a space before the parenthesis.',
-      node,
-      ctx.lineOf?.(title),
-    );
-    at = value.indexOf('[[', (end < 0 ? at : end) + 2);
-  }
+/** Report a failed reference and mark the page where it stood. The message is
+ *  the log line; the inline marker points the author at the spot when they look
+ *  at the deployed page. `fatal` is for a crossed security boundary: the build
+ *  aborts on it, so the marker there is never published. */
+function broken(ctx: PostprocessCtx, msg: string, node: P5Any, fatal = false, line?: number): void {
+  reportBroken(ctx, msg, node, line, fatal);
+  if (fatal) return;
+  const marker = markerNode(msg);
+  const parent = node.parentNode;
+  if (!parent?.childNodes) return;
+  const at = parent.childNodes.indexOf(node);
+  // A void element (an image) cannot hold a child: the marker follows it.
+  const VOID = new Set(['img', 'input', 'source', 'track', 'br', 'hr']);
+  if (VOID.has(node.nodeName) || node.nodeName === 'video' || node.nodeName === 'audio') parent.childNodes.splice(at + 1, 0, marker);
+  else if (at >= 0) parent.childNodes[at] = marker;
+  marker.parentNode = parent;
+}
+
+function firstLine(msg: string): string {
+  const line = msg.split('\n')[0].trim();
+  return line.length > 120 ? line.slice(0, 119) + '…' : line;
 }
 
 /** Resolve an attachment through the context and report a failure like any
@@ -177,7 +272,9 @@ function addAsset(ctx: PostprocessCtx, ref: AssetRef, node: P5Any): string | nul
   try {
     return ctx.assets.add(ref);
   } catch (err) {
-    broken(ctx, (err as Error).message, node);
+    // An attachment under private content stays a hard boundary: publishing it
+    // would leak private bytes.
+    broken(ctx, (err as Error).message, node, /private/i.test((err as Error).message));
     return null;
   }
 }
@@ -205,8 +302,6 @@ function resolveIn(relDir: string, ref: string): string | null {
 }
 
 function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
-  // Before the href checks: a wikilink whose href was dropped must still fail.
-  if (classesOf(node).includes('wikilink')) return rewriteWikilink(node, ctx, toPage);
   const href = getAttr(node, 'href');
   if (!href || isExternal(href)) {
     // Any absolute URL that leaves the site opens a new tab, as do attachment
@@ -301,34 +396,6 @@ function rewriteLink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) =>
   }
 }
 
-/** `[[Title]]` / `[[Title|text]]` (pandoc's `wikilink` class): the href is a
- *  note's title, not a path. Public notes only — a private one never resolves,
- *  never makes a title ambiguous, and is never named by a failure. */
-function rewriteWikilink(node: P5Any, ctx: PostprocessCtx, toPage: (href: string) => void): void {
-  const raw = getAttr(node, 'href');
-  const text = textOf(node);
-  // As written: the title alone, or with the text after the pipe.
-  const shown = raw === undefined ? `[[${text}]]` : text === raw ? `[[${raw}]]` : `[[${raw}|${text}]]`;
-  // The source line is searched in the raw Markdown, by the title as written.
-  const line = ctx.lineOf?.(raw ?? text);
-  const fail = (msg: string): void => reportBroken(ctx, `wikilink ${shown} ${msg}`, node, line);
-  if (raw === undefined) {
-    return fail('lost its title: a ":" in the first word, a leading "//" or an empty title reads as a URL, which the sanitizer drops');
-  }
-  if (!text.trim()) return fail('has no link text');
-  const found = ctx.pagesByTitle?.get(nfc(raw).trim()) ?? [];
-  if (found.length === 1) {
-    setAttr(node, 'href', found[0].href);
-    const rest = classesOf(node).filter((c) => c !== 'wikilink');
-    if (rest.length) setAttr(node, 'class', rest.join(' '));
-    else dropAttr(node, 'class');
-    toPage(found[0].href);
-    return;
-  }
-  if (!found.length) return fail('matches no public note');
-  fail(`is ambiguous between ${found.length} public notes: ${found.map((p) => sourceRelOf(p)).join(', ')}`);
-}
-
 /** The path of an absolute URL; '' when the URL does not parse. */
 function ownHostPath(href: string): string {
   try {
@@ -345,7 +412,7 @@ function withHash(href: string, hash: string): string {
 
 function rewriteVideo(node: P5Any, ctx: PostprocessCtx): void {
   // src is media-src (falling back to default-src 'self'): an off-site file
-  // would never load, so fail the build. poster is an image (img-src allows
+  // would never load, so it is reported. poster is an image (img-src allows
   // https:), so an external cover is fine.
   rewriteAssetAttr(node, 'src', ctx, true);
   rewriteAssetAttr(node, 'poster', ctx, false);
@@ -387,14 +454,16 @@ function rewriteWidgetRef(node: P5Any, attr: string, ctx: PostprocessCtx): void 
   if (out) setAttr(node, attr, ctx.basePath + '/' + encodePath(out));
 }
 
-/** Rewrite a local media reference to its hashed /assets/ URL, fail-closed
- *  like images. A root-absolute hand-written URL is only prefixed (base path),
- *  the audit checks it exists. */
+/** Rewrite a local media reference to its hashed /assets/ URL. A root-absolute
+ *  hand-written URL is only prefixed (base path), the audit checks it exists. */
 function rewriteAssetAttr(node: P5Any, attr: string, ctx: PostprocessCtx, mediaSrc: boolean): void {
   const value = getAttr(node, attr);
   if (!value) return;
   if (mediaSrc && isOffsiteHref(value, ctx.siteHost)) {
-    broken(ctx, `${attr} points off-site, which media-src (default-src 'self') blocks; use a link card: ${value}`, node);
+    // media-src blocks it, so the element could never play: fatal, and the
+    // attribute is dropped so the blocked URL never ships either.
+    dropAttr(node, attr);
+    broken(ctx, `${attr} points off-site, which media-src (default-src 'self') blocks; use a link card: ${value}`, node, true);
     return;
   }
   if (isExternal(value)) return;
@@ -512,4 +581,3 @@ function collectHeadings(root: P5Any, toc: TocItem[]): void {
     return undefined;
   });
 }
-

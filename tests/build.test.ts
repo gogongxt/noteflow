@@ -29,7 +29,7 @@ function brokenLinkTree(): string {
   fs.mkdirSync(path.join(dest, 'a'));
   fs.writeFileSync(
     path.join(dest, 'a/index.md'),
-    '---\ntitle: 坏链接\npublic: true\n---\n\n[intro](./不存在.md)\n\n# 组件源码\n\n[第一处](./missing-one.md)\n\n# 部署步骤\n\n## 子小节\n\n[第二处](./missing-two.md)\n',
+    '---\ntitle: 坏链接\npublic: true\nabbrlink: "badlink1"\n---\n\n[intro](./不存在.md)\n\n# 组件源码\n\n[第一处](./missing-one.md)\n\n# 部署步骤\n\n## 子小节\n\n[第二处](./missing-two.md)\n',
   );
   return dest;
 }
@@ -222,13 +222,18 @@ test('widgets: note scripts and stylesheets publish same-origin through the asse
 
 test('widgets: an external src is dropped and an inline body is hashed, not escaped', async () => {
   const fm = (body: string) => `---\ntitle: 小玩具\npublic: true\nabbrlink: "widget001"\n---\n\n${body}\n`;
-  // A missing widget file aborts like any broken reference.
+  // A missing widget file is reported and marked like any broken reference;
+  // --check is the strict gate that fails on it.
   const copy = tmpDir();
   fs.mkdirSync(path.join(copy, 'a'));
   fs.writeFileSync(path.join(copy, 'a/index.md'), fm('<div class="w-x"></div>\n<script src="../gone.js" defer></script>\n'));
-  const bad = await runBuild([], { content: copy, out: tmpDir() });
-  assert.notEqual(bad.status, 0);
-  assert.match(bad.stderr + bad.stdout, /index\.md .*widget|attachment not found: .*gone\.js/);
+  const badOut = tmpDir();
+  const bad = await runBuild([], { content: copy, out: badOut });
+  assert.equal(bad.status, 0, bad.stderr + bad.stdout);
+  assert.match(bad.stderr + bad.stdout, /gone\.js/);
+  assert.match(fs.readFileSync(path.join(badOut, 'posts/widget001/index.html'), 'utf8'), /nf-broken/);
+  const strict = await runBuild(['--check'], { content: copy, out: tmpDir() });
+  assert.notEqual(strict.status, 0, '--check fails on the missing widget file');
 
   // Without it, the build passes: the external src is dropped, the inline body
   // ships as channel-2 code (its hash rides in the CSP), the widget src ships.
@@ -1020,18 +1025,24 @@ suite('build variants', { concurrency: 6 }, () => {
     assert.ok(fs.existsSync(path.join(out, 'posts', slug, 'index.html')), `served at ${slug}`);
   });
 
-  test('a broken link fails the build, naming the file and the heading it sits under', async () => {
+  test('a broken link is named in the log (file and heading) and marked on the page; --check fails it', async () => {
     const copy = brokenLinkTree();
-    const r = await runBuild([], { content: copy });
-    assert.notEqual(r.status, 0);
-    const out = r.stderr + r.stdout;
-    assert.match(out, /a\/index\.md/);
-    assert.match(out, /link target does not exist/);
-    assert.match(out, /a\/index\.md › 「组件源码」: link target does not exist: \.\/missing-one\.md/);
+    const out = tmpDir('blog-badlinkout-');
+    const r = await runBuild([], { content: copy, out });
+    assert.equal(r.status, 0, 'an ordinary broken reference does not abort a build');
+    const log = r.stderr + r.stdout;
+    assert.match(log, /a\/index\.md › 「组件源码」: link target does not exist: \.\/missing-one\.md/);
     // The nested heading is the nearest section: "部署步骤" wraps "子小节".
-    assert.match(out, /a\/index\.md › 「子小节」: link target does not exist: \.\/missing-two\.md/);
+    assert.match(log, /a\/index\.md › 「子小节」: link target does not exist: \.\/missing-two\.md/);
     // A reference above the first heading has no section to name.
-    assert.match(out, /a\/index\.md: link target does not exist: \.\/不存在\.md/);
+    assert.match(log, /a\/index\.md: link target does not exist: \.\/不存在\.md/);
+    const html = fs.readFileSync(path.join(out, 'posts/badlink1/index.html'), 'utf8');
+    assert.match(html, /class="nf-broken-notice"/, 'the note repeats its unresolved references above the body');
+    assert.match(html, /class="nf-broken"/, 'each reference is marked in place');
+    // --check is the strict gate.
+    const strict = await runBuild(['--check'], { content: brokenLinkTree(), out: tmpDir() });
+    assert.notEqual(strict.status, 0);
+    assert.match(strict.stderr + strict.stdout, /missing-one\.md/);
   });
 
   test('the render cache reuses unchanged pages, re-converts only the edited one, and never changes the output', async () => {

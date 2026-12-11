@@ -544,6 +544,48 @@ article.page-post {
   --callout-line: color-mix(in srgb, var(--sem-red) 40%, transparent);
 }
 
+/* Unresolved references: the page's own notice above the body, and the marker
+   where each reference stood. Both are author-facing warnings. */
+.nf-broken-notice {
+  margin: 0 0 2rem;
+  padding: 0.95rem 1.15rem 0.95rem 1.25rem;
+  background: color-mix(in srgb, var(--sem-red) 6%, var(--bg));
+  border: 1px solid color-mix(in srgb, var(--sem-red) 18%, transparent);
+  border-left: 3px solid color-mix(in srgb, var(--sem-red) 45%, transparent);
+  border-radius: var(--radius);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.nf-broken-title {
+  margin: 0 0 0.4rem;
+  font-size: 0.75rem;
+  font-weight: 680;
+  letter-spacing: 0.02em;
+  color: var(--sem-red);
+}
+
+.nf-broken-notice ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.nf-broken-note {
+  margin: 0.55rem 0 0;
+  color: var(--fg-muted);
+}
+
+.nf-broken {
+  padding: 0.05em 0.35em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--sem-red) 10%, var(--bg));
+  color: var(--sem-red);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  text-decoration: wavy underline color-mix(in srgb, var(--sem-red) 55%, transparent);
+  cursor: help;
+}
+
 .post-body .demo {
   margin: 1.5rem 0;
   border: 1px solid var(--border);

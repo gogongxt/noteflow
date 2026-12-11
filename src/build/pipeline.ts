@@ -65,8 +65,8 @@ export interface SitePlan {
   assigned: { labels: string[]; files: string[] };
   /** relPath → href of every public page. */
   urlMap: Map<string, string>;
-  /** Public pages by trimmed title: what `[[Title]]` resolves against. */
-  byTitle: Map<string, Page[]>;
+  /** Public pages by abbrlink: what `[[abbrlink]]` resolves against. */
+  byAbbrlink: Map<string, Page>;
   privateRel: Set<string>;
   isPrivatePage(rel: string): boolean;
   inPrivateSubtree(rel: string): boolean;
@@ -116,14 +116,10 @@ export async function prepareBuild({ args, root, lint = false }: { args: CliArgs
     p.href = postHref(site, p.abbrlink);
     urlMap.set(p.relPath, p.href);
   }
-  // Public pages only: a private note never resolves, never makes a title ambiguous.
-  const byTitle = new Map<string, Page[]>();
-  for (const p of pages) {
-    const key = nfc(p.title).trim();
-    const list = byTitle.get(key);
-    if (list) list.push(p);
-    else byTitle.set(key, [p]);
-  }
+  // Public pages only: a private note never resolves, and `assignAbbrlinks`
+  // already refused a duplicate slug, so this map is one page per key.
+  const byAbbrlink = new Map<string, Page>();
+  for (const p of pages) byAbbrlink.set(p.abbrlink, p);
   const privateRel = new Set(privateItems.map((i) => i.relPath));
   const privatePrefixes = new Set(privateItems.map((i) => i.relPath + '/'));
   const isPrivatePage = (rel: string): boolean => privateRel.has(nfc(rel));
@@ -134,7 +130,7 @@ export async function prepareBuild({ args, root, lint = false }: { args: CliArgs
   return {
     args, root, cfg, content, dist, manifestFile, themeDir, fix, allowPrivateAssets, noMermaid, mermaidBin,
     site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel,
-    assigned, urlMap, byTitle, privateRel, isPrivatePage, inPrivateSubtree,
+    assigned, urlMap, byAbbrlink, privateRel, isPrivatePage, inPrivateSubtree,
   };
 }
 
@@ -149,12 +145,13 @@ interface Converted {
 }
 
 /** Stage two: mermaid, pandoc and the body pass over every page. Fills each
- *  page's html, toc, links and backlinks; a broken reference aborts here. */
+ *  page's html, toc, links and backlinks. An unresolved reference is marked on
+ *  the page and warned about; in strict mode (`--check`, lint) it aborts. */
 export async function convertBuild(
   p: SitePlan,
-  opts: { noMermaid?: boolean; report?: boolean } = {},
+  opts: { noMermaid?: boolean; report?: boolean; strict?: boolean } = {},
 ): Promise<Converted> {
-  const { args, root, cfg, fix, allowPrivateAssets, themeDir, mermaidBin, siteHost, basePath, t, realRoot, pages, urlMap, byTitle, privateRel, pageByRel, isPrivatePage, inPrivateSubtree } = p;
+  const { args, root, cfg, fix, allowPrivateAssets, themeDir, mermaidBin, siteHost, basePath, t, realRoot, pages, urlMap, byAbbrlink, privateRel, pageByRel, isPrivatePage, inPrivateSubtree } = p;
 
   // ---- mermaid prerender ---------------------------------------------------
   const mermaid = await prepareMermaid({
@@ -212,8 +209,8 @@ export async function convertBuild(
       }),
       write: fix,
       contentRoot: realRoot,
-      // What `[[Title]]` pages are cached against (RenderCache.titles).
-      titles: JSON.stringify([...byTitle].map(([title, list]) => [title, list.map((p) => p.href)]).sort()),
+      // What `[[abbrlink]]` pages are cached against (RenderCache.slugs).
+      slugs: JSON.stringify([...byAbbrlink].map(([slug, p]) => [slug, p.href]).sort()),
     });
     const cursor = { next: 0 };
     await Promise.all(
@@ -231,7 +228,7 @@ export async function convertBuild(
           inlineStyles,
           inlineScripts,
           pageByRel,
-          byTitle,
+          byAbbrlink,
           isPrivatePage,
           inPrivateSubtree,
           allowPrivateAssets,
@@ -248,13 +245,34 @@ export async function convertBuild(
     await mermaid.renderer?.close();
   }
 
-  if (broken.length) {
-    const lines = broken.slice(0, 20).map((b) => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`);
-    const more = broken.length > 20 ? `\n  … and ${broken.length - 20} more` : '';
+  // --check (and lint's strict mode) is the gate: nothing is published, so an
+  // unresolved reference fails it. A normal build publishes the pages with the
+  // reference marked, and aborts only on a crossed security boundary.
+  const fatal = broken.filter((b) => b.fatal);
+  const strict = args.check === true || opts.strict === true;
+  if (broken.length && (fatal.length || strict)) {
+    // The fatal entries lead (they are the reason a non-strict build stopped) and
+    // are never cut by the listing limit, so a security failure cannot be
+    // hidden behind 20 broken links.
+    const ordered = [...fatal, ...broken.filter((b) => !b.fatal)];
+    const line = (b: BrokenLink): string => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`;
+    const shown = ordered.slice(0, Math.max(20, fatal.length));
+    const rest = ordered.length - shown.length;
+    const more = rest > 0 ? `\n  … and ${rest} more` : '';
     throw new BuildError(
-      `Build failed: ${broken.length} broken reference(s)\n${lines.join('\n')}${more}\n` +
+      `${strict ? 'Check' : 'Build'} failed: ${broken.length} unresolved reference(s)` +
+        (fatal.length ? `, ${fatal.length} of them a crossed security boundary` : '') +
+        `\n${shown.map(line).join('\n')}${more}\n` +
         '  Each line is the note, the heading it sits under, then the reference that could not be resolved.',
     );
+  }
+  if (broken.length) {
+    // The pages shipped with the reference marked in place. The log still names
+    // every one, so a build pipeline can read it too.
+    const line = (b: BrokenLink): string => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`;
+    log.warn(`${broken.length} unresolved reference(s); the pages were published with them marked in place:`);
+    for (const b of broken.slice(0, 20)) log.warn(line(b).trim());
+    if (broken.length > 20) log.warn(`  … and ${broken.length - 20} more`);
   }
   if (privateLeakWarns.length) {
     log.info(`  Note: public pages reference ${privateLeakWarns.length} attachments under private directories, published as public:`);

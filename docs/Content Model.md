@@ -111,9 +111,10 @@ tags: [docker, ops]
   The text is plain, not Markdown: it is rendered literally and escaped.
 - Links between pages use relative Markdown paths — `./other.md` for a leaf,
   `../section/index.md` or just `../section/` for a directory; the build rewrites
-  them to stable `/posts/<abbrlink>` URLs and fails on any broken one. A link
-  may also name its target by title, `[[Note title]]`, which survives a move —
-  see [Links by title](./Syntax/Features.md#links-by-title).
+  them to stable `/posts/<abbrlink>` URLs. An unresolved reference is marked on
+  the page and named in the log rather than aborting the build. A link may also
+  name its target by abbrlink, `[[c182255e]]`, which survives a move — see
+  [Links by abbrlink](./Syntax/Features.md#links-by-abbrlink).
 - Every note page ends with a **Linked from** block naming the public notes
   whose text links to it, newest first (the rest behind a "more" toggle). Only
   links in a note's text count — the sidebar, subpage lists and breadcrumbs are
@@ -152,8 +153,8 @@ private. There is no way to reopen a sealed branch from inside it.
   each top-level directory (or leaf) individually.
 - A public page referencing a private attachment is downgraded to plain text
   rather than shipping a link to a file that is not there.
-- The build is fail-closed: any private-content probe found in the output aborts
-  the build. Paths and abbrlinks are searched everywhere; a private title is
+- Private content is fail-closed: any private-content probe found in the output
+  aborts the build. Paths and abbrlinks are searched everywhere; a private title is
   searched only where it names a page (its heading, a card, a feed item), so a
   public note that happens to use the same word — `plugins` in a code sample —
   does not fail the build.

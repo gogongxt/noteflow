@@ -1,6 +1,6 @@
 // Display-math numbering and \ref/\label resolution. texmath drops \label and
 // \tag but keeps the TeX in the MathML annotation, so both are recovered from
-// there; every unresolvable ref fails the build.
+// there; an unresolvable ref is replaced in place and reported.
 import { append, classesOf, element, getAttr, replaceNode, replaceWithText, setAttr, SKIP, text, textOf, walk, type P5Any } from '../core/dom.ts';
 import type { PostprocessCtx } from './postprocess-types.ts';
 import { reportBroken } from './broken.ts';
@@ -100,7 +100,8 @@ export function rewriteMathRefs(root: P5Any, labels: ReadonlyMap<string, string>
 }
 
 /** A literal `\ref` in text means pandoc left the formula unparsed (e.g.
- *  `$ \ref{a} $` with inner spaces); fail the build rather than ship raw TeX. */
+ *  `$ \ref{a} $` with inner spaces): report it and replace the ref with `??`
+ *  rather than ship raw TeX. */
 export function assertNoRawRefs(root: P5Any, ctx: PostprocessCtx): void {
   walk(root, (node) => {
     const raw = node.value ?? '';
@@ -109,6 +110,7 @@ export function assertNoRawRefs(root: P5Any, ctx: PostprocessCtx): void {
       if (cur.nodeName === 'pre' || cur.nodeName === 'code') return undefined; // sample source
     }
     reportBroken(ctx, `unrendered \\ref in body text: ${raw.trim().slice(0, 80)}`, node);
+    replaceWithText(node, raw.replace(/\\(?:eq)?ref\s*\{[^}]*\}/g, '??'));
     return undefined;
   });
 }

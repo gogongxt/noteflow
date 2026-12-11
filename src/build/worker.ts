@@ -1,7 +1,7 @@
 // The per-page conversion loop shared by every worker: pandoc, the body HTML
 // pass, and the render cache that lets an unchanged page skip both.
 import { BuildError, nfc } from '../core/util.ts';
-import { hasBracketLinks, postprocess } from '../render/postprocess.ts';
+import { postprocess } from '../render/postprocess.ts';
 import type { AssetRef, BrokenLink, PostprocessCtx } from '../render/postprocess-types.ts';
 import type { PinnedAsset, makeAssetNamer } from '../render/attachments.ts';
 import type { RenderCache, CachedRender } from './render-cache.ts';
@@ -23,6 +23,7 @@ export interface ImageSizeCtx {
 
 export interface WorkerCtx {
   pandoc: PandocServer;
+  /** References that did not resolve: named in the log, marked on the page. */
   broken: BrokenLink[];
   warnings: string[];
   privateLeakWarns: string[];
@@ -36,8 +37,8 @@ export interface WorkerCtx {
   inlineStyles: Set<string>;
   inlineScripts: Set<string>;
   pageByRel: Map<string, Page>;
-  /** What `[[Title]]` resolves against. */
-  byTitle: ReadonlyMap<string, readonly Page[]>;
+  /** What `[[abbrlink]]` resolves against: public pages only. */
+  byAbbrlink: ReadonlyMap<string, Page>;
   isPrivatePage: (rel: string) => boolean;
   inPrivateSubtree: (rel: string) => boolean;
   allowPrivateAssets: boolean;
@@ -64,25 +65,14 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
       w.privateLeakWarns.push(...cached.privateWarns);
       for (const a of cached.assets) w.assets.restore(page.abbrlink, a);
     } else {
-      let titleLinks = true;
       let html: string;
       try {
         const res = await w.pandoc.convert(page.content);
         if (res.error || res.html == null) {
-          w.broken.push({ relPath: sourceRel, msg: `pandoc conversion failed: ${res.error}` });
+          w.broken.push({ relPath: sourceRel, msg: `pandoc conversion failed: ${res.error}`, fatal: true });
           continue;
         }
         html = res.html;
-        // `[[x]](url)` reads as a title link there: read the page again without it.
-        if (hasBracketLinks(html)) {
-          const plain = await w.pandoc.convert(page.content, { titleLinks: false });
-          if (plain.error || plain.html == null) {
-            w.broken.push({ relPath: sourceRel, msg: `pandoc conversion failed: ${plain.error}` });
-            continue;
-          }
-          titleLinks = false;
-          html = plain.html;
-        }
       } catch (err) {
         // Transport failure = the server is gone; fail with the single cause.
         pandocDead = `pandoc server failed while converting ${sourceRel}: ${(err as Error).message}`;
@@ -139,8 +129,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
         isPrivatePage: w.isPrivatePage,
         inPrivateSubtree: w.inPrivateSubtree,
         dirIndexHref: (dirRel: string): string | null => w.pageByRel.get(nfc(dirRel))?.href ?? null,
-        pagesByTitle: w.byTitle,
-        titleLinks,
+        pagesByAbbrlink: (slug: string) => w.byAbbrlink.get(slug),
         lineOf: (needle: string): number | undefined => {
           const at = page.raw.split('\n').findIndex((l) => l.includes(needle));
           return at < 0 ? undefined : at + 1;
@@ -156,11 +145,15 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
         csp: r.csp,
         assets: assigned,
         broken,
+        brokenRefs: r.brokenRefs,
         warnings,
         privateWarns,
       };
-      // A page with failures is never reused: its next build must re-report them.
-      if (!broken.length) w.cache.put(page, render);
+      // Non-fatal failures (unresolved references) are cached like any other
+      // result: the markers and the notice are part of the render, and the log
+      // re-reports them from the restored entry. A security boundary violation
+      // is never cached.
+      if (!broken.some((b) => b.fatal)) w.cache.put(page, render);
       w.broken.push(...broken);
       w.warnings.push(...warnings);
       w.privateLeakWarns.push(...privateWarns);
@@ -170,6 +163,7 @@ export async function convertWorker(pages: Page[], cursor: { next: number }, w: 
     page.diagrams = [...(w.mermaid.sourceByPage.get(page.relPath) ?? [])].some(([key]) => !!w.mermaid.rendered.get(key)?.svg);
     page.toc = render.toc;
     page.links = render.links;
+    page.brokenRefs = render.brokenRefs;
     for (const s of render.csp.styles) w.inlineStyles.add(s);
     for (const s of render.csp.scripts) w.inlineScripts.add(s);
   }

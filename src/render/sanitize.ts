@@ -62,9 +62,6 @@ const CLASSES = [
   'link-preview',
   // [url](…){.embed}: expanded at build time into the provider iframe.
   'embed', 'embed-fallback',
-  // [[Title]]: pandoc's marker for a link by note title; postprocess resolves
-  // it into a page link (or fails the build) and drops the class again.
-  'wikilink',
   'demo',
   'alert', 'title',
   'mermaid', 'language-mermaid', 'lang-mermaid', 'mermaid-source',

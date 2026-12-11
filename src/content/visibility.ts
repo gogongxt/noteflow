@@ -146,6 +146,7 @@ function collect(node: TreeNode, out: Page[]): void {
       diagrams: false,
       links: [],
       backlinks: [],
+      brokenRefs: [],
       content: st.content,
       raw: st.raw,
       data: st.data,

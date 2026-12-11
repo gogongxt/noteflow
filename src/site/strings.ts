@@ -137,6 +137,8 @@ const EN = {
   browseTags: 'Browse tags',
   pageNotFound: 'Page not found',
   pageMoved: 'This page has moved',
+  brokenRef: 'Unresolved reference',
+  brokenRefNote: 'This reference could not be resolved. The build log names the note and the line; fix it and rebuild.',
 } as const;
 
 export type UiStringsKey = keyof typeof EN;
@@ -268,6 +270,8 @@ const ZH_CN: UiStrings = {
   browseTags: '浏览标签',
   pageNotFound: '页面未找到',
   pageMoved: '此页面已迁移',
+  brokenRef: '引用无法解析',
+  brokenRefNote: '这条引用没能解析到目标。构建日志里有笔记路径和行号，修好后重新构建即可。',
 };
 
 export function strings(lang: string): UiStrings {

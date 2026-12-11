@@ -101,6 +101,23 @@ const ICON_PENCIL =
   'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
   '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
+/** The page's own unresolved references, repeated above the body: the author
+ *  who deploys and opens the page sees them without reading a build log. Not
+ *  shown under --check (which fails instead) — but the page is not published
+ *  then either. */
+function brokenNotice(t: SiteCtx['t'], page: Page): string {
+  const refs = page.brokenRefs;
+  if (!refs.length) return '';
+  const items = refs.map((msg) => `<li>${esc(msg)}</li>`).join('\n');
+  return (
+    '<aside class="nf-broken-notice" role="note">\n' +
+    `<p class="nf-broken-title">${esc(t.brokenRef)}</p>\n` +
+    `<ul>\n${items}\n</ul>\n` +
+    `<p class="nf-broken-note">${esc(t.brokenRefNote)}</p>\n` +
+    '</aside>'
+  );
+}
+
 function articleTitle(ctx: SiteCtx, page: Page): string {
   const edit = editUrlOf(ctx.site, sourceRelOf(page));
   const btn = edit
@@ -132,6 +149,7 @@ export function notePage(ctx: SiteCtx, theme: Theme, page: Page): string {
     '<div class="post-layout">\n' +
     '<div class="post-col">\n' +
     `<header class="post-header">\n${articleTitle(ctx, page)}${postMeta(page, ctx)}\n</header>\n` +
+    brokenNotice(ctx.t, page) + '\n' +
     `<div class="post-body">\n${page.html}\n</div>\n` +
     childList(ctx.t, page.childPages) + '\n' +
     backlinksNav(ctx.t, page) + '\n' +

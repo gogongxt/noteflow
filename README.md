@@ -88,7 +88,7 @@ tree under version control. NoteFlow turns that tree into a fast static site:
 - **A viewer for every image and diagram.** One full-screen viewer with pan, zoom, rotate and a thumbnail rail — opening and closing never move the page.
 - **Search that also reads pinyin.** A client-side index groups its hits per page and matches sections, not just titles. Chinese text is found from a Latin keyboard too — `tidu` or `td` for 梯度 — and a query no note holds in full falls back to the notes holding some of its words.
 - **Notes can ship their own widgets.** A note may load a `.js` (and `.css`) placed beside it with a src-only `<script>`; the build hashes and publishes it same-origin, so the CSP stays unchanged.
-- **Security-first output.** Strict CSP (no inline scripts/styles except build-time sha256-hashed ones), no CDN, no external fonts, fail-closed builds (broken links and private-content leaks abort the build). The local preview enforces the same CSP and cache policy as production nginx, minus the TLS-only directives.
+- **Security-first output.** Strict CSP (no inline scripts/styles except build-time sha256-hashed ones), no CDN, no external fonts, fail-closed builds on security boundaries (private content, fetching styles), and unresolved links marked in place on the page instead of silently shipping. The local preview enforces the same CSP and cache policy as production nginx, minus the TLS-only directives.
 
 ### Scope: publishing, not editing
 

@@ -282,8 +282,8 @@ Scaffolds a loose leaf page with a fresh date and abbrlink. `--dir` places it in
 A content check for the author — what a build cannot tell one page at a time. It reports, grouped and sorted, every path relative to the content root:
 
 - **missing description** — public notes whose front matter has no `description`, the text that cards, the feed and share previews fall back to.
-- **duplicate titles** — the titles that make a `[[Title]]` link ambiguous: ones several public notes share (ambiguous now), and ones a public and a private note share — the private note marked `(private)` — which become ambiguous the day those notes are published.
-- **orphan notes** — public notes that no other public note's text links to. The sidebar, subpage lists, breadcrumbs and the home page's list are navigation and never count; a `[[link]]` does. A directory's own page (`index.md`) is reached through the tree and is not listed.
+- **duplicate titles** — titles several public notes share, which are hard to tell apart in search and the sidebar, and titles a public and a private note share — the private note marked `(private)`.
+- **orphan notes** — public notes that no other public note's text links to. The sidebar, subpage lists, breadcrumbs and the home page's list are navigation and never count; a body link (a path, or `[[abbrlink]]`) does. A directory's own page (`index.md`) is reached through the tree and is not listed.
 
 It reads the tree the way `check` does (the render cache is reused, never written) and writes nothing at all: no output directory, no manifest, no abbrlinks. The exit status is 1 when there is a finding and 0 when the tree is clean, so it can gate. A tree with a broken reference has nothing to lint: the failure is reported and the exit status is 1.
 

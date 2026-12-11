@@ -81,42 +81,44 @@ the title fallback.
 [pandoc user's guide](https://pandoc.org/MANUAL.html){.link-preview}
 :::
 
-# Links by title
+# Links by abbrlink
 
-A relative link breaks when a note moves or is renamed; a link by its title
-does not. `[[Note title]]` links to the public note with that `title` in its
-front matter, and `[[Note title|other text]]` links with other text:
+A relative link breaks when a note moves or is renamed; a link by its stable
+`abbrlink` does not — and unlike a title, the abbrlink never changes. Every
+note's front matter carries its `abbrlink` (the slug in its URL,
+`/posts/<abbrlink>`). `[[abbrlink]]` links to that public note, and
+`[[abbrlink|other text]]` links with other text:
 
 ::: {.demo}
 ````markdown
-- [[Standard Markdown]] and [[Content model|the content model]]
-- In a sentence: start with [[Getting Started]], then read [[Markdown syntax]].
+- [[c182255e]] and [[cb1b852e|the content model]]
+- In a sentence: start with [[b0cf200a]], then read [[1142a6a4]].
+- Jump to a section: [[c182255e#links|the links section]].
 ````
-- [[Standard Markdown]] and [[Content model|the content model]]
-- In a sentence: start with [[Getting Started]], then read [[Markdown syntax]].
+- [[c182255e]] and [[cb1b852e|the content model]]
+- In a sentence: start with [[b0cf200a]], then read [[1142a6a4]].
+- Jump to a section: [[c182255e#links|the links section]].
 :::
 
-The match is exact, ignoring surrounding spaces, against the target's
-front-matter `title` (a note without one is known by its file name). The build
-fails closed: a title no public note carries, or one that several public notes
-share, aborts the build and names the file, the line and — for a shared title —
-every candidate. A private note is never a target: it does not resolve, it does
-not make a title ambiguous, and no failure names it.
+The target is matched exactly against a public note's `abbrlink`; a private
+note is never a target. A `#heading` suffix after the slug jumps to that
+anchor on the target page. A `[[link]]` counts like any other in the **Linked
+from** list of the page it points to.
 
-A link whose text is itself in brackets — `[[1\]](https://example.org)`, the
-shape reference lists are pasted in with — stays what plain Markdown makes of
-it. Pandoc cannot tell it from a title link, though, so a note holds one kind
-or the other: where such a link appears, every `[[Title]]` aborts the build.
-It is also why a title link takes a space before a parenthesis. Escape the
-inner bracket (`[\[1\]](…)`), and both kinds live on one note — this page
-links [\[1\]](#links-by-title) that way.
+**A reference that does not resolve does not abort the build.** It is named in
+the build log (note, line and heading) *and* marked on the page where it stood —
+a red ⚠ chip in place of the link, and a list of every unresolved reference above
+the note's body — so you see it on the deployed page too. Only a crossed security
+boundary (a style that fetches, private content) aborts. `./start.sh check` and
+`./start.sh lint` are the strict gates: they fail on any unresolved reference.
 
-The text after `|` is plain text, not Markdown. A `#heading` suffix is not
-supported — it reads as part of the title and fails; use a
-[path link](./Standard%20Markdown.md#links) for an anchor. Inside a pipe table,
-write the plain form: the escaped pipe `\|` leaves a stray `\` in the title, so
-the alias form cannot resolve there. A `[[link]]` counts like any other in the
-**Linked from** list of the page it points to.
+The text after `|` is plain text, not Markdown. Because the brackets are
+expanded from the text rather than by pandoc, `[[1\]](https://example.org)` — a
+reference list pasted in — is not confused with a link. Code samples and
+existing links keep `[[…]]` literal. Inside a pipe table the alias form needs an
+escaped pipe — `[[c182255e\|text]]` — because pandoc splits the row on `|`
+before the brackets are read; the plain `[[c182255e]]` form needs nothing. An
+unclosed `[[` is reported too.
 
 # Diagrams (Mermaid)
 
@@ -266,7 +268,8 @@ playback starts only on user action. Off-site Bilibili / YouTube videos use a
 
 A video-page link alone on a line, tagged `.embed`, renders as the provider's
 player (`player.bilibili.com` / `www.youtube-nocookie.com`). Any other site, or
-a URL that is not a video page, fails the build. Playback starts only when the
+a URL that is not a video page, is an unresolved reference — reported and marked
+in place. Playback starts only when the
 reader clicks play — the frame is never granted `autoplay`, and Bilibili's player
 URL carries an explicit `autoplay=0`.
 
@@ -917,8 +920,8 @@ The rules of the file form:
   body**; `defer` is optional (and recommended). `<link rel="stylesheet"
   href="./…">` must point at a relative `.css` file.
 - External URLs (a `src`/`href` that leaves the site) are dropped. An inline
-  body on a `src` script is ignored. A missing file fails the build, exactly
-  like a broken image link.
+  body on a `src` script is ignored. A missing file is an unresolved reference,
+  marked in place exactly like a broken image link.
 - The mount element's class can be anything now (channel 2 admits any class);
   the `w-` namespace is still the convention for the theme's own pieces, so
   `grep w-` finds the site's built-in hooks.

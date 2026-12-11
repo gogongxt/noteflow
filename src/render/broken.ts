@@ -16,6 +16,12 @@ function whereOf(node: P5Any): string | undefined {
   return undefined;
 }
 
-export function reportBroken(ctx: PostprocessCtx, msg: string, node: P5Any, line?: number): void {
-  ctx.onBroken?.({ relPath: ctx.pageRelPath, msg, where: whereOf(node), ...(line === undefined ? {} : { line }) });
+export function reportBroken(ctx: PostprocessCtx, msg: string, node: P5Any, line?: number, fatal = false): void {
+  ctx.onBroken?.({
+    relPath: ctx.pageRelPath,
+    msg,
+    where: whereOf(node),
+    ...(line === undefined ? {} : { line }),
+    ...(fatal ? { fatal } : {}),
+  });
 }

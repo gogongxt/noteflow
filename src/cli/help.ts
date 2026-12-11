@@ -138,7 +138,7 @@ const HELP: Record<string, HelpSpec> = {
   lint: {
     usage: './start.sh lint [--config <file>] [--content <dir>]',
     summary:
-      'Check the content for the author: public notes without a description, duplicate titles (ones that make a [[Title]] link ambiguous, and ones a private note would), and orphan notes that nothing links to. Writes nothing; exit 1 when there is a finding.',
+      'Check the content for the author: public notes without a description, duplicate titles (ones several public notes share, and ones a private note shares), and orphan notes that nothing links to. Any unresolved reference fails it. Writes nothing; exit 1 when there is a finding.',
     sections: [
       {
         title: 'Flags',

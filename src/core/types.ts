@@ -59,6 +59,10 @@ interface PageBase {
   links: string[];
   /** The public pages whose body links here, newest first. Filled after conversion. */
   backlinks: Page[];
+  /** References the body pass could not resolve, as one-line messages. The
+   *  page ships with each marked in place; the note page repeats them above the
+   *  body so an author sees them on the deployed site too. */
+  brokenRefs: string[];
 }
 
 export interface Page extends PageBase {
