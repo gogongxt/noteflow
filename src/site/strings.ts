@@ -70,7 +70,6 @@ const EN = {
   noPublicNotes: 'No public notes yet',
 
   subpages: 'Subpages',
-  updated: 'Updated',
   editPage: 'Edit this page',
   moreTags: '{n} more',
   linkedFrom: 'Linked from',
@@ -203,7 +202,6 @@ const ZH_CN: UiStrings = {
   noPublicNotes: '还没有公开的笔记',
 
   subpages: '子页面',
-  updated: '更新于',
   editPage: '编辑此页面',
   moreTags: '还有 {n} 个',
   linkedFrom: '反向链接',

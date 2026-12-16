@@ -15,9 +15,9 @@ export function xmlEsc(str: unknown): string {
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 }
 
-/** The freshness signal for a page: `updated` when the author set it, else `date`. */
+/** The freshness signal for a page: its own date. */
 function lastModified(page: Page): string | null {
-  return datePart(page.updated) ?? datePart(page.date);
+  return datePart(page.date);
 }
 
 /** Newest lastmod in a set; an aggregate page (home, archives, a tag) changes

@@ -4,7 +4,6 @@ export type { ParsedNode };
 export interface Frontmatter {
   title?: unknown;
   date?: unknown;
-  updated?: unknown;
   description?: unknown;
   tags?: unknown;
   public?: unknown;
@@ -20,7 +19,6 @@ export interface NodeState {
   date: string | null;
   tags: string[];
   description: string | null;
-  updated: string | null;
   abbrlink: string | null;
   content: string;
   raw: string;
@@ -40,7 +38,6 @@ interface PageBase {
   href: string;
   title: string;
   date: string | null;
-  updated: string | null;
   tags: string[];
   /** A one-line subtitle for the cards, the meta tags and the feed. */
   description: string | null;

@@ -155,7 +155,7 @@ test('lang builds: zh-CN shows the Chinese chrome, note text untouched; en stays
   // No leftover of the listed English chrome anywhere in the zh-CN tree.
   const leftovers = [
     '>Archives<', '>Tags<', '>RSS<', '>Search<', '>Subpages<', '>On this page<',
-    '>Previous', '>Next', '>Updated ', 'Join the discussion', '>Comments<',
+    '>Previous', '>Next', 'Join the discussion', '>Comments<',
     'Skip to content', 'aria-label="Search notes"', 'Table of contents',
     ' — knowledge base and blog',
     '>Powered by ', '>By ', 'Powered by GitHub Discussions',

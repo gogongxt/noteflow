@@ -86,9 +86,7 @@ function backlinksNav(t: SiteCtx['t'], page: Page): string {
 function postMeta(page: Page, ctx: SiteCtx): string {
   const parts: string[] = [];
   const d = datePart(page.date);
-  const u = datePart(page.updated);
   if (d) parts.push(`<span class="meta-date"><time datetime="${esc(d)}">${esc(d)}</time></span>`);
-  if (u && u !== d) parts.push(`<span class="meta-updated">${esc(ctx.t.updated)} <time datetime="${esc(u)}">${esc(u)}</time></span>`);
   const meta = parts.length ? `<p class="post-meta">${parts.join('<span class="sep" aria-hidden="true">·</span>')}</p>` : '';
   const tags = Array.isArray(page.tags) ? page.tags.filter(Boolean) : [];
   const tagHtml = tagListHtml(ctx.t, ctx, tags);

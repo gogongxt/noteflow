@@ -105,7 +105,6 @@ tags: [docker, ops]
   it writes one too — the local day of the build — so a note dropped into the
   tree undated gets dated once and joins the timeline. A page that already has
   a `date` keeps it; the build never rewrites an existing one.
-  `updated` shows a separate "updated" line when it differs from the date.
 - `description` is a one-line subtitle: it fills the cards on the home, tag
   and archive pages, the `<meta>` description, the share card and the feed.
   The text is plain, not Markdown: it is rendered literally and escaped.

@@ -12,7 +12,6 @@ function note(over: Partial<Page> & { relPath: string; title: string }): Page {
     abbrlink: 'abcd1234',
     href: '/posts/abcd1234',
     date: null,
-    updated: null,
     tags: [],
     description: null,
     html: '',

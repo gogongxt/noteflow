@@ -1527,14 +1527,6 @@ test('date: an unparseable frontmatter date fails the build instead of vanishing
   assert.throws(() => resolveTree(tree), /date is not a valid YYYY-MM-DD date/);
 });
 
-test('updated: the raw frontmatter text wins, so a +08:00 timestamp keeps its calendar day', () => {
-  const root = tmpDir();
-  // 07:00 +08:00 is the previous day in UTC; toISOString would show the 29th.
-  writeFile(root, 'a/index.md', '---\ntitle: T\npublic: true\nupdated: 2026-01-30 07:00:00 +08:00\n---\nbody');
-  const { pages } = resolveTree(scanTree(root).root);
-  assert.equal(pages[0].updated, '2026-01-30');
-});
-
 test('output writes refuse a dist-relative path that escapes the root (crafted abbrlink)', async () => {
   const { writeDiff, writeMissing } = await import('../src/build/outputs.ts');
   const dist = tmpDir('out-escape-');

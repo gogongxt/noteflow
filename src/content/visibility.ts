@@ -80,7 +80,6 @@ export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
     let title = node.name;
     let abbrlink: string | null = null;
     let date: string | null = null;
-    let updated: string | null = null;
     let own: boolean | undefined;
 
     if (node.pagePath) {
@@ -93,7 +92,6 @@ export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
       abbrlink = readAbbrlink(data);
       const src = splitSource(raw);
       date = checkDate(rawDateString(src.yaml, data), label);
-      updated = normalizeUpdated(rawDateString(src.yaml, data, 'updated'), data, label);
       own = declared(data.public, 'public', label);
     }
 
@@ -104,7 +102,6 @@ export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
       date,
       tags: normalizeTags(data.tags),
       description: normalizeDescription(data.description, label),
-      updated,
       abbrlink,
       content,
       raw,
@@ -133,7 +130,6 @@ function collect(node: TreeNode, out: Page[]): void {
       relPath: node.relPath,
       title: st.title,
       date: st.date,
-      updated: st.updated,
       tags: st.tags,
       description: st.description,
       abbrlink: st.abbrlink ?? '',
@@ -240,19 +236,8 @@ function checkDate(raw: string | null, label: string): string | null {
   return part;
 }
 
-/** The raw text wins: YAML turns `2026-01-30 07:00:00 +08:00` into a Date whose
- *  UTC day is the 29th. */
-function normalizeUpdated(raw: string | null, data: Frontmatter, label: string): string | null {
-  if (data.updated == null) return null;
-  const fromRaw = datePart(raw);
-  if (fromRaw) return fromRaw;
-  const value = data.updated;
-  if (value instanceof Date) return asDate(value, 'updated', label);
-  throw new BuildError(`${label}: frontmatter field updated is not a valid YYYY-MM-DD date: ${JSON.stringify(String(value).trim())}`);
-}
-
 function emptyState(): NodeState {
-  return { title: '', date: null, tags: [], description: null, updated: null, abbrlink: null, content: '', raw: '', data: {} };
+  return { title: '', date: null, tags: [], description: null, abbrlink: null, content: '', raw: '', data: {} };
 }
 
 export function buildSidebar(root: TreeNode, pageByRelPath: Map<string, Page>): SidebarItem[] {
