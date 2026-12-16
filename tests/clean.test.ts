@@ -24,7 +24,10 @@ function site(over: (s: Site) => Record<string, string> = () => ({})): Site {
   const root = tmpDir('nf-clean-');
   const s: Site = { root, content: path.join(root, 'notes'), dist: path.join(root, 'site'), cache: path.join(root, 'cache'), config: path.join(root, 'site.config.mjs') };
   writeFile(root, 'notes/a.md', '---\ntitle: A\n---\n\none note\n');
-  fs.writeFileSync(s.config, `export default ${JSON.stringify({ url: 'https://e.com', siteName: 't', contentDir: s.content, outDir: s.dist, cacheDir: s.cache, ...over(s) })};\n`);
+  // The manifest lives inside the fixture root too: the default repo-root one
+  // would otherwise be deleted by every clean fixture.
+  const manifestFile = path.join(root, 'manifest.json');
+  fs.writeFileSync(s.config, `export default ${JSON.stringify({ url: 'https://e.com', siteName: 't', contentDir: s.content, outDir: s.dist, cacheDir: s.cache, manifestFile, ...over(s) })};\n`);
   return s;
 }
 
@@ -109,4 +112,15 @@ test('only the noteflow caches go: other tools keep theirs, an all-ours cacheDir
   assert.match(gone.stdout, /^✓ Removed .*\/cache\/$/m);
   assert.ok(!fs.existsSync(t.cache), 'a cacheDir holding only noteflow caches should be removed');
   assert.match(clean(t).stdout, /✓ Nothing to remove/);
+});
+
+test('overlapping public/private output trees are refused before clean deletes anything', () => {
+  const s = site((d) => ({ privateOutDir: path.dirname(d.dist) }));
+  fakeOutput(s.dist);
+  writeFile(path.dirname(s.dist), 'unrelated.txt', 'keep');
+  const r = clean(s);
+  assert.notEqual(r.status, 0, r.stdout);
+  assert.match(r.stderr, /privateOutDir .* must be separate from outDir/);
+  assert.equal(fs.readFileSync(path.join(s.dist, 'index.html'), 'utf8'), '<html></html>');
+  assert.equal(fs.readFileSync(path.join(path.dirname(s.dist), 'unrelated.txt'), 'utf8'), 'keep');
 });

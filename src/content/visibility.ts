@@ -59,16 +59,24 @@ interface ResolveResult {
   privateItems: PrivateItem[];
 }
 
-export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
+/** What a resolution covers: the public tree (private content excluded —
+ *  physical exclusion) or the private-enabled tree (every page, served only
+ *  behind the admin login). `isPublic` is still recorded in both. */
+export interface ResolveOptions {
+  includePrivate?: boolean;
+}
+
+export function resolveTree(parsedRoot: ParsedNode, opts: ResolveOptions = {}): ResolveResult {
+  const includePrivate = !!opts.includePrivate;
   const privateItems: PrivateItem[] = [];
   const root = parsedRoot as TreeNode;
   root.state = emptyState();
   root.isPublic = true;
   for (const child of root.children) visit(child as TreeNode, ROOT_SCOPE);
-  root.hasPublicContent = root.children.some((c) => (c as TreeNode).hasPublicContent);
+  root.hasContent = root.children.some((c) => (c as TreeNode).hasContent);
 
   const pages: Page[] = [];
-  for (const child of root.children) collect(child as TreeNode, pages);
+  for (const child of root.children) collect(child as TreeNode, pages, includePrivate);
   return { root, pages, privateItems };
 
   function visit(node: TreeNode, scope: Scope): void {
@@ -117,14 +125,16 @@ export function resolveTree(parsedRoot: ParsedNode): ResolveResult {
 
     for (const child of node.children) visit(child as TreeNode, below);
 
-    node.hasPublicContent = (!!node.pagePath && isPublic) || node.children.some((c) => c.hasPublicContent);
+    // What this tree shows: in the public tree a node counts only when it or
+    // a descendant publishes; in the full tree every page counts.
+    node.hasContent = (!!node.pagePath && (includePrivate || isPublic)) || node.children.some((c) => c.hasContent);
   }
 }
 
-function collect(node: TreeNode, out: Page[]): void {
-  if (!node.hasPublicContent) return;
+function collect(node: TreeNode, out: Page[], includePrivate: boolean): void {
+  if (!node.hasContent) return;
   const st = node.state;
-  if (node.pagePath && node.isPublic) {
+  if (node.pagePath && (includePrivate || node.isPublic)) {
     out.push({
       node,
       relPath: node.relPath,
@@ -146,9 +156,10 @@ function collect(node: TreeNode, out: Page[]): void {
       content: st.content,
       raw: st.raw,
       data: st.data,
+      private: !node.isPublic,
     });
   }
-  for (const c of node.children) collect(c as TreeNode, out);
+  for (const c of node.children) collect(c as TreeNode, out, includePrivate);
 }
 
 /** The node's public child pages, depth-first. A grouping node (no `index.md`)
@@ -159,7 +170,7 @@ export function collectChildPages(node: TreeNode, pageByNode: Map<TreeNode, Page
   const out: Page[] = [];
   const visit = (n: TreeNode): void => {
     for (const c of n.children) {
-      if (!c.hasPublicContent) continue;
+      if (!c.hasContent) continue;
       const page = c.pagePath ? pageByNode.get(c) : undefined;
       if (page) out.push(page);
       else visit(c);
@@ -244,7 +255,7 @@ export function buildSidebar(root: TreeNode, pageByRelPath: Map<string, Page>): 
   return root.children.map((c) => sidebarItem(c as TreeNode, pageByRelPath)).filter((x): x is SidebarItem => x !== null);
 
   function sidebarItem(node: TreeNode, pageMap: Map<string, Page>): SidebarItem | null {
-    if (!node.hasPublicContent) return null;
+    if (!node.hasContent) return null;
     const own = pageMap.get(node.relPath) ?? null;
     const children = node.children.map((c) => sidebarItem(c as TreeNode, pageMap)).filter((x): x is SidebarItem => x !== null);
     return {
@@ -252,6 +263,7 @@ export function buildSidebar(root: TreeNode, pageByRelPath: Map<string, Page>): 
       relPath: node.relPath,
       title: own?.title ?? node.state.title,
       href: own ? own.href : null,
+      private: !node.isPublic || undefined,
       children,
     };
   }

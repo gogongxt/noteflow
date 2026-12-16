@@ -4,11 +4,13 @@
 // block it is the serving daemon (src/serve/daemon.ts).
 import path from 'node:path';
 import { argPath, BuildError, fatal, parseArgs, realPath } from '../core/util.ts';
-import { basePathOf, loadConfig, repoPath, CONFIG_FILES, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT } from '../core/config.ts';
+import { basePathOf, loadConfig, repoPath, CONFIG_FILES, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT, type AppConfig } from '../core/config.ts';
+import fs from 'node:fs';
 import { createStaticServer } from '../serve/static.ts';
 import { configFeed, hashFeed, redirectsFeed } from '../serve/live.ts';
 import { startSyncDaemon, type SyncDaemon } from '../serve/daemon.ts';
 import { Reload } from '../serve/reload.ts';
+import { AuthGate } from '../serve/auth.ts';
 import { maybeHelp } from './help.ts';
 
 maybeHelp('serve');
@@ -19,6 +21,13 @@ const cfg = await loadConfig(CONFIG_ARG, CONTENT_ARG).catch(fatal);
 const ROOT = args.root !== undefined ? argPath('--root', String(args.root), REPO_ROOT) : path.resolve(REPO_ROOT, cfg.outDir);
 // realPath, not realpathSync: in sync mode the dir may not exist until the first build.
 const REAL_ROOT = realPath(ROOT);
+// The private-enabled tree (public + private pages), served only behind the
+// admin login. An explicit --private-root wins; else privateOutDir from the
+// config, else `<root>-private`. The server checks per request that the tree
+// exists (a mirroring host builds it after boot).
+const PRIVATE_ROOT = args['private-root'] !== undefined
+  ? argPath('--private-root', String(args['private-root']), REPO_ROOT)
+  : undefined;
 
 const portArg = args.port ?? process.env.PORT;
 const PORT = Number(portArg || 7060);
@@ -43,7 +52,11 @@ const config = configFeed(
   () => loadConfig(CONFIG_ARG, CONTENT_ARG),
 );
 const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
+const privateRoot = (now: AppConfig): string => PRIVATE_ROOT ?? path.resolve(REPO_ROOT, now.privateOutDir ?? ROOT + '-private');
+const privateHashes = hashFeed(() => [path.join(privateRoot(config.current), 'build-info.json')]);
 const redirects = redirectsFeed(() => path.join(ROOT, 'redirects.json'));
+const privateRedirects = redirectsFeed(() => path.join(privateRoot(config.current), 'redirects.json'));
+const gate = new AuthGate();
 
 // The config block travels with the notes repository, so it alone must not
 // turn every machine's preview into a resetting mirror: the daemon arms only
@@ -72,6 +85,11 @@ const server = createStaticServer({
   config,
   cspHashes: hashes,
   redirects,
+  privateRoot: () => privateRoot(config.current),
+  privateRealRoot: () => realPath(privateRoot(config.current)),
+  privateCspHashes: privateHashes,
+  privateRedirects,
+  gate,
   reload: args.dev === true ? new Reload(REAL_ROOT) : undefined,
   // Only a running mirror with a secret set answers the webhook; otherwise the
   // path is an ordinary 404/405 like any other.
@@ -82,6 +100,16 @@ server.listen(PORT, HOST, () => {
   const base = basePathOf(config.current.url);
   const host = EVERYWHERE ? 'localhost' : HOST.includes(':') ? `[${HOST}]` : HOST;
   console.log(`Previewing ${path.relative(process.cwd(), ROOT) || 'dist'}/ at http://${host}:${PORT}${base ? base + '/' : '/'}  (CSP as production, minus upgrade-insecure-requests — this is http)`);
+  const authOn = !!(cfg.auth || process.env.NOTEFLOW_AUTH_PASSWORD_HASH);
+  const initialPrivateRoot = privateRoot(cfg);
+  if (fs.existsSync(path.join(initialPrivateRoot, 'build-info.json'))) {
+    console.log(
+      `  Private tree: ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/ — ` +
+        (authOn ? `served behind the login at ${base}/__auth/login` : 'NOT reachable (no auth configured: set auth.passwordHash in site.config.local.mjs or NOTEFLOW_AUTH_PASSWORD_HASH)'),
+    );
+  } else {
+    console.log(`  No private tree at ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/: public pages only`);
+  }
   if (EVERYWHERE) console.log('  Reachable from every interface: on a public host, keep a TLS proxy in front.');
   else if (args.sync === true) console.log('  Loopback only — other machines need --host 0.0.0.0.');
 });

@@ -22,6 +22,8 @@
 #   ./start.sh lint        content check for the author: public notes without a
 #                           description, duplicate titles, orphan notes; writes
 #                           nothing, exit 1 when there is a finding
+#   ./start.sh auth        admin login setup: `auth password` hashes a password
+#                           for auth.passwordHash, `auth totp` mints a TOTP secret
 #   ./start.sh deploy       build + publish to the server
 #   ./start.sh doctor       check local dependencies
 #
@@ -52,7 +54,7 @@ die()  { printf '%s  ✗%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 # config is read, so even a checkout with a broken config can explain itself.
 help_command=""
 case "${1:-}" in
-  build|check|serve|watch|sync|clean|new|lint|doctor|deploy) help_command="$1" ;;
+  build|check|serve|watch|sync|clean|new|lint|doctor|deploy|auth) help_command="$1" ;;
 esac
 [ "$help_command" = check ] && help_command=build
 if [ -n "$help_command" ]; then
@@ -266,6 +268,11 @@ do_watch() {
 # -----------------------------------------------------------------------------
 # Deploy / clean
 # -----------------------------------------------------------------------------
+do_auth() {
+  need_node
+  exec node src/cli/auth.ts "$@"
+}
+
 do_deploy() {
   do_build
   [ -f scripts/deploy.sh ] || die "scripts/deploy.sh is not implemented yet"
@@ -349,6 +356,7 @@ case "${1:-all}" in
   clean)  shift; do_clean "$@" ;;
   new)    shift; do_new "$@" ;;
   lint)   shift; do_lint "$@" ;;
+  auth)   shift; do_auth "$@" ;;
   all)    doctor; do_build; do_serve ;;
   *)      die "unknown command: ${1:-} (see ./start.sh --help)" ;;
 esac

@@ -79,6 +79,25 @@ function repoLink(t: SiteCtx['t'], repoUrl: string | undefined): string {
   );
 }
 
+/** Sign in/out follows the theme toggle. A person-and-enter arrow is the
+ *  signed-out action; a door-and-exit arrow is the signed-in one. Both ship in
+ *  every tree so the cookie sync can switch them without replacing the header. */
+function authButton(ctx: SiteCtx): string {
+  if (!ctx.authEnabled) return '';
+  const isLogout = ctx.authAction === 'logout';
+  const label = esc(isLogout ? ctx.t.signedIn : ctx.t.signIn);
+  const href = esc(siteUrl(ctx.site, isLogout ? '/__auth/logout' : '/__auth/login'));
+  return (
+    `<form class="auth-form" method="post" action="${href}"><button type="submit" class="icon-btn auth-btn${isLogout ? ' is-authed' : ''}" aria-label="${label}" title="${label}" data-home="${esc(siteUrl(ctx.site, '/'))}" data-auth-state="${isLogout ? 'in' : 'out'}" data-label-in="${esc(ctx.t.signedIn)}" data-label-out="${esc(ctx.t.signIn)}">` +
+    '<svg class="icon auth-icon auth-icon-in" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">' +
+    '<circle cx="9" cy="7" r="3"/><path d="M3 20v-2a6 6 0 0 1 6-6h3M15 13l3 3-3 3M18 16h-6"/></svg>' +
+    '<svg class="icon auth-icon auth-icon-out" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">' +
+    '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></svg>' +
+    (isLogout ? '<span class="auth-dot" aria-hidden="true"></span>' : '') +
+    '</button></form>'
+  );
+}
+
 function navSpinner(): string {
   return '<span class="nav-spinner" data-nav-spinner aria-hidden="true"></span>';
 }
@@ -107,6 +126,7 @@ export function header(
     (breadcrumbs ? `<div class="header-crumbs" data-region="crumbs">${breadcrumbs}</div>\n` : '') +
     `<div class="header-actions">\n${searchTrigger(ctx.t, ctx.assets)}\n<nav class="top-nav" aria-label="${esc(ctx.t.siteNav)}"><ul>${nav}</ul></nav>\n${repoLink(ctx.t, ctx.site.repoUrl)}\n</div>\n` +
     themeToggle(ctx.t) + '\n' +
+    authButton(ctx) + '\n' +
     (hasToc ? tocToggle(ctx.t) + '\n' : '') +
     navSpinner() + '\n' +
     '</div>\n' +

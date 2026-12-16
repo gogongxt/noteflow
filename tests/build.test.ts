@@ -1777,6 +1777,9 @@ test('gen-nginx fails closed without touching the output file', async () => {
   const malformed = path.join(manifestDir, 'malformed.json');
   fs.writeFileSync(malformed, JSON.stringify({ buildId: 'x', csp: { inlineScriptHashes: ["'sha256-x='"] } }));
   refuse(malformed, /malformed CSP hash/);
+  const priv = path.join(manifestDir, 'private.json');
+  fs.writeFileSync(priv, JSON.stringify({ buildId: 'x', includesPrivate: true, csp: { inlineScriptHashes: ['sha256-abc='], inlineStyleHashes: [] } }));
+  refuse(priv, /private-enabled tree/);
 });
 
 // ---------------------------------------------------------------------------
@@ -1832,7 +1835,7 @@ suite('base-path profile: every emitted URL carries the url pathname prefix', ()
         } catch {
           target = m[1].replace(/\/$/, '');
         }
-        if (!target) continue;
+        if (!target || target.startsWith('__auth/')) continue;
         assert.ok(
           fs.existsSync(path.join(out, target)) || fs.existsSync(path.join(out, target, 'index.html')),
           `dangling prefixed URL: /noteflow/${m[1]}`,

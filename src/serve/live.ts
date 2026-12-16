@@ -1,6 +1,5 @@
-// What the long-lived server re-reads as the files behind it change (the
-// config, the build's CSP hashes, the redirect table): probed by mtime, never
-// parsed per request, and the last good value survives a broken file.
+// Config and redirects reload on mtime changes; the small CSP manifest is
+// read per request so a new build cannot retain stale hashes.
 import fs from 'node:fs';
 import type { AppConfig } from '../core/config.ts';
 import { hashesOf, type CspHashes } from '../core/csp.ts';
@@ -45,19 +44,12 @@ const NONE: CspHashes = { script: [], style: [] };
  *  that exists (dist/build-info.json, else the manifest). */
 export function hashFeed(sources: () => string[]): () => CspHashes {
   let lastGood: CspHashes = NONE;
-  let key = '';
   return () => {
     const src = sources().find((p) => fs.existsSync(p));
-    if (!src) return lastGood;
+    if (!src) return NONE;
     try {
-      const next = `${src}:${fs.statSync(src).mtimeMs}`;
-      if (next === key) return lastGood;
       const hashes = hashesOf(JSON.parse(fs.readFileSync(src, 'utf8')));
-      // Empty lists would lock every inline script and style out.
-      if (hashes.script.length || hashes.style.length) {
-        lastGood = hashes;
-        key = next;
-      }
+      if (hashes.script.length || hashes.style.length) lastGood = hashes;
     } catch {
       /* a half-written manifest keeps the last good hashes */
     }

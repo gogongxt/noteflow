@@ -3,24 +3,42 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { displayPath, parseArgs, runCli } from '../core/util.ts';
-import { sitePaths } from '../core/config.ts';
+import { assertSeparateOutputs, sitePaths } from '../core/config.ts';
 import { CACHE_DIRS } from '../core/caches.ts';
 import { assertOwnedDir, assertPreviousOutput } from '../build/owned-dir.ts';
 import { maybeHelp } from './help.ts';
 
 maybeHelp('clean');
 runCli(async () => {
-  const { content, dist, cache, themeDir } = await sitePaths(parseArgs(process.argv.slice(2)));
+  const { content, dist, privateDist, cache, themeDir, manifestFile, privateManifestFile } = await sitePaths(parseArgs(process.argv.slice(2)));
   const guard = { content, themeDir };
+  assertSeparateOutputs({ dist, privateDist, manifestFile, privateManifestFile });
   assertOwnedDir('outDir', dist, guard);
   assertPreviousOutput(dist);
+  assertOwnedDir('outDir', privateDist, guard);
+  assertPreviousOutput(privateDist);
   assertOwnedDir('cacheDir', cache, guard);
 
   const exists = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
   const removed: string[] = [];
-  if (exists(dist)) {
-    fs.rmSync(dist, { recursive: true, force: true });
-    removed.push(`${displayPath(dist)}/`);
+  for (const dir of [dist, privateDist]) {
+    if (exists(dir)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed.push(`${displayPath(dir)}/`);
+    }
+  }
+  // The manifests are ours too (the private tree's records the gated output);
+  // only remove the ones a previous build wrote (never a hand-made file).
+  for (const m of [manifestFile, privateManifestFile]) {
+    if (!exists(m)) continue;
+    try {
+      if (typeof (JSON.parse(fs.readFileSync(m, 'utf8')) as { buildId?: unknown }).buildId === 'string') {
+        fs.rmSync(m, { force: true });
+        removed.push(displayPath(m));
+      }
+    } catch {
+      /* not ours to remove */
+    }
   }
   const caches = Object.values(CACHE_DIRS).filter((name) => exists(path.join(cache, name)));
   if (caches.length) {

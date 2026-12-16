@@ -31,6 +31,9 @@ const HELP: Record<string, HelpSpec> = {
         rows: [
           ['--check', 'CI gate: writes outDir, but no abbrlinks, cache entries or network requests'],
           ['--reproducible', 'stamp the build from SOURCE_DATE_EPOCH (0 when unset) instead of now'],
+          ['--public-only', 'build only the public tree (skip the private-enabled tree); also config publicOnly'],
+          ['--private-out <dir>', 'output of the private-enabled tree (default: privateOutDir, else <outDir>-private)'],
+          ['--private-manifest <file>', 'manifest of the private-enabled tree (default: <manifestFile> with .private.json)'],
         ],
       },
       {
@@ -64,6 +67,7 @@ const HELP: Record<string, HelpSpec> = {
           ['--config <file>', 'named profile; resolves the site URL and base path'],
           ['--content <dir>', 'content tree the config resolves against'],
           ['--root <dir>', 'directory to serve (default: outDir)'],
+          ['--private-root <dir>', 'private-enabled tree behind the admin login (default: privateOutDir, else <root>-private)'],
           ['--port <n>', 'listen port (default: PORT, else 7060)'],
           ['--host <addr>', 'interface to listen on (default: 127.0.0.1; a container passes 0.0.0.0)'],
           ['--dev', 'reload open pages once a rebuild lands (./start.sh watch passes it)'],
@@ -175,6 +179,21 @@ const HELP: Record<string, HelpSpec> = {
           ['--config <file>', 'config for the site URL and framing origins'],
           ['--out <file>', 'write the snippet here instead of stdout'],
           ['--redirects-out <file>', 'write the redirect location blocks here instead of stdout'],
+        ],
+      },
+    ],
+  },
+  auth: {
+    usage: './start.sh auth password [--password <pw>] | ./start.sh auth totp [--config <file>]',
+    summary:
+      'Admin-login setup for the private-enabled tree: password prints an auth.passwordHash, totp mints a base32 auth.totpSecret with its otpauth URL. Put the values in site.config.local.mjs (or the NOTEFLOW_AUTH_PASSWORD_HASH / NOTEFLOW_AUTH_TOTP_SECRET env vars).',
+    sections: [
+      {
+        title: 'Subcommands',
+        rows: [
+          ['password', 'hash a password (prompts without echo on a tty, else reads stdin); at least 8 characters'],
+          ['--password <pw>', 'non-interactive password input (a shell history hazard)'],
+          ['totp', 'print a fresh TOTP secret, issuer/account labels and the otpauth:// URL'],
         ],
       },
     ],

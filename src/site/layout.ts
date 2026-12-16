@@ -20,6 +20,11 @@ export interface SiteCtx {
   prevNext: Map<string, PrevNext>;
   home: Page[];
   counts: { published: number };
+  /** The site has private content: the header offers a sign-in (public tree)
+   *  or sign-out (private-enabled tree) icon. */
+  authEnabled?: boolean;
+  /** Which tree this build is: the header icon and footer link follow it. */
+  authAction?: 'login' | 'logout';
   /** tagKey (`tagKey()`) → URL path segment, shared by links and emitted dirs. */
   tagSlugs: Map<string, string>;
   themeInitSrc: string;

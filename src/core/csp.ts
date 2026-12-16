@@ -60,7 +60,7 @@ export function buildCsp(hashes: CspHashes, cfg: AppConfig, production = false):
     `frame-src ${frameSrcOf(cfg)}`,
     "frame-ancestors 'none'",
     "base-uri 'none'",
-    "form-action 'none'",
+    "form-action 'self'",
     "object-src 'none'",
     ...(production ? ['upgrade-insecure-requests'] : []),
   ].join('; ');

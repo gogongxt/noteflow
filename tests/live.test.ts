@@ -110,6 +110,19 @@ test('--dev injects the reload script into pages, under the base path too, and s
   }
 });
 
+test('a missing build-info has no stale CSP hashes to lend a new tree', () => {
+  const root = tmpDir('nf-hash-feed-');
+  const feed = hashFeed(() => [path.join(root, 'build-info.json')]);
+  assert.deepEqual(feed(), { script: [], style: [] });
+  fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify({ csp: { inlineScriptHashes: [], inlineStyleHashes: ['sha256-b2xkLXN0eWw='] } }));
+  feed();
+  assert.deepEqual(feed(), { script: [], style: ['sha256-b2xkLXN0eWw='] });
+  fs.writeFileSync(path.join(root, 'build-info.json'), JSON.stringify({ csp: { inlineScriptHashes: [], inlineStyleHashes: ['sha256-bmV3LXN0eWxl'] } }));
+  assert.deepEqual(feed(), { script: [], style: ['sha256-bmV3LXN0eWxl'] });
+  fs.rmSync(path.join(root, 'build-info.json'));
+  assert.deepEqual(feed(), { script: [], style: [] });
+});
+
 test('every open page hears each landed build exactly once', async () => {
   const root = tmpDir('nf-reload-events-');
   writeFile(root, 'index.html', '<html><body></body></html>');

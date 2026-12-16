@@ -845,6 +845,29 @@ body::before {
   background: var(--accent-soft);
 }
 
+/* Private notes in the sidebar: a small lock before the title, muted tint. */
+.tree-link.is-private,
+.tree-label.is-private {
+  color: color-mix(in srgb, var(--fg-muted) 80%, var(--sem-orange));
+}
+
+.tree-link.is-private .tree-lock,
+.tree-label.is-private .tree-lock {
+  display: inline-block;
+  vertical-align: -0.1em;
+  margin-right: 0.25em;
+  opacity: 0.65;
+  color: var(--sem-orange);
+}
+
+.tree-link.is-private[aria-current="page"] {
+  color: var(--sem-orange);
+}
+
+.tree-link.is-private[aria-current="page"] .tree-lock {
+  opacity: 0.9;
+}
+
 .sidebar-nav summary {
   display: flex;
   align-items: center;
@@ -1125,4 +1148,62 @@ a.crumb-item-link:hover,
   color: var(--fg);
   background: var(--bg-subtle);
   font-weight: 600;
+}
+
+.auth-form {
+  display: contents;
+}
+
+/* Sign-in and sign-out icons ship together; script only toggles them. */
+.auth-btn {
+  position: relative;
+  margin-inline-start: 0.1rem;
+}
+
+.auth-btn .auth-icon-out {
+  display: none;
+}
+
+.auth-btn .auth-dot {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sem-green, #34a853);
+  border: 1.5px solid var(--header-bg, var(--bg));
+}
+
+.auth-btn.is-authed {
+  color: var(--accent);
+}
+
+.auth-btn.is-authed .auth-icon-in {
+  display: none;
+}
+
+.auth-btn.is-authed .auth-icon-out {
+  display: block;
+}
+
+/* Sign out (private-enabled tree footer only). */
+.site-footer .foot-logout {
+  margin-inline-start: auto;
+}
+.site-footer .foot-logout button {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.site-footer .foot-logout button:hover {
+  color: var(--fg);
+}
+
+.site-footer .foot-logout + .foot-icp {
+  margin-inline-start: 0;
 }

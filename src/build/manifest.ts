@@ -12,7 +12,13 @@ export interface ManifestInput {
   dist: string;
   contentRoot: string;
   pages: Page[];
+  /** Private content the audit probes for; empty for the private-enabled tree,
+   *  which holds private content by design. */
   privateItems: PrivateItem[];
+  /** How many private items the tree carries (the manifest's count). */
+  privateCount?: number;
+  /** This output is the private-enabled tree (every page, private included). */
+  includesPrivate?: boolean;
   cfg: AppConfig;
   skipAudit: boolean;
   /** Kept audit results (src/build/derived-cache.ts). */
@@ -68,12 +74,15 @@ export function finishBuild(input: ManifestInput, manifestFile: string): Finishe
     buildId,
     builtAt: input.buildTime.toISOString(),
     pandocVersion: input.pandocVersion,
-    counts: { ...input.counts, private: input.privateItems.length },
+    counts: { ...input.counts, private: input.privateCount ?? input.privateItems.length },
     contentHash: hashContent(input.contentRoot),
     distHash: hashDist(input.dist),
     abbrlinkWrites: input.abbrlinkWrites,
-    // gen-nginx refuses a manifest whose hashes are incomplete.
+    // gen-nginx refuses a manifest whose hashes are incomplete, and one of the
+    // private-enabled tree (its CSP hashes describe the gated output, not the
+    // static deployment).
     audited: !input.skipAudit,
+    ...(input.includesPrivate ? { includesPrivate: true } : {}),
     csp: {
       inlineScriptHashes: [...new Set(input.scriptHashes)],
       inlineStyleHashes: [...new Set(styleHashes)],

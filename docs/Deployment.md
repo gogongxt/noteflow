@@ -15,7 +15,7 @@ The published image bundles everything the build needs — Node, pandoc with `+s
 docker run --rm -p 8080:8080 -v "$PWD/notes:/app/notes:rw" ghcr.io/gogongxt/noteflow:latest
 ```
 
-Open <http://localhost:8080>. On start the container builds `/app/notes` and serves `dist/` through the project's own server, which sends production's CSP and cache policy. Two deliberate choices:
+Open <http://localhost:8080>. The container builds and serves `dist/`; it also writes `dist-private/`, available only after [admin login](https://gogongxt.github.io/noteflow/posts/5ec70f90#private-content-and-the-admin-login). Without login configured, only the public tree is served. Two deliberate choices:
 
 - **It builds on every start**, because CSP hashes are computed over the output bytes and a baked-in `dist/` would go stale the moment you edit a note. A build failure exits non-zero rather than serving the previous tree.
 - **No `upgrade-insecure-requests`**, which the production nginx headers carry. That directive only makes sense behind TLS; on plain http it would rewrite same-origin requests to `https://` and break them.
@@ -28,7 +28,7 @@ The `:rw` matters: a note's abbrlink — and, if it has no date, a build-day dat
 docker compose up
 ```
 
-The compose file also drops every Linux capability but the one root needs to write notes owned by another uid, and forbids privilege escalation inside the container (`cap_drop`, `cap_add`, `no-new-privileges`). Nothing in the image needs any other capability. In sync mode even that one can go: the clone is root's own.
+Compose interpolates `$`: in `NOTEFLOW_AUTH_PASSWORD_HASH`, write every literal `$` as `$$`, as the commented compose example shows. `docker run -e` and a mounted local config need no such escaping. The compose file also drops unnecessary Linux capabilities and forbids privilege escalation.
 
 ## The container as a mirror of your notes repository
 
@@ -57,7 +57,7 @@ docker run --rm -p 8080:8080 \
   ghcr.io/gogongxt/noteflow:latest
 ```
 
-**Push access is code access.** Both files are JavaScript, and both run at every build — the notes-root copy included, on a mirror host too, next to its push key. Let only people you would trust to run code on that host push to the notes repository.
+**Push access is code access.** Notes-root config runs on the mirror host, so trust its editors accordingly. Keep admin credentials in the project-root `site.config.local.mjs` or the container environment (`NOTEFLOW_AUTH_PASSWORD_HASH`, `NOTEFLOW_AUTH_TOTP_SECRET`), not in the notes repository — even a private Gitea repository is not the serving host's secret store.
 
 Your `siteName`, copyright line and [footer options](https://gogongxt.github.io/noteflow/posts/5ec70f90#footer) go in the same file: the neutral config ships no `repoUrl`, so the header never points at this project's repository on your site, and the footer's backlinks are the linked © line and the "Powered by NoteFlow" credit (`footer.credit: false` removes the mark and that credit, leaving the © line as plain text unless you give it a `copyrightUrl`.)
 
@@ -86,7 +86,9 @@ For a public host, terminate TLS in nginx and proxy to the container. Publish th
 docker run -d -p 127.0.0.1:8080:8080 … ghcr.io/gogongxt/noteflow:latest
 ```
 
-`deploy/nginx/noteflow-proxy.conf` in the repository is the reference server block: HSTS and the rate limits live there, everything else passes through. The container already sends the site's CSP, the other security headers and the cache policy — production's set, minus `upgrade-insecure-requests`, which only matters behind TLS and is covered by HSTS. Do not add a second CSP header at the proxy: browsers enforce every CSP header they receive, so a stale extra policy would block the site's hashed scripts and styles.
+With Docker port publishing, nginx usually appears as the bridge gateway. Set `NOTEFLOW_TRUSTED_PROXIES` to that address (for example `172.17.0.1`, confirmed with `docker network inspect`), never `0.0.0.0/0`. Only trusted proxies may supply forwarding headers; the nearest edge must set `X-Forwarded-For` to the client IP.
+
+`deploy/nginx/noteflow-proxy.conf` is the reference server block. The container supplies CSP and the other security headers; do not add a second CSP at nginx. HTTPS forwarding marks session cookies `Secure`, and failed logins are rate-limited by client IP.
 
 (The nginx setup further down serves `dist/` straight from disk — that is the non-container path, when you deploy with `./start.sh deploy` instead of Docker.)
 

@@ -28,7 +28,9 @@ export interface NodeState {
 export interface TreeNode extends ParsedNode {
   state: NodeState;
   isPublic: boolean;
-  hasPublicContent: boolean;
+  /** Visible in the resolved tree: public content in the public tree, every
+   *  page in the private-enabled tree. */
+  hasContent: boolean;
   children: TreeNode[];
 }
 
@@ -67,6 +69,9 @@ export interface Page extends PageBase {
   content: string;
   raw: string;
   data: Frontmatter;
+  /** Sealed by `public: false` (own or inherited). Only the private-enabled
+   *  tree builds such a page; the public tree never sees it. */
+  private: boolean;
 }
 
 /** The page's Markdown file, relative to the content root. */
@@ -87,6 +92,9 @@ export interface SidebarItem {
   relPath: string;
   title: string;
   href: string | null;
+  /** Sealed by `public: false` (own or inherited). Only the private-enabled
+   *  tree builds such a page; the sidebar marks it with a lock. */
+  private?: boolean;
   children: SidebarItem[];
 }
 

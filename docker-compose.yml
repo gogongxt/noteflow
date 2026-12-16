@@ -41,6 +41,14 @@ services:
       # the directory mounted here.
       # CONFIG: site.config.docs.mjs
       PORT: "8080"
+      # Required behind a host-published Docker reverse proxy: its gateway
+      # address, not every container. Verify yours with `docker network inspect`.
+      # NOTEFLOW_TRUSTED_PROXIES: "172.17.0.1"
+      # Admin login for the private-enabled tree (dist-private/, built next to
+      # dist/). Leave auth out of the mounted config by setting it here:
+      # NOTEFLOW_AUTH_PASSWORD_HASH: "scrypt$$16384$$8$$1$$…"   # ./start.sh auth password
+      # Escape every literal $ as $$ in Compose values; see docs/Deployment.md.
+      # NOTEFLOW_AUTH_TOTP_SECRET: "BASE32…"                # ./start.sh auth totp
     # Root without capabilities cannot write a notes tree owned by another uid,
     # which the bind mount above relies on. DAC_OVERRIDE covers that and
     # nothing else stays; no setuid binary may lift a process further.

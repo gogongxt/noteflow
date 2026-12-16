@@ -1010,3 +1010,35 @@ pre.lang-mermaid {
   font-family: var(--font-mono);
 }
 
+
+/* The private badge on a private note (private-enabled tree only): a lock
+   chip that sits right after the title, small enough not to compete with it. */
+.post-private {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
+  margin-left: 0.65rem;
+  padding: 0.22em 0.62em 0.22em 0.5em;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  vertical-align: middle;
+  translate: 0 -0.15em;
+  color: var(--sem-orange);
+  background: color-mix(in srgb, var(--sem-orange) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sem-orange) 32%, transparent);
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.post-private-icon {
+  display: block;
+  flex: none;
+  opacity: 0.9;
+}
+
+.post-private > span {
+  text-transform: none;
+}

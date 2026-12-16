@@ -138,6 +138,23 @@ const EN = {
   pageMoved: 'This page has moved',
   brokenRef: 'Unresolved reference',
   brokenRefNote: 'This reference could not be resolved. The build log names the note and the line; fix it and rebuild.',
+
+  loginTitle: 'Sign in',
+  loginPassword: 'Password',
+  loginTotp: 'Authenticator code',
+  loginSubmit: 'Sign in',
+  loginError: 'Wrong credentials',
+  loginRateLimited: 'Too many attempts. Try again later.',
+  loginNotConfigured: 'Private content is not enabled on this server.',
+  privateBadge: 'Private',
+  logout: 'Sign out',
+  signIn: 'Sign in',
+  signedIn: 'Signed in',
+  privateBadgeTitle: 'This note is private',
+  loginRequiredTitle: 'Sign in required',
+  loginRequiredBody: 'This page is private. Sign in with the admin account to read it.',
+  loginRequiredAction: 'Sign in to continue',
+  rememberMe: 'Remember me ({days} days)',
 } as const;
 
 export type UiStringsKey = keyof typeof EN;
@@ -270,6 +287,23 @@ const ZH_CN: UiStrings = {
   pageMoved: '此页面已迁移',
   brokenRef: '引用无法解析',
   brokenRefNote: '这条引用没能解析到目标。构建日志里有笔记路径和行号，修好后重新构建即可。',
+
+  loginTitle: '管理员登录',
+  loginPassword: '密码',
+  loginTotp: '验证码',
+  loginSubmit: '登录',
+  loginError: '密码或验证码不正确',
+  loginRateLimited: '尝试次数过多，请稍后再试',
+  loginNotConfigured: '此服务器未启用私有内容',
+  privateBadge: '私有',
+  logout: '退出登录',
+  signIn: '登录',
+  signedIn: '已登录',
+  privateBadgeTitle: '这是一篇私有笔记',
+  loginRequiredTitle: '需要登录',
+  loginRequiredBody: '这是一个私有页面。使用管理员账号登录后即可阅读。',
+  loginRequiredAction: '登录以继续',
+  rememberMe: '记住我（{days}天）',
 };
 
 export function strings(lang: string): UiStrings {

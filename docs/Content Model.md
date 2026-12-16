@@ -93,10 +93,9 @@ tags: [docker, ops]
   and everything below it — private. On a directory's `index.md` this is the
   directory switch: it seals the whole subtree — see [Privacy](#privacy). On a
   leaf `x.md` it keeps just that article private.
-  Whatever stays private never enters the output: not the page, its attachments,
-  its search entry, nor its title. `public: true` is accepted but redundant; a
-  quoted `"false"` counts the same; other spellings (`yes`, `on`, `1`) fail the
-  build rather than being guessed at.
+  Private pages never enter `dist/`; the separate `dist-private/` tree includes
+  them behind admin login. `public: true` is redundant; a quoted `"false"`
+  counts the same, while `yes`, `on`, and `1` fail the build.
 - `abbrlink` pins the page's URL forever, surviving renames and reorganizations.
   The first build that meets a page without one writes it into the frontmatter
   (`crc32(title + '|' + date)`); commit that change with the page.
@@ -126,10 +125,15 @@ tags: [docker, ops]
 
 # Privacy
 
-Privacy works by **physical exclusion**: private content is never built, so it
-cannot leak through search, feeds, archives or the sitemap. A page's title
-still reaches the build-failure report when *that page* has a broken link —
-the build refuses to publish and exits non-zero, so nothing is exposed.
+Privacy works by **physical exclusion** in the public tree (`dist/`): private
+content is never built there, so it cannot leak through search, feeds, archives
+or the sitemap. A page's title still reaches the build-failure report when
+*that page* has a broken link — the build refuses to publish and exits
+non-zero, so nothing is exposed.
+
+The full tree (`dist-private/`) includes private pages with a badge. Only the
+Node server serves it, after [admin login](./Configuration.md#private-content-and-the-admin-login); anonymous requests get a sign-in prompt. Static deployments
+never upload it. Disable it with `--public-only` / `publicOnly: true`.
 
 Everything publishes by default. `public: false` on an `index.md` seals that
 directory and everything below it; on a leaf `x.md` it keeps that one article

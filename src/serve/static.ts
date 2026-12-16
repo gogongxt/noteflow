@@ -11,6 +11,7 @@ import { securityHeaders } from '../core/headers.ts';
 import type { Reload } from './reload.ts';
 import { handleWebhook, WEBHOOK_PATH } from './webhook.ts';
 import { ATTACHMENT_TYPES } from '../render/attachments.ts';
+import { AUTH_PREFIX, AuthGate, authOf, cookieHeader, handleAuth, isHttps, loginRequiredPage, safeNext, uiCookieHeader } from './auth.ts';
 
 export interface StaticSite {
   /** As given: the lexical escape check runs against it. */
@@ -27,6 +28,16 @@ export interface StaticSite {
   /** The sync daemon's webhook, when armed: a POST to `/__sync` with the right
    *  secret calls `trigger` to poll now instead of waiting for the interval. */
   webhook?: { secret: string; trigger: () => void };
+  /** The private-enabled tree (public + private pages) and the gate that
+   *  guards it. Served only for a request carrying a valid admin session,
+   *  and only while the tree exists (its build-info.json is present: a
+   *  mirroring host may not have finished its first build yet). */
+  privateRoot?: string | (() => string);
+  privateRealRoot?: string | (() => string);
+  privateCspHashes?: () => CspHashes;
+  privateRedirects?: () => Map<string, string>;
+  /** Admin session store + rate limits; present enables `/__auth/*`. */
+  gate?: AuthGate;
 }
 
 const TYPES: Record<string, string> = {
@@ -97,7 +108,7 @@ export function redirectLocation(table: ReadonlyMap<string, string>, rawPath: st
   return `${target}${target.includes('?') ? '&' : '?'}${search.slice(1)}`;
 }
 
-export async function resolveFile(site: StaticSite, urlPath: string): Promise<string | null> {
+export async function resolveFile(site: Pick<StaticSite, 'root' | 'realRoot'>, urlPath: string): Promise<string | null> {
   const { root, realRoot } = site;
   const decoded = decodeURIComponentSafe(urlPath);
   if (decoded.includes('\0')) return null;
@@ -123,10 +134,39 @@ function plain(res: ServerResponse, status: number, body: string, headers: Recor
 
 export async function respond(req: IncomingMessage, res: ServerResponse, site: StaticSite): Promise<void> {
   const cfg = await site.config();
+  const privateRoot = typeof site.privateRoot === 'function' ? site.privateRoot() : site.privateRoot;
+  const privateRealRoot = typeof site.privateRealRoot === 'function' ? site.privateRealRoot() : site.privateRealRoot;
   const base = basePathOf(cfg.url);
-  const security = (): Record<string, string> => securityHeaders(buildCsp(site.cspHashes(), cfg));
+  const hasPrivateTree = cfg.publicOnly !== true && !!privateRoot && !!privateRealRoot && fs.existsSync(path.join(privateRoot, 'build-info.json'));
+  const { auth, error: authError } = authOf(cfg);
+  const gateOn = !!site.gate && (!!auth || !!privateRoot);
   // URL space carries the base path, dist/ does not — like on the real host.
   const url = new URL(req.url || '/', 'http://localhost');
+
+  // ---- the admin gate: /__auth/* endpoints ---------------------------------
+  if (site.gate && gateOn && inBase(url.pathname, base)) {
+    const rawAuthPath = url.pathname.slice(base.length) || '/';
+    if (rawAuthPath === AUTH_PREFIX + '/login' || rawAuthPath === AUTH_PREFIX + '/logout') {
+      await handleAuth(req, res, { cfg, base, rawPath: rawAuthPath, auth, authError, gate: site.gate, method: req.method || 'GET' });
+      return;
+    }
+  }
+
+  // Renew the cookie only until the session's absolute expiry.
+  const session = site.gate && auth ? site.gate.sessionOf(req, auth) : null;
+  const authenticated = session !== null;
+  const slidCookie: Record<string, string | string[]> = session
+    ? { 'Set-Cookie': [cookieHeader({ sid: session.sid, base, maxAgeSec: session.maxAgeSec, https: isHttps(req) }), uiCookieHeader(base, isHttps(req), session.maxAgeSec)] }
+    : gateOn && auth && site.gate!.hasSessionCookie(req) ? { 'Set-Cookie': uiCookieHeader(base, isHttps(req), 0) } : {};
+  const usePrivate = hasPrivateTree && authenticated;
+  const root = usePrivate ? privateRoot! : site.root;
+  const realRoot = usePrivate ? privateRealRoot! : site.realRoot;
+  const cspHashes = usePrivate ? site.privateCspHashes! : site.cspHashes;
+  const security = (): Record<string, string> => securityHeaders(buildCsp(cspHashes(), cfg));
+  // A response shaped by the session cookie must never be shared or cached
+  // across modes; the private tree is never stored at all.
+  const vary = (): Record<string, string | string[]> => (gateOn ? { Vary: 'Cookie', ...slidCookie } : {});
+  const privateCache = (cache: string): string => (usePrivate ? 'private, no-store' : cache);
 
   // The webhook is the one write the server answers (and only with --sync armed
   // and a secret configured). Every other method on every other path is 405.
@@ -158,7 +198,8 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   const rawPath = url.pathname.slice(base.length) || '/';
   // The config's table answers before anything else: a legacy .html key would
   // otherwise be swallowed by the built-in post redirect just below.
-  const moved = redirectLocation(site.redirects?.() ?? NO_REDIRECTS, rawPath, url.search);
+  const redirectTable = usePrivate && site.privateRedirects ? site.privateRedirects() : (site.redirects?.() ?? NO_REDIRECTS);
+  const moved = redirectLocation(redirectTable, rawPath, url.search);
   if (moved) {
     res.writeHead(301, { Location: moved });
     res.end();
@@ -173,31 +214,51 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   if (site.reload?.handle(req, res, rawPath)) return;
 
   // Like nginx's try_files; never 301 to a trailing slash (see csp.ts).
-  const file = await resolveFile(site, rawPath);
+  let file = await resolveFile({ root, realRoot }, rawPath);
+  if (!file && !usePrivate && hasPrivateTree && auth) {
+    // A private page or alias is an invitation to sign in, not a public 404.
+    const hidden = await resolveFile({ root: privateRoot!, realRoot: privateRealRoot! }, rawPath)
+      ?? (site.privateRedirects && redirectLocation(site.privateRedirects(), rawPath, url.search) ? rawPath : null);
+    if (hidden) {
+      const next = safeNext(url.pathname + url.search, base);
+      const page = loginRequiredPage(cfg, { base, next });
+      res.writeHead(401, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Robots-Tag': 'noindex, nofollow',
+        ...vary(),
+        ...securityHeaders(buildCsp({ script: [], style: page.styleHashes }, cfg)),
+      });
+      res.end(req.method === 'HEAD' ? undefined : page.html);
+      return;
+    }
+  }
   if (!file) {
-    const notFound = path.join(site.root, '404.html');
+    const notFound = path.join(root, '404.html');
     if (!fs.existsSync(notFound)) {
       plain(res, 404, '404');
       return;
     }
-    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', ...security() });
+    res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': privateCache('no-cache'), ...vary(), ...security() });
     res.end(await fsp.readFile(notFound));
     return;
   }
 
-  const rel = path.relative(site.realRoot, file).split(path.sep).join('/');
+  const rel = path.relative(realRoot, file).split(path.sep).join('/');
   const stat = await fsp.stat(file);
-  const cache = cacheControl(rel);
+  const cache = privateCache(cacheControl(rel));
   // Hashed from metadata: a video is never read to answer a HEAD or a 304.
-  const etag = `"${crypto.createHash('sha256').update(`${rel}:${stat.size}:${stat.mtimeMs}`).digest('base64url').slice(0, 27)}"`;
+  // The tree is part of the hash: the same path means different bytes per mode.
+  const etag = `"${crypto.createHash('sha256').update(`${usePrivate ? 'p:' : 'u:'}${rel}:${stat.size}:${stat.mtimeMs}`).digest('base64url').slice(0, 27)}"`;
   const headers: Record<string, string | number> = {
     'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
     ETag: etag,
     'Cache-Control': cache,
     'Accept-Ranges': 'bytes',
+    ...vary(),
     ...security(),
   };
-  if (cache !== IMMUTABLE && req.headers['if-none-match'] === etag) {
+  if (!cache.includes('immutable') && req.headers['if-none-match'] === etag) {
     res.writeHead(304, headers);
     res.end();
     return;

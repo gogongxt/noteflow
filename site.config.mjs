@@ -61,4 +61,16 @@ export default {
   // Comments via GitHub Discussions: add a giscus block (repo, repoId, …)
   // to enable; remove it to disable (frame-src becomes 'none').
   // giscus: { repo: 'user/repo', repoId: '…', category: 'Announcements', categoryId: '…' },
+
+  // Admin login for the private-enabled tree (dist-private/, built by default;
+  // `publicOnly: true` skips it). Generate values with `./start.sh auth
+  // password` and `./start.sh auth totp`; keep them in site.config.local.mjs
+  // or the NOTEFLOW_AUTH_PASSWORD_HASH / NOTEFLOW_AUTH_TOTP_SECRET env vars.
+  // auth: {
+  //   passwordHash: 'scrypt$16384$8$1$…',
+  //   totpSecret: 'BASE32…',            // optional second factor
+  //   sessionHours: 12,
+  // },
+  // privateOutDir: 'dist-private',      // default: <outDir>-private
+  // publicOnly: false,                  // build only dist/
 };

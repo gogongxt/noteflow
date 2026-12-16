@@ -94,6 +94,11 @@ function postMeta(page: Page, ctx: SiteCtx): string {
   return `<div class="post-header-meta">\n${meta}${tagHtml ? '\n' + tagHtml : ''}\n</div>`;
 }
 
+const ICON_LOCK =
+  '<svg class="post-private-icon" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" focusable="false" fill="none" ' +
+  'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
+
 const ICON_PENCIL =
   '<svg class="icon i-pencil" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false" fill="none" ' +
   'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
@@ -121,7 +126,10 @@ function articleTitle(ctx: SiteCtx, page: Page): string {
   const btn = edit
     ? `<a class="post-edit" href="${esc(edit)}" target="_blank" rel="noopener noreferrer" aria-label="${esc(ctx.t.editPage)}" title="${esc(ctx.t.editPage)}">${ICON_PENCIL}</a>`
     : '';
-  return `<h1 class="post-title">${esc(titleOf(page))}${btn}</h1>\n`;
+  const badge = page.private
+    ? `<span class="post-private" title="${esc(ctx.t.privateBadgeTitle)}">${ICON_LOCK}<span>${esc(ctx.t.privateBadge)}</span></span>`
+    : '';
+  return `<h1 class="post-title">${esc(titleOf(page))}${badge}${btn}</h1>\n`;
 }
 
 function crumbsFor(ctx: SiteCtx, page: Page): string {

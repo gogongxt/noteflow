@@ -24,6 +24,7 @@ const COMMANDS: Record<string, string[]> = {
   lint: ['--content', '--config'],
   doctor: [],
   deploy: [],
+  auth: ['password', 'totp'],
 };
 
 test('every start.sh command answers --help with its flags and exit 0', () => {
@@ -129,4 +130,20 @@ test('an unknown command still fails, pointing at --help', () => {
   const r = sh(['no-such-command']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unknown command: no-such-command .*--help/);
+});
+
+test('./start.sh auth password prints a hash that verifies; auth totp prints a secret and otpauth URL', () => {
+  const pw = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'password', '--password', 'a-test-password'], { cwd: REPO, encoding: 'utf8' });
+  assert.equal(pw.status, 0, pw.stderr);
+  const hash = /passwordHash: "([^"]+)"/.exec(pw.stdout)?.[1];
+  assert.match(hash ?? '', /^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
+  const short = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'password', '--password', 'short'], { cwd: REPO, encoding: 'utf8' });
+  assert.notEqual(short.status, 0, 'a password under 8 characters is refused');
+  assert.match(short.stderr, /at least 8 characters/);
+
+  const totp = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'totp'], { cwd: REPO, encoding: 'utf8' });
+  assert.equal(totp.status, 0, totp.stderr);
+  const secret = /totpSecret: "([A-Z2-7]+)"/.exec(totp.stdout)?.[1];
+  assert.match(secret ?? '', /^[A-Z2-7]{20,}$/);
+  assert.match(totp.stdout, /otpauth:\/\/totp\//);
 });

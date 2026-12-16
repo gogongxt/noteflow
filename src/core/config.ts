@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argPath, BuildError, type CliArgs } from './util.ts';
+import { argPath, BuildError, realPath, underPath, type CliArgs } from './util.ts';
 import { redirectShapeProblems } from '../site/redirect.ts';
+import { authShapeProblems, type AuthConfig } from './auth.ts';
 
 /** The project root (this file lives at <root>/src/core/config.ts). */
 export const ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -138,6 +139,16 @@ export interface AppConfig extends SiteConfig {
   redirects?: Record<string, string>;
   /** Poll-and-reset mirroring of the content repo. Absent: no syncing. */
   sync?: SyncConfig;
+  /** Admin login that unlocks the private-enabled tree (dist-private/). */
+  auth?: AuthConfig;
+  /** Output directory of the private-enabled tree (public + private pages).
+   *  Default: `<outDir>-private`. Never served without a valid session. */
+  privateOutDir?: string;
+  /** Build manifest of the private-enabled tree. Default: `<manifestFile>` with `.private.json`. */
+  privateManifestFile?: string;
+  /** Build only the public tree, never the private-enabled one. Off by default:
+   *  every build writes both trees, and `serve.ts` gates the second behind auth. */
+  publicOnly?: boolean;
 }
 
 /** Everything a config file may omit. `url` and `siteName` have no default. */
@@ -170,7 +181,8 @@ const CONFIG_KEYS = new Set<string>(
     url: true, siteName: true, lang: true, description: true, postPattern: true,
     pageSize: true, feedFullText: true, mermaid: true, giscus: true, repoUrl: true, edit: true, cspMeta: true,
     footer: true, contentDir: true, outDir: true, themeDir: true, cacheDir: true,
-    manifestFile: true, redirects: true, sync: true,
+    manifestFile: true, redirects: true, sync: true, auth: true,
+    privateOutDir: true, privateManifestFile: true, publicOnly: true,
   } satisfies Record<keyof AppConfig, true>),
 );
 
@@ -249,7 +261,7 @@ function checkFields(cfg: Record<string, unknown>, origin: string): void {
     if (cfg[k] !== undefined && !nonEmpty(cfg[k])) bad(origin, `${k} must be a non-empty string`);
   }
   // `~` is never expanded by node; a backslash is not a separator here.
-  for (const k of ['contentDir', 'outDir', 'themeDir', 'cacheDir', 'manifestFile'] as const) {
+  for (const k of ['contentDir', 'outDir', 'themeDir', 'cacheDir', 'manifestFile', 'privateOutDir', 'privateManifestFile'] as const) {
     if (cfg[k] === undefined) continue;
     if (!nonEmpty(cfg[k])) bad(origin, `${k} must be a non-empty string`);
     const v = cfg[k] as string;
@@ -261,7 +273,7 @@ function checkFields(cfg: Record<string, unknown>, origin: string): void {
     bad(origin, 'postPattern must contain {abbrlink}');
   }
   if (cfg.repoUrl !== undefined && !isHttpUrl(cfg.repoUrl)) bad(origin, 'repoUrl must be an absolute http(s) URL');
-  for (const k of ['cspMeta', 'feedFullText'] as const) {
+  for (const k of ['cspMeta', 'feedFullText', 'publicOnly'] as const) {
     if (cfg[k] !== undefined && typeof cfg[k] !== 'boolean') bad(origin, `${k} must be a boolean`);
   }
 
@@ -277,6 +289,7 @@ function checkFields(cfg: Record<string, unknown>, origin: string): void {
   checkEdit(cfg.edit, origin);
   checkFooter(cfg.footer, origin);
   checkSync(cfg.sync, origin);
+  for (const problem of authShapeProblems(cfg.auth)) bad(origin, problem);
   for (const problem of redirectShapeProblems(cfg.redirects)) bad(origin, problem);
 }
 
@@ -414,6 +427,27 @@ export interface SitePaths {
   cache: string;
   themeDir: string;
   manifestFile: string;
+  /** The private-enabled tree (public + private pages) and its manifest. */
+  privateDist: string;
+  privateManifestFile: string;
+}
+
+/** The private tree's manifest next to the public one: `x.json` → `x.private.json`. */
+export function privateManifestOf(manifestFile: string): string {
+  return /\.json$/i.test(manifestFile) ? manifestFile.replace(/\.json$/i, '.private.json') : manifestFile + '.private.json';
+}
+
+/** The public/private trees and manifests must never overlap. Shared by build
+ *  and clean, before either writes or deletes anything. */
+export function assertSeparateOutputs(paths: Pick<SitePaths, 'dist' | 'privateDist' | 'manifestFile' | 'privateManifestFile'>): void {
+  const dist = realPath(paths.dist);
+  const privateDist = realPath(paths.privateDist);
+  if (underPath(dist, privateDist) || underPath(privateDist, dist)) {
+    throw new BuildError(`privateOutDir (${paths.privateDist}) must be separate from outDir (${paths.dist}): one cannot contain the other`);
+  }
+  if (realPath(paths.manifestFile) === realPath(paths.privateManifestFile)) {
+    throw new BuildError(`privateManifestFile (${paths.privateManifestFile}) must differ from manifestFile (${paths.manifestFile}): the private tree would overwrite the public manifest`);
+  }
 }
 
 /** The config the command line selects, and the directories it names unless a
@@ -424,13 +458,34 @@ export async function sitePaths(args: CliArgs, root: string = ROOT): Promise<Sit
   const cfg = await loadConfig(typeof args.config === 'string' ? argPath('--config', args.config, root) : undefined, content);
   const at = (flag: string, value: unknown, configured: string): string =>
     value !== undefined ? argPath(flag, String(value), root) : path.resolve(root, configured);
+  const dist = at('--out', args.out, cfg.outDir);
+  const manifestFile = at('--manifest', args.manifest, cfg.manifestFile);
+  // An internal pass (buildSite's private-enabled tree) resolves outDir as the
+  // private tree itself, so no second directory is derived or checked.
+  const privatePass = args['private-pass'] === true;
+  const privateDist = privatePass
+    ? dist
+    : args['private-out'] !== undefined
+      ? argPath('--private-out', String(args['private-out']), root)
+      : cfg.privateOutDir !== undefined
+        ? path.resolve(root, cfg.privateOutDir)
+        : dist + '-private';
+  const privateManifestFile = privatePass
+    ? manifestFile
+    : args['private-manifest'] !== undefined
+      ? argPath('--private-manifest', String(args['private-manifest']), root)
+      : cfg.privateManifestFile !== undefined
+        ? path.resolve(root, cfg.privateManifestFile)
+        : privateManifestOf(manifestFile);
   return {
     cfg,
     content: content ?? path.resolve(root, cfg.contentDir),
-    dist: at('--out', args.out, cfg.outDir),
+    dist,
     cache: path.resolve(root, cfg.cacheDir),
     themeDir: path.resolve(root, cfg.themeDir),
-    manifestFile: at('--manifest', args.manifest, cfg.manifestFile),
+    manifestFile,
+    privateDist,
+    privateManifestFile,
   };
 }
 

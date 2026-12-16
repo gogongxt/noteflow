@@ -44,6 +44,8 @@ comment at the top of the template gives editors autocomplete; `npx tsc
 | `sync` | Turn the serving host into a mirror of the notes repository: clone, poll, rebuild on change. Unset: no syncing. See below. |
 | `cspMeta` | Also carry the CSP in a `<meta>` tag — for hosts that cannot send response headers (GitHub Pages). |
 | `footer` | The site footer. Every field is optional and renders only when set; see below. |
+| `privateOutDir` / `privateManifestFile` / `publicOnly` | The private-enabled tree (default `outDir` with `-private` appended, manifest `manifestFile` with `.private.json`) and the switch that turns it off; see [Private content and the admin login](#private-content-and-the-admin-login). |
+| `auth` | Admin login that unlocks the private-enabled tree: `passwordHash` (from `./start.sh auth password`), optional `totpSecret` (from `./start.sh auth totp`), `totpIssuer`, `totpAccount`, `sessionHours` (default 12), `rememberDays` (default 30), `maxAttempts` (default 5 per IP per `windowMinutes`, default 15). See below. |
 
 # Diagram theme
 
@@ -95,6 +97,48 @@ then a cold verification: nothing read, nothing written.
 with other tools keeps their files. Both paths pass the overlap checks above
 first, so a mistyped `cacheDir` (the content tree, for instance) deletes
 nothing.
+
+# Private content and the admin login
+
+Private pages never enter `dist/`. The build also writes the full site,
+private pages included, to `privateOutDir` (default `dist-private/`). The Node
+server (`./start.sh serve` or the container) serves that tree only after admin
+login; anonymous requests get a sign-in prompt. Static hosts and `deploy` use
+only `dist/`. Set `publicOnly: true` or `--public-only` to skip the second tree.
+
+```ts
+auth: {
+  passwordHash: 'scrypt$16384$8$1$…',  // ./start.sh auth password
+  totpSecret: 'BASE32…',               // ./start.sh auth totp (optional second factor)
+  // totpIssuer: 'My notes',           // authenticator label; default siteName
+  // totpAccount: 'admin',
+  // sessionHours: 12,                 // session lifetime
+  // rememberDays: 30,                 // "remember me" lifetime
+  // maxAttempts: 5,                   // failed logins per IP per window before 429
+  // windowMinutes: 15,
+},
+```
+
+- **Password.** `./start.sh auth password` generates a salted scrypt hash
+  (minimum 8 characters). Keep `auth` in the serving host's
+  `site.config.local.mjs` or environment, not in the notes repository.
+- **Optional TOTP.** `./start.sh auth totp` generates a secret and an
+  `otpauth://` URL for your authenticator. Login then requires its 6-digit
+  code; accepted codes cannot be replayed.
+- **Environment.** `NOTEFLOW_AUTH_PASSWORD_HASH` and
+  `NOTEFLOW_AUTH_TOTP_SECRET` replace or supply the corresponding config
+  values, useful for containers.
+- **Sessions.** Login is at `<base>/__auth/login`. Cookies are `HttpOnly` and
+  `SameSite=Lax`, with `Secure` behind HTTPS. Failures are rate-limited per
+  client IP; sign-out is a same-origin POST. Remember-me sessions last at most
+  `rememberDays`, even with regular use. Set `NOTEFLOW_AUTH_LOG=off` to silence auth logs.
+- **Reverse proxies.** Only loopback and IPs/CIDRs in
+  `NOTEFLOW_TRUSTED_PROXIES` may supply forwarding headers. The nearest
+  trusted edge must set `X-Forwarded-For` to the client IP; do not expose Node
+  directly to untrusted networks.
+- **Fail closed.** Without a valid password hash, login answers `503` and the
+  private tree is never served. Sessions live in memory: restarting signs
+  everyone out, and multiple instances need sticky sessions.
 
 # Footer
 
@@ -205,13 +249,16 @@ The `sync` block itself must survive the reset it configures: keep it in the ser
 | `--content <dir>` | Content tree (default: `contentDir`). |
 | `--out <dir>` | Output directory (default: `outDir`). |
 | `--manifest <file>` | Build manifest (default: `manifestFile`). |
-| `--check` | CI gate: writes `outDir`, but no abbrlinks, no cache entries and no network requests (missing abbrlinks are computed on the fly). It also prints the private notes it skipped and their titles to the terminal — a dry run is when an author wants to confirm nothing slipped through — which never enters `outDir`. `./start.sh check` implies this flag. |
+| `--check` | CI gate: writes `outDir`, but no abbrlinks, no cache entries and no network requests (missing abbrlinks are computed on the fly). It also prints the private notes it skipped and their titles to the terminal — a dry run is when an author wants to confirm nothing slipped through — which never enters `outDir`. `./start.sh check` implies this flag. Like a normal build it writes the private-enabled tree too unless `--public-only`. |
 | `--reproducible` | Stamp the build from `SOURCE_DATE_EPOCH` (or epoch 0 when unset) instead of the current time. Setting `SOURCE_DATE_EPOCH` alone turns this on too. |
 | `--no-render-cache` | Re-convert every page and recompute every kept audit result and search document; existing cache entries are left alone. |
 | `--no-mermaid` | Skip diagram prerendering (alias `--skip-mermaid`); diagrams show as source blocks. |
 | `--strict-mermaid` | Fail when Chromium is missing instead of degrading diagrams to source. |
 | `--skip-audit` | Waive only the CSP hash-coverage check, the one that proves every inline style, script and handler in the output has a published hash. Link and private-content findings still fail the build, and `gen-nginx` refuses such a manifest. |
 | `--allow-private-assets` | Publish attachments that sit under private content (prints a warning per file). Off by default. |
+| `--public-only` | Build only `dist/`; skip the private-enabled tree (same as `publicOnly: true`). |
+| `--private-out <dir>` | Output directory of the private-enabled tree (default: `privateOutDir`, else `<outDir>-private`). It must not be, contain, or sit inside `outDir`. |
+| `--private-manifest <file>` | Build manifest of the private-enabled tree (default: `<manifestFile>` with `.private.json`). |
 | `--no-link-fetch` | Use cached link-card metadata only; never touch the network (`--check` implies it). |
 | `--refresh-links` | Refetch cached link-card metadata (needs the network). |
 | `--link-cache <dir>` | Link-card cache directory (default: `cacheDir/link-previews`). |
@@ -233,6 +280,7 @@ Serves an existing build with production's CSP and cache policy, minus `upgrade-
 | `--host <addr>` | Interface to listen on (default: `127.0.0.1`). `0.0.0.0` reaches every interface — for other devices on the LAN, and for a serving host, which should keep a TLS proxy in front. |
 | `--dev` | Development preview: every page gets a small script, served by the preview and never written into the output, that reloads the page once a rebuild has landed. `./start.sh watch` passes it. |
 | `--sync` | Also run the config's [`sync`](#git-mirroring-sync) block as a mirror daemon; requires one. |
+| `--private-root <dir>` | Private-enabled tree behind the admin login (default: `privateOutDir`, else `<root>-private`). Served only with a valid session, and only while its `build-info.json` exists. |
 
 ## watch
 
@@ -263,7 +311,7 @@ One clone/fetch/reset/build/pin cycle — enough for cron; see [Git mirroring](#
 ./start.sh clean [--config <file>] [--content <dir>] [--out <dir>]
 ```
 
-Removes `outDir` and the builder's caches (`render`, `mermaid`, `link-previews`) under `cacheDir` — `cacheDir` itself only once nothing else is left in it. The same overlap guards as the build run first, so a mistyped path deletes nothing.
+Removes `outDir`, the private-enabled tree (`privateOutDir`) and the builder's caches (`render`, `mermaid`, `link-previews`) under `cacheDir` — `cacheDir` itself only once nothing else is left in it. The same overlap guards as the build run first, so a mistyped path deletes nothing.
 
 ## new
 
@@ -287,6 +335,15 @@ A content check for the author — what a build cannot tell one page at a time. 
 
 It reads the tree the way `check` does (the render cache is reused, never written) and writes nothing at all: no output directory, no manifest, no abbrlinks. The exit status is 1 when there is a finding and 0 when the tree is clean, so it can gate. A tree with a broken reference has nothing to lint: the failure is reported and the exit status is 1.
 
+## auth
+
+```bash
+./start.sh auth password [--password <pw>]
+./start.sh auth totp [--config <file>]
+```
+
+Prints config-ready values for the [admin login](#private-content-and-the-admin-login): `password` hashes a password (prompting without echo on a terminal, else reading one line from stdin; at least 8 characters) into `auth.passwordHash`; `totp` mints a fresh base32 `auth.totpSecret` with the issuer/account labels and the `otpauth://` URL for an authenticator app.
+
 ## deploy / doctor
 
 `./start.sh deploy` builds, then runs `scripts/deploy.sh` (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)). `./start.sh doctor` checks node, pandoc, the content directory and Chromium.
@@ -306,8 +363,11 @@ The builder reads these; flags win over them, and `start.sh` exports `PANDOC_BIN
 | `HOME` / `LOCALAPPDATA` | Also searched for a playwright Chromium (`~/.cache/ms-playwright`, `ms-playwright` on Windows). |
 | `SOURCE_DATE_EPOCH` | Unix seconds to use as the build time; setting it enables reproducible mode even without `--reproducible` (epoch 0 when it is not a positive integer), so the build stamp no longer depends on when the build ran. |
 | `BLOG_LOG_LEVEL=quiet` | Silence the builder's `info` lines (warnings and errors still print). |
+| `NOTEFLOW_AUTH_PASSWORD_HASH` | Override (or supply) `auth.passwordHash` for the server's admin login. |
+| `NOTEFLOW_AUTH_TOTP_SECRET` | Override (or supply) `auth.totpSecret`; enables the second factor. |
+| `NOTEFLOW_TRUSTED_PROXIES` | Comma-separated proxy IPs/CIDRs allowed to supply forwarding headers (loopback is always trusted). Required for the Docker gateway; never `0.0.0.0/0`. |
 
-There are no `NOTEFLOW_*` variables — `__NOTEFLOW_SPA_CONFIG__` and `__NOTEFLOW_CSP__` are build-time placeholders in the output, not environment settings. The container entrypoint additionally reads `CONFIG` (a `site.config.*` profile) and `CONTENT_DIR` (see [Docker](https://gogongxt.github.io/noteflow/posts/211fd193#docker)); the deploy script reads `DEPLOY_HOST`, `DEPLOY_ROOT` and the optional snippet paths (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)).
+`__NOTEFLOW_SPA_CONFIG__` and `__NOTEFLOW_CSP__` are build-time placeholders in the output, not environment settings. The container entrypoint additionally reads `CONFIG` (a `site.config.*` profile) and `CONTENT_DIR` (see [Docker](https://gogongxt.github.io/noteflow/posts/211fd193#docker)); the deploy script reads `DEPLOY_HOST`, `DEPLOY_ROOT` and the optional snippet paths (see [Deployment](https://gogongxt.github.io/noteflow/posts/211fd193#self-hosting-with-nginx-production)).
 
 # Named profiles
 

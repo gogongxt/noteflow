@@ -282,7 +282,7 @@ function auditHtml(src: string, rel: string, ctx: AuditCtx, out: FileAudit): voi
           out.html.push({ file: rel, msg: `internal link lacks the site's base path: ${url.slice(0, 60)}` });
         } else {
           const pathOnly = decodeURIComponentSafe(stripped).slice(1);
-          if (pathOnly) out.links.push({ url, path: pathOnly });
+          if (pathOnly && node.nodeName !== 'form') out.links.push({ url, path: pathOnly });
         }
       }
       // Off-site and attachment links open a new tab; everything else is

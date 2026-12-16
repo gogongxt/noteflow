@@ -4,13 +4,19 @@ import type { SiteCtx } from './layout.ts';
 import { siteUrl } from './helpers.ts';
 
 // Groups ship closed; ui-boot.ts opens the current chain before paint.
+const LOCK_ICON =
+  '<svg class="tree-lock" viewBox="0 0 24 24" width="11" height="11" aria-hidden="true" focusable="false" fill="none" ' +
+  'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+  '<rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>';
+
 function sidebarItemHtml(ctx: SiteCtx, item: SidebarItem, page: Page | null): string {
   const href = item.href ? String(item.href) : null;
   const active = !!page && !!href && href === page.href;
   const children = item.children;
+  const lock = item.private ? LOCK_ICON : '';
   const label = href
-    ? `<a class="tree-link" href="${esc(href)}"${active ? ' aria-current="page"' : ''}>${esc(item.title)}</a>`
-    : `<span class="tree-label">${esc(item.title)}</span>`;
+    ? `<a class="tree-link${item.private ? ' is-private' : ''}" href="${esc(href)}"${active ? ' aria-current="page"' : ''}>${lock}${esc(item.title)}</a>`
+    : `<span class="tree-label${item.private ? ' is-private' : ''}">${lock}${esc(item.title)}</span>`;
 
   if (!children.length) return `<li class="tree-item">${label}</li>`;
 
