@@ -2,7 +2,7 @@
 // directives except upgrade-insecure-requests: under it WebKit rewrites http
 // subresources to https, so the plain-http preview would load nothing.
 import type { AppConfig } from './config.ts';
-import { frameOriginsOf, frameSrcOf } from './config.ts';
+import { frameOriginsOf, frameSrcOf, MEDIA_ORIGINS } from './config.ts';
 
 export interface CspHashes {
   script: string[];
@@ -54,6 +54,7 @@ export function buildCsp(hashes: CspHashes, cfg: AppConfig, production = false):
     "img-src 'self' data: https:",
     `style-src ${["'self'", "'unsafe-hashes'", ...quoted(hashes.style)].join(' ')}`,
     `script-src ${["'self'", "'unsafe-hashes'", ...quoted(hashes.script)].join(' ')}`,
+    `media-src 'self' ${MEDIA_ORIGINS.join(' ')}`,
     "connect-src 'self'",
     // Comments widget + the video embed hosts (src/core/config.ts).
     `frame-src ${frameSrcOf(cfg)}`,

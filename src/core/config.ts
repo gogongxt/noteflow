@@ -471,6 +471,17 @@ export function siteRelOf(siteUrl: string, href: string): string {
  *  it, and the CSP's frame-src lists them. */
 export const EMBED_ORIGINS = ['https://player.bilibili.com', 'https://www.youtube-nocookie.com'] as const;
 
+/** Off-site media origins allowed by the build, output audit and CSP. */
+export const MEDIA_ORIGINS = ['https://dict.youdao.com'] as const;
+
+export function allowsMedia(src: string): boolean {
+  try {
+    return MEDIA_ORIGINS.includes(new URL(src).origin as typeof MEDIA_ORIGINS[number]);
+  } catch {
+    return false;
+  }
+}
+
 /** Origins the site may iframe: the comments widget (when configured) plus the
  *  video embed hosts. `'none'` only when nothing at all is allowed. */
 export function frameOriginsOf(cfg: { giscus?: GiscusConfig }): string[] {

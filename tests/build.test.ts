@@ -403,6 +403,31 @@ test('media references are rewritten to root-absolute /assets/ and ship the file
   assert.ok(!/<(?:video|audio)\b[^>]*\bautoplay/.test(html), 'autoplay must never reach a media element');
 });
 
+test('output audit: off-site audio from a non-allowlisted origin is refused; the dictionary origin passes', async () => {
+  await shared;
+  const { runAuditDetailed } = await import('../src/build/audit.ts');
+  const { loadConfig } = await import('../src/core/config.ts');
+  const cfg = await loadConfig();
+  const root = tmpDir('blog-media-audit-');
+  fs.cpSync(dist, root, { recursive: true });
+  const page = listFiles(root).find((f) => f.includes('posts/') && f.endsWith('.html') && fs.readFileSync(f, 'utf8').includes('</main>'))!;
+  const orig = fs.readFileSync(page, 'utf8');
+  const probe = (body: string): string[] => {
+    fs.writeFileSync(page, orig.replace('</main>', body + '</main>'));
+    return runAuditDetailed({ dist: root, pages: [], privateItems: [], cfg })
+      .findings.filter((f) => /off-site media from an unauthorized origin/.test(f.msg))
+      .map((f) => f.msg);
+  };
+  try {
+    assert.equal(probe('<audio controls src="https://dict.youdao.com/dictvoice?audio=compass&type=2"></audio>').length, 0, 'the dictionary host is allowlisted');
+    assert.equal(probe('<audio controls src="https://cdn.example.com/x.mp3"></audio>').length, 1, 'any other host is a finding');
+    assert.equal(probe('<video src="https://evil.example.org/x.mp4"></video>').length, 1, 'video src is media-src too');
+    assert.equal(probe('<video poster="https://cdn.example.com/p.jpg"></video>').length, 0, 'poster is an image (img-src https:)');
+  } finally {
+    fs.writeFileSync(page, orig);
+  }
+});
+
 test('outDir overlapping the content, the source, or the theme is refused before anything is deleted', async () => {
   const copy = makeContentCopy();
   const marker = path.join(copy, 'articles/post-1.md');
@@ -1707,6 +1732,7 @@ test('CSP: one builder, identical across serve / gen-nginx / checked-in snippet'
   // would break whichever is configured), never anything broader.
   const expectedFrames = [...(cfg.giscus ? ['https://giscus.app'] : []), 'https://player.bilibili.com', 'https://www.youtube-nocookie.com'];
   assert.match(gen, new RegExp(`frame-src ${expectedFrames.map((o) => o.replace(/[./]/g, '\\$&')).join(' ')};`), `frame-src must be ${expectedFrames.join(' ')}`);
+  assert.match(gen, /media-src 'self' https:\/\/dict\.youdao\.com;/);
   // gen-nginx's CSP must be exactly the shared builder's production output;
   // the preview server sends the same string minus upgrade-insecure-requests.
   const hashes = hashesOf(JSON.parse(fs.readFileSync(sharedResult.manifest, 'utf8')));

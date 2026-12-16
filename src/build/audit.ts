@@ -10,7 +10,7 @@ import { getAttr, hasAncestor, SKIP, textOf, walk, type P5Any } from '../core/do
 import { HANDLER_ATTR, INERT_SCRIPT_TYPE } from '../render/sanitize.ts';
 import { cssValueUnsafe } from '../render/css-safety.ts';
 import { ATTACHMENT_PATH, isOffsiteHref, newTabRel } from '../render/links.ts';
-import { siteHostOf, basePathOf, type AppConfig } from '../core/config.ts';
+import { siteHostOf, basePathOf, allowsMedia, MEDIA_ORIGINS, type AppConfig } from '../core/config.ts';
 import { CSP_META_TAG } from '../core/csp.ts';
 import type { DerivedCache } from './derived-cache.ts';
 import type { Page, PrivateItem } from '../core/types.ts';
@@ -87,6 +87,7 @@ const URL_ATTRS: Record<string, string[]> = {
   a: ['href'], link: ['href'], script: ['src'], img: ['src'],
   video: ['src', 'poster'], audio: ['src'], source: ['src'], track: ['src'],
 };
+const MEDIA_TAGS = new Set(['video', 'audio', 'source', 'track']);
 
 const PROBE_FILE = /\.(?:html|xml|json)$/;
 
@@ -272,6 +273,9 @@ function auditHtml(src: string, rel: string, ctx: AuditCtx, out: FileAudit): voi
         continue;
       }
       if (url.startsWith('//')) out.html.push({ file: rel, msg: `protocol-relative URL: ${url.slice(0, 60)}` });
+      if (MEDIA_TAGS.has(node.nodeName) && attr === 'src' && isOffsiteHref(url, ctx.siteHost) && !allowsMedia(url)) {
+        out.html.push({ file: rel, msg: `off-site media from an unauthorized origin (media-src allows ${MEDIA_ORIGINS.join(' ')}): ${url.slice(0, 60)}` });
+      }
       if (url.startsWith('/') && !url.startsWith('//')) {
         const stripped = stripBase(url.split('#')[0].split('?')[0], ctx.base);
         if (stripped === null) {

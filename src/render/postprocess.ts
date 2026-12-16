@@ -18,6 +18,7 @@ import { normalizeTableStyle, TABLE_TAGS } from './table-styles.ts';
 import { strings } from '../site/strings.ts';
 import { normalizeCallout } from './callouts.ts';
 import { assertNoRawRefs, numberEquations, rewriteMathRefs } from './math.ts';
+import { allowsMedia, MEDIA_ORIGINS } from '../core/config.ts';
 import { ATTACHMENT_PATH, isOffsiteHref, markExternal } from './links.ts';
 import type { AssetRef, PostprocessCtx, PostprocessResult } from './postprocess-types.ts';
 import type { TocItem } from '../core/types.ts';
@@ -460,10 +461,10 @@ function rewriteAssetAttr(node: P5Any, attr: string, ctx: PostprocessCtx, mediaS
   const value = getAttr(node, attr);
   if (!value) return;
   if (mediaSrc && isOffsiteHref(value, ctx.siteHost)) {
-    // media-src blocks it, so the element could never play: fatal, and the
-    // attribute is dropped so the blocked URL never ships either.
+    if (allowsMedia(value)) return;
+    // A blocked URL must neither abort playback later nor ship in the output.
     dropAttr(node, attr);
-    broken(ctx, `${attr} points off-site, which media-src (default-src 'self') blocks; use a link card: ${value}`, node, true);
+    broken(ctx, `${attr} points off-site, which media-src (${MEDIA_ORIGINS.join(' ')}) blocks; use a link card: ${value}`, node, true);
     return;
   }
   if (isExternal(value)) return;

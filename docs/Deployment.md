@@ -139,9 +139,10 @@ authoring habits follow from that. Worth knowing before you write notes:
 - **Mermaid diagrams are rendered at build time**, not in the browser — the
   runtime's injected styles would be blocked. This is why the build wants
   headless Chromium when the content has diagrams.
-- **Audio and video are native HTML elements** with attached files; an off-site
-  `src` aborts the build. Third-party video is an iframe from a fixed allowlist
-  (Bilibili, YouTube).
+- **Audio and video are native HTML elements** with attached files or the
+  allowlisted Youdao dictionary voice origin in the CSP's `media-src`; any
+  other off-site `src` aborts the build. Third-party video is an iframe from a
+  fixed allowlist (Bilibili, YouTube).
 - **Security boundaries are fail-closed**: a private-content leak, a style that
   fetches, or any audit hit aborts the build. An ordinary unresolved reference
   (a link or `[[abbrlink]]` that matches nothing) does not: it is named in the

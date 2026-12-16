@@ -396,10 +396,19 @@ test('media: a private attachment fails closed like an image', () => {
   assert.ok(!html.includes('secret.mp4'), html);
 });
 
-test('media: an off-site src fails the build (media-src blocks it); an off-site poster stays', () => {
+test('media: only allowlisted off-site media ships; posters remain images', () => {
   const bad = pp('<video controls src="https://cdn.example.com/x.mp4"></video>');
   assert.equal(bad.broken.length, 1, JSON.stringify(bad.broken));
   assert.match(String((bad.broken[0] as { msg: string }).msg), /off-site/);
+  assert.ok(!bad.html.includes('cdn.example.com'), 'the blocked URL is dropped, never shipped');
+
+  for (const tag of ['audio', 'video', 'source']) {
+    const ok = pp(`<${tag} src="https://dict.youdao.com/dictvoice?audio=compass&type=2"></${tag}>`);
+    assert.equal(ok.broken.length, 0, `${tag}: ${JSON.stringify(ok.broken)}`);
+    assert.ok(ok.html.includes('https://dict.youdao.com/dictvoice?audio=compass&amp;type=2') || ok.html.includes('https://dict.youdao.com/dictvoice?audio=compass&type=2'), tag);
+  }
+  const trick = pp('<audio src="https://dict.youdao.com.evil.example/x.mp3"></audio>');
+  assert.equal(trick.broken.length, 1, 'origin match is exact, not a prefix');
 
   // A poster is an image (img-src allows https:) and a local one is rewritten.
   const ok = pp('<video controls src="./媒体/clip.mp4" poster="https://cdn.example.com/p.jpg"></video>');

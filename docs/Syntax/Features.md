@@ -242,10 +242,14 @@ A small inline image stays inline: ![icon](./img/demo.png){width=24}
 # Audio and video
 
 Media uses native HTML elements; the URLs resolve relative to the note's
-directory and are copied into the output like images. The CSP is not relaxed:
-media can only come from the site itself, and `autoplay` is not whitelisted, so
-playback starts only on user action. Off-site Bilibili / YouTube videos use a
-`.embed` link, swapped for the provider's player at build time.
+directory and are copied into the output like images. `autoplay` is not
+whitelisted, so playback starts only on user action. One off-site media origin
+is allowlisted: the Youdao dictionary voice endpoint
+(`https://dict.youdao.com/dictvoice?audio=word&type=2|1`, US / UK), so a note
+can play a word's pronunciation without shipping an audio file. The CSP's
+`media-src` lists `'self'` plus that origin, and any other off-site media `src`
+aborts the build. Off-site Bilibili / YouTube videos use a `.embed` link,
+swapped for the provider's player at build time.
 
 ::: {.demo}
 ````markdown
