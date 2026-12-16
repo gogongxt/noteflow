@@ -1,166 +1,84 @@
 ---
 title: Content model
 public: true
-description: Nodes, ordering, frontmatter and privacy — how your Markdown tree becomes the page tree
+description: How Markdown files, directories, ordering, and privacy become the site
 abbrlink: "cb1b852e"
 ---
 
-The page tree is derived entirely from **filesystem paths**. No parent-child
-relationships or ordering are declared inside Markdown; the directory layout is
-the structure.
+# Directory structure
 
-# Nodes
-
-A **node** is either a directory or a loose Markdown file. A plain article is
-just `<name>.md`; a directory's own article, when it has one, is `index.md`
-inside it:
-
-```
-x.md          →  a leaf article
-x/            →  a grouping node, no article of its own
-x/index.md    →  the article for x (optional)
-```
-
-A directory without `index.md` is a grouping node: it holds children and appears
-in the sidebar, but has no body. A directory may both carry an `index.md` and
-hold child pages — that is how a section gets its own introduction. A leaf file
-and a directory cannot share a name (`x.md` and `x/` together is an error); an
-article that needs children becomes `x/index.md`.
-
-Every page ends with a **Subpages** list, and a grouping node has no page to host
-it. So a grouping node's pages surface on the nearest page-owning ancestor
-instead: in the tree above, `page2`'s Subpages lists `page2-1` and `page2-2-1`,
-not just `page2-1`. A child that has its own page is one card, and its own
-children stay off the list — a page never pulls up a grandchild through a
-page-owning intermediary.
+The filesystem defines the page tree. A loose `name.md` is an article; a
+directory's optional `index.md` is its own article. A directory without one is a
+sidebar group, and a directory with one may also contain child pages.
 
 ```text
 notes/
-├── page1.md                  # a leaf article
-├── page2/
-│   ├── index.md              # page2's own article
-│   ├── sort.txt              # order of page2's children
-│   ├── page2-1.md            # a leaf child
-│   └── page2-2/              # grouping node, no article
-│       └── page2-2-1.md
-└── sort.txt                  # order of root-level nodes
+├── topic.md
+└── guide/
+    ├── index.md
+    ├── install.md
+    └── advanced/
+        └── index.md
 ```
+
+A leaf and a directory cannot share the same name (`topic.md` plus `topic/`).
+Entries beginning with `.` or `_` are ignored. Attachments and `sort.txt` do not
+become pages. A root-level `index.md` is not a page.
+
+Each page lists its direct child pages. Children of grouping-only directories
+appear on the nearest ancestor that has a page. Every note also shows the public
+notes whose body links to it.
 
 # Ordering
 
-Each directory may contain a `sort.txt` listing its **direct child nodes** in
-order, one name per line — a leaf without its `.md` (`page2-1`), a directory by
-its bare name. `#` comments and blank lines are ignored. Ordering is
-non-recursive: a subdirectory orders itself.
+A directory's optional `sort.txt` lists its direct children, one name per line,
+without `.md` for articles. Other children follow in pinyin/numeric order:
 
-The final order is:
-
-```
-declared nodes that exist (in declared order)
-  + undeclared nodes, sorted by pinyin, appended as a block at the tail
+```text
+introduction
+install
+advanced
 ```
 
-Fault tolerance is deliberate — writing should never block publishing:
-
-- A declared name that does not exist → a warning, the build continues.
-- No `sort.txt` → the whole directory sorts by pinyin.
-- Pinyin ordering uses `Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })`,
-  so `page2` precedes `page10` and case or accents never reorder anything.
-  (Latin text falls back to the same collation's default ordering.)
-
-# Collection rules
-
-- Every directory and every visible `.md` file is a node. A directory's page is
-  its `index.md`; a loose `x.md` is a leaf article. `sort.txt` and attachments
-  are ignored by the tree.
-- Hidden entries (starting with `.` or `_`) are skipped — use them for drafts.
-- Names are case-sensitive, matching the filesystem. A leaf `x.md` and a
-  directory `x/` in the same place collide and fail the build.
+Unknown names produce a warning rather than stopping the build.
 
 # Front matter
 
 ```yaml
 ---
 title: Docker practice notes
-description: optional one-line subtitle for cards and the feed
-abbrlink: "796542b0"   # written into the page on its first build, never change it by hand
-date: 2026-09-12       # optional; enables archives, feed and the date display
+description: One-line subtitle for cards, feeds, and sharing
+abbrlink: "796542b0"
+date: 2026-09-12
 tags: [docker, ops]
+public: false
 ---
 ```
 
-- Everything is **published by default**; add `public: false` to keep a page —
-  and everything below it — private. On a directory's `index.md` this is the
-  directory switch: it seals the whole subtree — see [Privacy](#privacy). On a
-  leaf `x.md` it keeps just that article private.
-  Private pages never enter `dist/`; the separate `dist-private/` tree includes
-  them behind admin login. `public: true` is redundant; a quoted `"false"`
-  counts the same, while `yes`, `on`, and `1` fail the build.
-- `abbrlink` pins the page's URL forever, surviving renames and reorganizations.
-  The first build that meets a page without one writes it into the frontmatter
-  (`crc32(title + '|' + date)`); commit that change with the page.
-- `date` is optional; only dated pages enter archives and the RSS feed. When
-  that same first build writes a page's `abbrlink` and the page has no `date`,
-  it writes one too — the local day of the build — so a note dropped into the
-  tree undated gets dated once and joins the timeline. A page that already has
-  a `date` keeps it; the build never rewrites an existing one.
-- `description` is a one-line subtitle: it fills the cards on the home, tag
-  and archive pages, the `<meta>` description, the share card and the feed.
-  The text is plain, not Markdown: it is rendered literally and escaped.
-- Links between pages use relative Markdown paths — `./other.md` for a leaf,
-  `../section/index.md` or just `../section/` for a directory; the build rewrites
-  them to stable `/posts/<abbrlink>` URLs. An unresolved reference is marked on
-  the page and named in the log rather than aborting the build. A link may also
-  name its target by abbrlink, `[[c182255e]]`, which survives a move — see
-  [Links by abbrlink](./Syntax/Features.md#links-by-abbrlink).
-- Every note page ends with a **Linked from** block naming the public notes
-  whose text links to it, newest first (the rest behind a "more" toggle). Only
-  links in a note's text count — the sidebar, subpage lists and breadcrumbs are
-  navigation — and a private note is never listed.
-- `title` is the page title, so the body doesn't need an H1 of its own: headings
-  inside the page start at `#` and read as the page's own outline.
-- Every page carries the tags a link preview reads (`og:title`, `og:description`,
-  `og:url` and their Twitter counterparts), so a shared link shows the page's
-  title and description.
+Everything is public by default. `public: false` on a leaf makes that article
+private; on a directory's `index.md` it seals the whole subtree, which children
+cannot reopen. Private content never enters the public output.
+
+The first normal build fills in a missing `abbrlink`, and a missing `date` at
+the same time. The abbrlink gives the page a stable `/posts/<abbrlink>` URL that
+survives moves and title changes. Commit these generated frontmatter values with
+the note. Only dated pages enter the archives and feed.
+
+Link between notes with relative Markdown paths (`./other.md` or `../guide/`)
+or a stable abbrlink wikilink (`[[c182255e]]`, optionally with `|alias` or
+`#anchor`). The build rewrites them to page URLs. Broken references are marked
+on the page and reported by the build; `check` and `lint` fail on them.
+
+The page title comes from front matter, so the body does not need another H1.
+See [Markdown syntax](./Syntax/index.md) for the supported markup.
 
 # Privacy
 
-Privacy works by **physical exclusion** in the public tree (`dist/`): private
-content is never built there, so it cannot leak through search, feeds, archives
-or the sitemap. A page's title still reaches the build-failure report when
-*that page* has a broken link — the build refuses to publish and exits
-non-zero, so nothing is exposed.
+The public `dist/` tree physically excludes private pages, attachments, search
+entries, feeds, and sitemap entries. The separate `dist-private/` tree includes
+them behind [admin login](./Configuration.md#private-content-and-admin-login).
+Static hosts should publish only `dist/`; `publicOnly: true` or `--public-only`
+skips the second tree entirely.
 
-The full tree (`dist-private/`) includes private pages with a badge. Only the
-Node server serves it, after [admin login](./Configuration.md#private-content-and-the-admin-login); anonymous requests get a sign-in prompt. Static deployments
-never upload it. Disable it with `--public-only` / `publicOnly: true`.
-
-Everything publishes by default. `public: false` on an `index.md` seals that
-directory and everything below it; on a leaf `x.md` it keeps that one article
-private. There is no way to reopen a sealed branch from inside it.
-
-| The node's own `public` | No ancestor seals it | An ancestor seals it |
-|---|---|---|
-| `true` / not written | **Public** | Private |
-| `false` | Private | Private |
-
-: Rows are the node's own `public`; columns are what its ancestors say. A page is private only when it or an ancestor says `false`.
-
-- **Sealing.** `public: false` on a directory's `index.md` keeps it and
-  everything below it private, whatever the pages there say: a nested page
-  cannot reopen a sealed branch.
-- **A leaf seals only itself.** `public: false` on `x.md` keeps that article
-  private and has no effect on anything else.
-- **The content root has no switch.** The root has no `index.md` of its own, so
-  a `public: false` in a root-level `index.md` is ignored (with a warning); seal
-  each top-level directory (or leaf) individually.
-- A public page referencing a private attachment is downgraded to plain text
-  rather than shipping a link to a file that is not there.
-- Private content is fail-closed: any private-content probe found in the output
-  aborts the build. Paths and abbrlinks are searched everywhere; a private title is
-  searched only where it names a page (its heading, a card, a feed item), so a
-  public note that happens to use the same word — `plugins` in a code sample —
-  does not fail the build.
-
-See [Markdown syntax](./Syntax/index.md) for every supported construct, with source
-and rendering side by side.
+A public note linking to a private page or attachment does not expose it. Any
+private-content probe found in public output aborts the build.
