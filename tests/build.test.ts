@@ -5,8 +5,6 @@ import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { cleanupTmpDirs, readOut, tmpDir, PNG, writeFile } from './helpers.ts';
 import { computeAbbrlink } from '../src/content/abbrlink.ts';
-import { resolveTree } from '../src/content/visibility.ts';
-import { scanTree } from '../src/content/scan.ts';
 import { CSS_LAYERS, themeCss } from '../src/build/static-assets.ts';
 
 // Top-level tests run serially, so every test that only reads dist/ shares one
@@ -882,61 +880,6 @@ suite('build variants', { concurrency: 6 }, () => {
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stderr + r.stdout, /index\.md at the content root is not read/);
     assert.ok(findPageByTitle(out, 'Post 1: from notes to blog'), 'the root switch must not seal anything');
-  });
-
-  test('new-post writes the frontmatter its directory calls for', async () => {
-    const { spawnSync } = await import('node:child_process');
-    const root = tmpDir('blog-new-');
-    writeFile(root, 'closed/index.md', '---\npublic: false\n---\n');
-    const create = (args: string[]) => spawnSync(process.execPath, ['src/cli/new-post.ts', ...args, '--content', root], { cwd: REPO, encoding: 'utf8' });
-    const created = (rel: string): string => fs.readFileSync(path.join(root, `${rel}.md`), 'utf8');
-
-    // Published by default: no public line is written.
-    const plain = create(['Plain note']);
-    assert.equal(plain.status, 0, plain.stderr);
-    assert.ok(!created('Plain note').includes('public:'), 'a page with no flag is published; nothing is written');
-    assert.match(plain.stdout, /Published by default/);
-    // The final line once repeated the bare name; the output ends at the sort hint.
-    assert.ok(!/(^|\n)  Plain note\n?$/.test(plain.stdout), `no trailing duplicate name line: ${JSON.stringify(plain.stdout)}`);
-
-    // --help prints the flags and exits 0 without creating anything.
-    const help = create(['--help']);
-    assert.equal(help.status, 0, help.stderr);
-    for (const flag of ['--dir', '--public', '--date', '--content', '--config']) assert.ok(help.stdout.includes(flag), `--help documents ${flag}`);
-    assert.equal(fs.readdirSync(root).filter((f) => f.endsWith('.md')).sort().join(','), 'Plain note.md', '--help writes nothing');
-
-    const explicit = create(['Explicit note', '--public']);
-    assert.equal(explicit.status, 0, explicit.stderr);
-    assert.ok(!created('Explicit note').includes('public:'), '--public is the default, so nothing is written either');
-
-    const refused = create(['Refused note', '--dir', 'closed', '--public']);
-    assert.notEqual(refused.status, 0, '--public under a sealed directory must be refused');
-    assert.match(refused.stderr, /Cannot create a public page at closed\/Refused note\.md: a public: false above it seals this directory/);
-    assert.ok(!fs.existsSync(path.join(root, 'closed/Refused note.md')), 'a refused page is not written');
-
-    // What the CLI claimed is what the build does: both new pages publish by default.
-    const pages = resolveTree(scanTree(root).root).pages.map((p) => p.relPath);
-    assert.deepEqual(pages.sort(), ['Explicit note', 'Plain note'], 'both publish by default; closed stays sealed');
-
-    // Names the build would skip or refuse are rejected up front, not silently accepted.
-    for (const [name, re] of [
-      ['.hidden note', /hidden from the build/],
-      ['_draft', /hidden from the build/],
-      ['sort.txt', /ordering file/],
-      ['archives', /collides with a builder route/],
-      ['Index', /would be the directory's own page/],
-      ['INDEX', /would be the directory's own page/],
-    ] as const) {
-      const r = create([name]);
-      assert.notEqual(r.status, 0, `new-post must refuse ${JSON.stringify(name)}`);
-      assert.match(r.stderr, re, `new-post ${JSON.stringify(name)}`);
-    }
-
-    // A case-insensitive volume would merge these; the CLI must not collide.
-    writeFile(root, 'readme.md', '---\ntitle: readme\n---\n');
-    const clash = create(['README']);
-    assert.equal(clash.status, 0, clash.stderr);
-    assert.ok(fs.existsSync(path.join(root, 'README-2.md')), 'the new leaf must not merge with readme.md');
   });
 
   test('--check mode: computes missing abbrlinks on the fly and writes nothing back', async () => {

@@ -91,54 +91,6 @@ const HELP: Record<string, HelpSpec> = {
       },
     ],
   },
-  sync: {
-    usage: './start.sh sync [--config <file>] [--content <dir>] [--out <dir>] [--build] [build flags]',
-    summary:
-      'Mirror the notes from their git remote once: clone or reset onto its tip, rebuild when anything moved (or outDir has no build), push new abbrlinks back. Requires a sync block in the config.',
-    sections: [
-      {
-        title: 'Flags',
-        rows: [
-          ['--config <file>', 'named profile'],
-          ['--content <dir>', 'content tree (clone target; default: contentDir)'],
-          ['--out <dir>', 'output directory to check and build into (default: outDir)'],
-          ['--build', 'rebuild even when the remote is already up to date'],
-          ['<build flags>', 'remaining flags are passed to the build child'],
-        ],
-      },
-    ],
-  },
-  clean: {
-    usage: './start.sh clean [--config <file>] [--content <dir>] [--out <dir>]',
-    summary:
-      "Remove outDir and the builder's caches (render, mermaid, link-previews) under cacheDir; cacheDir itself only once nothing else is left in it.",
-    sections: [
-      {
-        title: 'Flags',
-        rows: [
-          ['--config <file>', 'named profile'],
-          ['--content <dir>', 'content tree (a delete target may never be or contain it)'],
-          ['--out <dir>', 'output directory (default: outDir)'],
-        ],
-      },
-    ],
-  },
-  new: {
-    usage: './start.sh new "Title" [--dir <subdir>] [--public] [--date YYYY-MM-DD] [--config <file>] [--content <dir>]',
-    summary: 'Scaffold a loose leaf page with a fresh date and abbrlink.',
-    sections: [
-      {
-        title: 'Flags',
-        rows: [
-          ['--dir <subdir>', 'place the note in this content subdirectory (created if missing)'],
-          ['--public', 'assert the page is public; inside a sealed directory the command refuses'],
-          ['--date <YYYY-MM-DD>', 'frontmatter date (default: today, local time)'],
-          ['--config <file>', 'named profile whose contentDir is the target'],
-          ['--content <dir>', 'target content tree (default: contentDir)'],
-        ],
-      },
-    ],
-  },
   lint: {
     usage: './start.sh lint [--config <file>] [--content <dir>]',
     summary:
@@ -196,27 +148,6 @@ const HELP: Record<string, HelpSpec> = {
           ['--password <pw>', 'non-interactive password input (a shell history hazard)'],
           ['totp', 'print a fresh TOTP QR code, secret and otpauth:// URL; no code verification'],
         ],
-      },
-    ],
-  },
-  doctor: {
-    usage: './start.sh doctor',
-    summary: 'Check the local dependencies: node ≥ 22.18, pandoc ≥ 3.0, the content directory, and Chromium when the content has diagrams.',
-    sections: [],
-  },
-  deploy: {
-    usage: './start.sh deploy',
-    summary:
-      'Build the personal stack, then run scripts/deploy.sh: verify the manifest hash, rsync a release, switch the current symlink. No flags (use ./start.sh build + scripts/deploy.sh for a profile).',
-    sections: [],
-  },
-  'hash-dist': {
-    usage: 'node src/cli/hash-dist.ts [<dir>]',
-    summary: 'Print the dist hash exactly as the build computes it; deploy.sh compares it with the manifest.',
-    sections: [
-      {
-        title: 'Arguments',
-        rows: [['<dir>', 'directory to hash (default: outDir)']],
       },
     ],
   },

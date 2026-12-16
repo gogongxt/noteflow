@@ -117,7 +117,7 @@ export function hashContent(root: string): string {
 }
 
 /** sha256 over dist rel paths + bytes, excluding build-info.json (written
- *  after the hash; deploy.sh excludes it the same way). */
+ *  after the hash). */
 export function hashDist(dir: string): string {
   const h = crypto.createHash('sha256');
   for (const abs of walkFiles(dir)) {
