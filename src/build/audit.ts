@@ -36,6 +36,7 @@ export interface AuditInput {
   dist: string;
   pages: Page[];
   privateItems: PrivateItem[];
+  authEnabled?: boolean;
   cfg: AppConfig;
   memo?: DerivedCache;
 }
@@ -49,6 +50,7 @@ interface AuditCtx {
   /** Every output file, dist-relative. Not part of the memo's scope: link
    *  liveness is decided against the tree as it is now. */
   exists: Set<string>;
+  authEnabled: boolean;
   titles: string[];
   paths: string[];
 }
@@ -160,6 +162,7 @@ function planAudit(input: AuditInput): AuditPlan {
       siteHost: siteHostOf(input.cfg.url),
       base: basePathOf(input.cfg.url),
       exists: new Set(files.map(relOf)),
+      authEnabled: !!input.authEnabled,
       titles: privateTitleProbes(input.privateItems),
       paths: privatePathProbes(input.privateItems),
     },
@@ -204,6 +207,7 @@ function assembleAudit(plan: AuditPlan, reports: FileAudit[]): Omit<AuditResult,
   const dead = (r: FileAudit): Finding[] =>
     r.links.flatMap(({ url, path }) => {
       const base = path.replace(/\/$/, '');
+      if (plan.ctx.authEnabled && base === 'login') return [];
       return [path, `${base}/index.html`].some((c) => plan.ctx.exists.has(c)) ? [] : [{ file: r.rel, msg: `internal link points to a nonexistent file: ${url}` }];
     });
   const findings = [...plan.before, ...reports.flatMap((r) => [...r.probes, ...r.html, ...dead(r)]), ...plan.after];

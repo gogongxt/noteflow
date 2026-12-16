@@ -31,33 +31,8 @@ initDiagramView();
 initCrumbMenu();
 initAnchors();
 
-function syncAuthIcon(): void {
-  const btn = document.querySelector<HTMLButtonElement>(".auth-btn[data-auth-state]");
-  if (!btn) return;
-  const has = document.cookie.split(";").some((c) => c.trim() === "nf_auth=1");
-  if (has === (btn.dataset.authState === "in")) return;
-  btn.dataset.authState = has ? "in" : "out";
-  btn.classList.toggle("is-authed", has);
-  const form = btn.closest("form")!;
-  const url = new URL(form.action, location.href);
-  url.pathname = url.pathname.replace(/\/__auth\/(login|logout)$/, has ? "/__auth/logout" : "/__auth/login");
-  form.action = url.toString();
-  const label = has ? btn.dataset.labelIn || "Signed in" : btn.dataset.labelOut || "Sign in";
-  btn.setAttribute("aria-label", label);
-  btn.title = label;
-  if (has && !btn.querySelector(".auth-dot")) {
-    const dot = document.createElement("span");
-    dot.className = "auth-dot";
-    dot.setAttribute("aria-hidden", "true");
-    btn.appendChild(dot);
-  } else if (!has) {
-    btn.querySelector(".auth-dot")?.remove();
-  }
-}
-
 // Re-applied after every full load and soft navigation.
 function hydrate(): void {
-  syncAuthIcon();
   setupScrollspy();
   setupTables();
   setupHeadingLinks();

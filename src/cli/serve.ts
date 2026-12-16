@@ -105,7 +105,7 @@ server.listen(PORT, HOST, () => {
   if (fs.existsSync(path.join(initialPrivateRoot, 'build-info.json'))) {
     console.log(
       `  Private tree: ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/ — ` +
-        (authOn ? `served behind the login at ${base}/__auth/login` : 'NOT reachable (no auth configured: set auth.passwordHash in site.config.local.mjs or NOTEFLOW_AUTH_PASSWORD_HASH)'),
+        (authOn ? `served behind the login at ${base}/login` : 'NOT reachable (no auth configured: set auth.passwordHash in site.config.local.mjs or NOTEFLOW_AUTH_PASSWORD_HASH)'),
     );
   } else {
     console.log(`  No private tree at ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/: public pages only`);

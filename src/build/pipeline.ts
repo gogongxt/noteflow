@@ -489,6 +489,7 @@ async function buildPass(plan: SitePlan, t0: number): Promise<void> {
       privateItems: includePrivate ? [] : privateItems,
       privateCount: privateItems.length,
       includesPrivate: includePrivate,
+      authEnabled: siteCtx.authEnabled,
       cfg,
       skipAudit,
       memo: derived,

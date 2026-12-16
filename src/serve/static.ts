@@ -11,7 +11,7 @@ import { securityHeaders } from '../core/headers.ts';
 import type { Reload } from './reload.ts';
 import { handleWebhook, WEBHOOK_PATH } from './webhook.ts';
 import { ATTACHMENT_TYPES } from '../render/attachments.ts';
-import { AUTH_PREFIX, AuthGate, authOf, cookieHeader, handleAuth, isHttps, loginRequiredPage, safeNext, uiCookieHeader } from './auth.ts';
+import { LOGIN_PATH, LOGOUT_PATH, AuthGate, authOf, cookieHeader, handleAuth, isHttps, loginRequiredPage, safeNext, uiCookieHeader } from './auth.ts';
 
 export interface StaticSite {
   /** As given: the lexical escape check runs against it. */
@@ -36,7 +36,7 @@ export interface StaticSite {
   privateRealRoot?: string | (() => string);
   privateCspHashes?: () => CspHashes;
   privateRedirects?: () => Map<string, string>;
-  /** Admin session store + rate limits; present enables `/__auth/*`. */
+  /** Admin session store + rate limits; enables `/login` and `/logout`. */
   gate?: AuthGate;
 }
 
@@ -143,10 +143,10 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   // URL space carries the base path, dist/ does not — like on the real host.
   const url = new URL(req.url || '/', 'http://localhost');
 
-  // ---- the admin gate: /__auth/* endpoints ---------------------------------
+  // ---- the admin gate: login and logout ------------------------------------
   if (site.gate && gateOn && inBase(url.pathname, base)) {
     const rawAuthPath = url.pathname.slice(base.length) || '/';
-    if (rawAuthPath === AUTH_PREFIX + '/login' || rawAuthPath === AUTH_PREFIX + '/logout') {
+    if (rawAuthPath === LOGIN_PATH || rawAuthPath === LOGOUT_PATH) {
       await handleAuth(req, res, { cfg, base, rawPath: rawAuthPath, auth, authError, gate: site.gate, method: req.method || 'GET' });
       return;
     }

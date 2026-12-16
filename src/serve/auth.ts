@@ -8,7 +8,8 @@ import { strings } from '../site/strings.ts';
 import type { AppConfig } from '../core/config.ts';
 import { esc } from '../core/util.ts';
 
-export const AUTH_PREFIX = '/__auth';
+export const LOGIN_PATH = '/login';
+export const LOGOUT_PATH = '/logout';
 export const SESSION_COOKIE = 'nf_session';
 const MAX_AUTH_BODY = 8 * 1024;
 
@@ -300,7 +301,8 @@ function loginAssets(base: string): { style: string; script: string } {
     'button[type="submit"]:focus-visible,.btn-primary:focus-visible,.footer-link:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 25%,transparent);outline-offset:2px}',
     'button .btn-arrow,.btn-primary .btn-arrow{width:1rem;height:1rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}',
     'button:hover .btn-arrow,.btn-primary:hover .btn-arrow{transform:translateX(2px)}',
-    '.err{min-height:1.25rem;margin-top:.8rem;font-size:.8125rem;line-height:1.5;color:var(--error)}',
+    '.err{font-size:.8125rem;line-height:1.5;color:var(--error)}',
+    '.err:not(:empty){margin-top:.8rem}',
     '.card-foot{display:flex;align-items:center;justify-content:center;gap:.4rem;margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border)}',
     '.footer-link{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .4rem;font-size:.8125rem;color:var(--muted);text-decoration:none;border-radius:5px;transition:color .15s}',
     '.footer-link:hover{color:var(--fg)}',
@@ -325,7 +327,7 @@ function loginAssets(base: string): { style: string; script: string } {
     'var totpEl=document.getElementById("auth-totp");',
     'var rememberEl=document.getElementById("auth-remember");',
     'var body={password:document.getElementById("auth-password").value,totp:totpEl?totpEl.value:"",next:document.getElementById("auth-next").value,remember:rememberEl?rememberEl.checked:false};',
-    'fetch(base+"/__auth/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify(body)})',
+    'fetch(base+"/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify(body)})',
     '.then(function(r){return r.json().then(function(j){return {status:r.status,body:j};});})',
     '.then(function(res){if(res.body&&res.body.ok){location.assign(res.body.next||base+"/");return;}btn.disabled=false;err.textContent=(res.body&&res.body.error)||f.dataset.error||"Sign-in failed";})',
     '.catch(function(){btn.disabled=false;err.textContent=f.dataset.error||"Sign-in failed";});',
@@ -343,7 +345,7 @@ export function loginPage(cfg: AppConfig, opts: { base: string; next: string; ha
     ? `<div class="field"><label for="auth-totp">${esc(t.loginTotp)}</label>\n<input id="auth-totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="000000" required></div>`
     : '';
   const body = `<h1>${esc(t.loginTitle)}</h1>
-<form id="auth-form" method="post" action="${esc(opts.base)}/__auth/login" data-error="${esc(t.loginError)}">
+<form id="auth-form" method="post" action="${esc(opts.base)}/login" data-error="${esc(t.loginError)}">
 <input type="hidden" id="auth-next" name="next" value="${esc(opts.next)}">
 <div class="field"><label for="auth-password">${esc(t.loginPassword)}</label>
 <input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" autofocus required></div>
@@ -363,7 +365,7 @@ ${backHome(opts.base, t.backHome)}`;
 export function loginRequiredPage(cfg: AppConfig, opts: { base: string; next: string }): { html: string; styleHashes: string[] } {
   const t = strings(cfg.lang || 'en');
   const { style } = loginAssets(opts.base);
-  const loginHref = `${esc(opts.base)}${AUTH_PREFIX}/login?next=${encodeURIComponent(opts.next)}`;
+  const loginHref = `${esc(opts.base)}${LOGIN_PATH}?next=${encodeURIComponent(opts.next)}`;
   const body = `<div class="required-head">
 <div class="required-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5M12 14v2"/></svg></div>
 <h1>${esc(t.loginRequiredTitle)}</h1>
@@ -438,8 +440,6 @@ function sameOrigin(req: IncomingMessage): boolean {
   }
 }
 
-/** Answer `/__auth/*` when the path matches. Returns handled=false for any
- *  other path so the caller proceeds to static serving. */
 export async function handleAuth(
   req: IncomingMessage,
   res: ServerResponse,
@@ -454,7 +454,7 @@ export async function handleAuth(
   },
 ): Promise<boolean> {
   const { cfg, base, rawPath, auth, authError, gate, method } = o;
-  if (rawPath !== AUTH_PREFIX + '/login' && rawPath !== AUTH_PREFIX + '/logout') return false;
+  if (rawPath !== LOGIN_PATH && rawPath !== LOGOUT_PATH) return false;
   const https = isHttps(req);
   const t = strings(cfg.lang || 'en');
   const url = new URL(req.url || '/', 'http://localhost');
@@ -485,7 +485,7 @@ export async function handleAuth(
     return true;
   }
 
-  if (rawPath === AUTH_PREFIX + '/logout') {
+  if (rawPath === LOGOUT_PATH) {
     if (method !== 'POST') {
       req.resume();
       sendJson(res, 405, { ok: false, error: 'Method Not Allowed' }, { ...security(), Allow: 'POST' });

@@ -40,8 +40,8 @@ function sitePathProblem(p: string, role: 'key' | 'target'): string | null {
     if (segs[0] === 'static' || segs[0] === 'assets') {
       return `${role} ${JSON.stringify(p)} sits in the build's content-addressed file space (/static/, /assets/)`;
     }
-    if (segs[0] === '__auth') {
-      return `${role} ${JSON.stringify(p)} sits under /__auth, which the server reserves for its admin login endpoints`;
+    if (segs[0].toLowerCase() === 'login' || segs[0].toLowerCase() === 'logout') {
+      return `${role} ${JSON.stringify(p)} is a server authentication path`;
     }
   }
   return null;
@@ -130,6 +130,7 @@ export function resolveRedirects(
   for (const [rawKey, rawValue] of Object.entries(table)) {
     const key = nfc(rawKey.replace(/\/+$/, ''));
     const keyRel = key.slice(1);
+    if (key.toLowerCase() === '/login' || key.toLowerCase() === '/logout') throw new BuildError(`redirects['${rawKey}'] is a server authentication path`);
     if (exists.has(keyRel) || exists.has(keyRel + '/index.html')) {
       throw new BuildError(`redirects['${rawKey}']: this build already answers that address (a page or file lives there)`);
     }

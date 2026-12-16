@@ -171,7 +171,7 @@ function buildNode(node: ParsedNode, absDir: string, relDir: string): void {
   }
 }
 
-export const RESERVED_ROOT = new Set(['archives', 'tags', 'feed.xml', 'sitemap.xml', '404.html', 'robots.txt']);
+export const RESERVED_ROOT = new Set(['archives', 'tags', 'feed.xml', 'sitemap.xml', '404.html', 'robots.txt', 'login', 'logout']);
 
 export function assertReserved(root: ParsedNode): void {
   for (const child of root.children) {

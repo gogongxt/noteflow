@@ -71,9 +71,11 @@ test('a default build writes both trees: the public one excludes private content
   for (const f of filesUnder(o.out).filter((f) => f.endsWith('.html'))) {
     const html = fs.readFileSync(f, 'utf8');
     assert.ok(!html.includes('Account secrets'), `${path.relative(o.out, f)} leaks a private title`);
-    assert.ok(!html.includes('__auth/logout'), 'the public tree carries no sign-out link');
+    assert.ok(!html.includes('/logout'), 'the public tree carries no sign-out link');
+    assert.ok(!html.includes('<form class="auth-form"'), 'login navigation never submits an empty credential form');
     assert.ok(!html.includes('post-private'), 'the public tree carries no private badge');
   }
+  assert.match(read(o.out, 'index.html'), /<a class="icon-btn auth-btn" href="\/login"/, 'the public login control is a GET link');
   const pubManifest = JSON.parse(fs.readFileSync(o.manifest, 'utf8'));
   assert.equal(pubManifest.includesPrivate, undefined);
   assert.ok(pubManifest.counts.private > 0, 'the public manifest still records how many private items were left out');
@@ -84,11 +86,11 @@ test('a default build writes both trees: the public one excludes private content
   const secret = read(o.priv, 'posts/3e812dcb/index.html');
   assert.match(secret, /Account secrets/);
   assert.match(secret, /class="post-private"/);
-  assert.match(secret, /__auth\/logout/);
+  assert.match(secret, /<form class="auth-form" method="post" action="\/logout">/, 'only sign-out is a POST form');
   const journal = read(o.priv, 'posts/c0ea536a/index.html');
   assert.match(journal, /Weekend journal/);
   assert.match(journal, /class="post-private"/, 'public: true under a sealed parent is still private');
-  assert.match(read(o.priv, 'posts/d1b06489/index.html'), /__auth\/logout/);
+  assert.match(read(o.priv, 'posts/d1b06489/index.html'), /\/logout/);
   assert.ok(filesUnder(o.priv).some((f) => /assets\/99520ce3\/secret\.[0-9a-f]{8}\.png$/.test(f)), 'private attachments ship in the private tree');
 
   const privManifest = JSON.parse(fs.readFileSync(o.privManifest, 'utf8'));
@@ -106,7 +108,7 @@ test('--public-only skips the private tree entirely', async () => {
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.ok(fs.existsSync(path.join(o.out, 'index.html')));
   assert.ok(!fs.existsSync(o.priv), 'no private tree is created');
-  assert.ok(!read(o.out, 'index.html').includes('__auth/login'), 'static-only output has no dead login link');
+  assert.ok(!read(o.out, 'index.html').includes('/login'), 'static-only output has no dead login link');
   assert.ok(!fs.existsSync(o.privManifest), 'nor its manifest');
   const pubManifest = JSON.parse(fs.readFileSync(o.manifest, 'utf8'));
   assert.equal(pubManifest.includesPrivate, undefined);
@@ -126,7 +128,7 @@ test('publicOnly in the config is the same switch', async () => {
   const r = await runBuild(['--config', cfg, '--out', o.out, '--manifest', o.manifest]);
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
   assert.ok(!fs.existsSync(o.priv));
-  assert.ok(!read(o.out, 'index.html').includes('__auth/login'), 'publicOnly config has no login chrome');
+  assert.ok(!read(o.out, 'index.html').includes('/login'), 'publicOnly config has no login chrome');
 });
 
 test('privateOutDir overlapping outDir is refused before anything is written', async () => {

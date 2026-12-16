@@ -110,7 +110,7 @@ only `dist/`. Set `publicOnly: true` or `--public-only` to skip the second tree.
 auth: {
   passwordHash: 'scrypt$16384$8$1$…',  // ./start.sh auth password
   totpSecret: 'BASE32…',               // ./start.sh auth totp (optional second factor)
-  // totpIssuer: 'My notes',           // authenticator label; default siteName
+  // totpIssuer: 'NoteFlow',           // authenticator label; default NoteFlow
   // totpAccount: 'admin',
   // sessionHours: 12,                 // session lifetime
   // rememberDays: 30,                 // "remember me" lifetime
@@ -119,16 +119,27 @@ auth: {
 },
 ```
 
-- **Password.** `./start.sh auth password` generates a salted scrypt hash
-  (minimum 8 characters). Keep `auth` in the serving host's
-  `site.config.local.mjs` or environment, not in the notes repository.
-- **Optional TOTP.** `./start.sh auth totp` generates a secret and an
-  `otpauth://` URL for your authenticator. Login then requires its 6-digit
-  code; accepted codes cannot be replayed.
+- **Guided setup.** On the serving host, run `./start.sh auth setup`. It asks
+  for the authenticator's issuer and account display labels (these are not
+  login credentials; Enter keeps `NoteFlow` and `admin`), then asks for a
+  new password twice without echoing it, displays a QR code for your
+  authenticator app, and asks for its 6-digit code to confirm enrollment. Only
+  after that succeeds does it print a complete `auth` block to copy into the
+  serving host's `site.config.local.mjs`. Default labels are omitted; changing
+  them later does not change the secret or codes. The command changes no files
+  and never opens a browser-accessible setup endpoint; rerunning it replaces
+  the credentials only when you install the new block and restart the server.
+  Keep `auth` in that local config or environment, not in the notes repository.
+- **Individual steps.** `./start.sh auth password` generates a salted scrypt
+  hash (minimum 8 characters). `./start.sh auth totp` generates a secret and
+  displays the same QR code, plus an `otpauth://` URL for manual import; unlike
+  `setup`, it does not ask for a code to confirm enrollment.
+- **Optional TOTP.** Login requires the authenticator's 6-digit code whenever
+  `totpSecret` is configured; accepted codes cannot be replayed.
 - **Environment.** `NOTEFLOW_AUTH_PASSWORD_HASH` and
   `NOTEFLOW_AUTH_TOTP_SECRET` replace or supply the corresponding config
   values, useful for containers.
-- **Sessions.** Login is at `<base>/__auth/login`. Cookies are `HttpOnly` and
+- **Sessions.** Login is at `<base>/login`. Cookies are `HttpOnly` and
   `SameSite=Lax`, with `Secure` behind HTTPS. Failures are rate-limited per
   client IP; sign-out is a same-origin POST. Remember-me sessions last at most
   `rememberDays`, even with regular use. Set `NOTEFLOW_AUTH_LOG=off` to silence auth logs.
@@ -338,11 +349,12 @@ It reads the tree the way `check` does (the render cache is reused, never writte
 ## auth
 
 ```bash
+./start.sh auth setup
 ./start.sh auth password [--password <pw>]
-./start.sh auth totp [--config <file>]
+./start.sh auth totp
 ```
 
-Prints config-ready values for the [admin login](#private-content-and-the-admin-login): `password` hashes a password (prompting without echo on a terminal, else reading one line from stdin; at least 8 characters) into `auth.passwordHash`; `totp` mints a fresh base32 `auth.totpSecret` with the issuer/account labels and the `otpauth://` URL for an authenticator app.
+`setup` is the recommended local enrollment: on an interactive terminal it asks for the authenticator's display labels (not login credentials; Enter keeps the defaults) and the password twice without echo, prints a QR code for an authenticator app and requires a valid 6-digit code before printing the complete `auth` block. Copy that block into the serving host's `site.config.local.mjs` and restart or recreate the server; the command itself writes nothing. The separate commands remain available for scripting: `password` hashes a password (at least 8 characters) into `auth.passwordHash`; `totp` prints a QR code, a fresh base32 `auth.totpSecret`, its issuer/account labels and an `otpauth://` URL, without verifying enrollment. See [private content and the admin login](#private-content-and-the-admin-login).
 
 ## deploy / doctor
 

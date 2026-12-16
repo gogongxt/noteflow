@@ -236,7 +236,7 @@ export function resolveAuth(cfg: { auth?: AuthConfig; siteName?: string }): Reso
   return {
     passwordHash,
     totpSecret,
-    totpIssuer: block?.totpIssuer?.trim() || cfg.siteName || 'NoteFlow',
+    totpIssuer: block?.totpIssuer?.trim() || 'NoteFlow',
     totpAccount: block?.totpAccount?.trim() || 'admin',
     sessionHours: positive(block?.sessionHours, 12),
     rememberDays: positive(block?.rememberDays, 30),

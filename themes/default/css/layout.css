@@ -1142,14 +1142,9 @@ a.crumb-item-link:hover,
   display: contents;
 }
 
-/* Sign-in and sign-out icons ship together; script only toggles them. */
 .auth-btn {
   position: relative;
   margin-inline-start: 0.1rem;
-}
-
-.auth-btn .auth-icon-out {
-  display: none;
 }
 
 .auth-btn .auth-dot {
@@ -1165,13 +1160,5 @@ a.crumb-item-link:hover,
 
 .auth-btn.is-authed {
   color: var(--accent);
-}
-
-.auth-btn.is-authed .auth-icon-in {
-  display: none;
-}
-
-.auth-btn.is-authed .auth-icon-out {
-  display: block;
 }
 

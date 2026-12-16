@@ -978,10 +978,12 @@ test('scan: _-prefixed entries are hidden', () => {
 });
 
 test('reserved root-name collision raises', () => {
-  const root = tmpDir();
-  fs.mkdirSync(path.join(root, 'archives'));
-  const { root: tree } = scanTree(root);
-  assert.throws(() => assertReserved(tree), /fixed route/);
+  for (const name of ['archives', 'login', 'logout']) {
+    const root = tmpDir();
+    fs.mkdirSync(path.join(root, name));
+    const { root: tree } = scanTree(root);
+    assert.throws(() => assertReserved(tree), /fixed route/);
+  }
 });
 
 test('case-folding collision check (independent of filesystem case behavior)', () => {

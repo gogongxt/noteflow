@@ -1835,7 +1835,7 @@ suite('base-path profile: every emitted URL carries the url pathname prefix', ()
         } catch {
           target = m[1].replace(/\/$/, '');
         }
-        if (!target || target.startsWith('__auth/')) continue;
+        if (!target || target === 'login' || target === 'logout') continue;
         assert.ok(
           fs.existsSync(path.join(out, target)) || fs.existsSync(path.join(out, target, 'index.html')),
           `dangling prefixed URL: /noteflow/${m[1]}`,

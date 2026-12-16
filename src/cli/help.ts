@@ -184,16 +184,17 @@ const HELP: Record<string, HelpSpec> = {
     ],
   },
   auth: {
-    usage: './start.sh auth password [--password <pw>] | ./start.sh auth totp [--config <file>]',
+    usage: './start.sh auth setup | ./start.sh auth password [--password <pw>] | ./start.sh auth totp',
     summary:
-      'Admin-login setup for the private-enabled tree: password prints an auth.passwordHash, totp mints a base32 auth.totpSecret with its otpauth URL. Put the values in site.config.local.mjs (or the NOTEFLOW_AUTH_PASSWORD_HASH / NOTEFLOW_AUTH_TOTP_SECRET env vars).',
+      'Local admin-login setup for the private-enabled tree: setup asks for authenticator display labels (not login credentials) and a password twice, prints a QR code, verifies its 6-digit code, then prints a complete auth block. Install it in the serving host\'s site.config.local.mjs (or use the NOTEFLOW_AUTH_* env vars), never in the notes repository. No files are changed. Requires an interactive terminal.',
     sections: [
       {
         title: 'Subcommands',
         rows: [
+          ['setup', 'recommended: password confirmation + QR enrollment + code verification'],
           ['password', 'hash a password (prompts without echo on a tty, else reads stdin); at least 8 characters'],
           ['--password <pw>', 'non-interactive password input (a shell history hazard)'],
-          ['totp', 'print a fresh TOTP secret, issuer/account labels and the otpauth:// URL'],
+          ['totp', 'print a fresh TOTP QR code, secret and otpauth:// URL; no code verification'],
         ],
       },
     ],

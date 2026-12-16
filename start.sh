@@ -22,8 +22,10 @@
 #   ./start.sh lint        content check for the author: public notes without a
 #                           description, duplicate titles, orphan notes; writes
 #                           nothing, exit 1 when there is a finding
-#   ./start.sh auth        admin login setup: `auth password` hashes a password
-#                           for auth.passwordHash, `auth totp` mints a TOTP secret
+#   ./start.sh auth setup   set a password and enroll an authenticator: scan the
+#                           terminal QR code, verify a code, copy the auth block
+#   ./start.sh auth        individual steps: `auth password` hashes a password
+#                           for auth.passwordHash, `auth totp` prints a TOTP QR
 #   ./start.sh deploy       build + publish to the server
 #   ./start.sh doctor       check local dependencies
 #

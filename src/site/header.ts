@@ -79,21 +79,19 @@ function repoLink(t: SiteCtx['t'], repoUrl: string | undefined): string {
   );
 }
 
-/** Both icons ship in every tree; the cookie sync only toggles visibility. */
+/** Login is navigation (GET); only logout is a state-changing POST. */
 function authButton(ctx: SiteCtx): string {
   if (!ctx.authEnabled) return '';
-  const isLogout = ctx.authAction === 'logout';
-  const label = esc(isLogout ? ctx.t.signedIn : ctx.t.signIn);
-  const href = esc(siteUrl(ctx.site, isLogout ? '/__auth/logout' : '/__auth/login'));
-  return (
-    `<form class="auth-form" method="post" action="${href}"><button type="submit" class="icon-btn auth-btn${isLogout ? ' is-authed' : ''}" aria-label="${label}" title="${label}" data-home="${esc(siteUrl(ctx.site, '/'))}" data-auth-state="${isLogout ? 'in' : 'out'}" data-label-in="${esc(ctx.t.signedIn)}" data-label-out="${esc(ctx.t.signIn)}">` +
-    '<svg class="icon auth-icon auth-icon-in" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">' +
-    '<circle cx="11" cy="7" r="3"/><path d="M5 20v-2a6 6 0 0 1 12 0v2M21 13l-3 3 3 3M18 16h6"/></svg>' +
-    '<svg class="icon auth-icon auth-icon-out" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">' +
-    '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></svg>' +
-    (isLogout ? '<span class="auth-dot" aria-hidden="true"></span>' : '') +
-    '</button></form>'
-  );
+  const logout = ctx.authAction === 'logout';
+  const label = esc(logout ? ctx.t.signedIn : ctx.t.signIn);
+  const href = esc(siteUrl(ctx.site, logout ? '/logout' : '/login'));
+  const icon = logout
+    ? '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/>'
+    : '<circle cx="11" cy="7" r="3"/><path d="M5 20v-2a6 6 0 0 1 12 0v2M21 13l-3 3 3 3M18 16h6"/>';
+  const content = `<svg class="icon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true" focusable="false">${icon}</svg>`;
+  return logout
+    ? `<form class="auth-form" method="post" action="${href}"><button type="submit" class="icon-btn auth-btn is-authed" aria-label="${label}" title="${label}">${content}<span class="auth-dot" aria-hidden="true"></span></button></form>`
+    : `<a class="icon-btn auth-btn" href="${href}" aria-label="${label}" title="${label}">${content}</a>`;
 }
 
 export function header(

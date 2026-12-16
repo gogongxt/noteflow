@@ -293,9 +293,8 @@ function isSoftNavigable(a: HTMLAnchorElement, e: MouseEvent): boolean {
   const path = base && url.pathname.startsWith(base + "/") ? url.pathname.slice(base.length) : url.pathname;
   // Static assets, the feed and anything else non-page stays a normal request.
   if (path.startsWith("/static/") || path.startsWith("/assets/")) return false;
-  // Server endpoints (the admin login/session, sync webhook, dev reload) are
-  // never pages: a full navigation lets the server answer (redirects, cookies).
-  if (path.startsWith("/__")) return false;
+  // Authentication, sync and dev endpoints have their own document/lifecycle.
+  if (path === "/login" || path === "/logout" || path.startsWith("/__")) return false;
   if (/\.(xml|json|txt|woff2?|png|jpe?g|gif|webp|avif|svg|ico|pdf)$/i.test(path)) return false;
   return true;
 }

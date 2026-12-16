@@ -109,7 +109,7 @@ test('auth config shape and resolution with environment overrides', () => {
     const r = resolveAuth({ siteName: 'My Notes', auth: { passwordHash: hash, totpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' } });
     assert.equal(r?.passwordHash, hash);
     assert.equal(r?.totpSecret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
-    assert.equal(r?.totpIssuer, 'My Notes');
+    assert.equal(r?.totpIssuer, 'NoteFlow');
     assert.equal(r?.totpAccount, 'admin');
     assert.equal(r?.sessionHours, 12);
     assert.equal(r?.maxAttempts, 5);
@@ -221,6 +221,7 @@ test('login page: its inline script and style are hashed into the page CSP', asy
   const hashes = loginHashes(page.html);
   assert.deepEqual(hashes.script, page.scriptHashes);
   assert.deepEqual(hashes.style, page.styleHashes);
+  assert.match(page.html, /<p class="err" id="auth-err" role="alert"><\/p>/, 'a fresh login form has no error message');
   assert.match(page.html, /id="auth-totp"/);
   assert.match(page.html, /name="robots" content="noindex, nofollow"/);
   assert.match(page.html, /value="\/posts\/x"/);
@@ -319,7 +320,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
   try {
     const get = (rel: string, init: RequestInit = {}): Promise<Response> => fetch(f.at + rel, { redirect: 'manual', ...init });
     const login = (body: unknown, headers: Record<string, string> = {}): Promise<Response> =>
-      fetch(f.at + '/__auth/login', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.0.0.1', ...headers }, body: JSON.stringify(body), redirect: 'manual' });
+      fetch(f.at + '/login', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.0.0.1', ...headers }, body: JSON.stringify(body), redirect: 'manual' });
 
     const anonHome = await get('/');
     assert.equal(anonHome.status, 200);
@@ -330,7 +331,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     const anonBody = await anonSecret.text();
     assert.ok(!anonBody.includes('the secret page'), 'the private tree is never read without a session');
     assert.ok(anonBody.includes('Sign in required') || anonBody.includes('需要登录'), 'the 401 page asks the reader to sign in');
-    assert.ok(anonBody.includes('__auth/login'), 'and links to the login page');
+    assert.ok(anonBody.includes('/login'), 'and links to the login page');
     assert.equal(anonSecret.headers.get('vary'), 'Cookie', 'the 401 is session-shaped too');
     assert.equal(anonSecret.headers.get('cache-control'), 'no-store');
     const anonCsp = anonSecret.headers.get('content-security-policy')!;
@@ -341,7 +342,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     assert.equal(authed404.headers.get('vary'), 'Cookie');
     assert.equal(authed404.headers.get('cache-control'), 'private, no-store', 'the private tree 404 must never be cached');
 
-    const page = await get('/__auth/login?next=/posts/secret');
+    const page = await get('/login?next=/posts/secret');
     assert.equal(page.status, 200);
     const html = await page.text();
     const hashes = loginHashes(html);
@@ -366,7 +367,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     assert.match(setCookie, /Path=\//);
     assert.doesNotMatch(setCookie, /Secure/, 'plain http preview: no Secure flag');
     const cookie = cookieOf(ok);
-    const badForm = await fetch(f.at + '/__auth/login', {
+    const badForm = await fetch(f.at + '/login', {
       method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({ password: 'wrong', next: '/posts/secret' }),
     });
@@ -407,7 +408,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     assert.equal(same.status, 401, 'a same-origin POST passes the origin check');
 
     // Form-urlencoded body (a browser with scripting off) works too.
-    const form = await fetch(f.at + '/__auth/login', {
+    const form = await fetch(f.at + '/login', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': '10.0.0.3' },
       body: new URLSearchParams({ password: 'open-sesame', next: '//evil.example' }),
@@ -416,18 +417,18 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     assert.equal(form.status, 303, 'a native form returns to the site');
     assert.equal(form.headers.get('location'), '/', 'an off-site next falls back to the root');
 
-    await assert.rejects(fetch(f.at + '/__auth/login', {
+    await assert.rejects(fetch(f.at + '/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.4' },
       body: JSON.stringify({ password: 'x'.repeat(9000) }),
     }), /fetch failed/, 'an oversized login body is disconnected immediately');
 
-    const outGet = await get('/__auth/logout', { headers: { cookie } });
+    const outGet = await get('/logout', { headers: { cookie } });
     assert.equal(outGet.status, 405, 'logout is not a state-changing GET');
     assert.equal(outGet.headers.get('allow'), 'POST');
-    const crossOut = await fetch(f.at + '/__auth/logout', { method: 'POST', headers: { cookie, origin: 'https://evil.example' } });
+    const crossOut = await fetch(f.at + '/logout', { method: 'POST', headers: { cookie, origin: 'https://evil.example' } });
     assert.equal(crossOut.status, 403);
-    const out = await fetch(f.at + '/__auth/logout', { method: 'POST', headers: { cookie }, redirect: 'manual' });
+    const out = await fetch(f.at + '/logout', { method: 'POST', headers: { cookie }, redirect: 'manual' });
     assert.equal(out.status, 303);
     assert.equal(out.headers.get('location'), '/');
     assert.match(out.headers.getSetCookie()[0], /nf_session=;.*Max-Age=0/);
@@ -441,7 +442,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
 test('login over https (via a TLS proxy) marks the cookie Secure', async () => {
   const f = await startSite();
   try {
-    const res = await fetch(f.at + '/__auth/login', {
+    const res = await fetch(f.at + '/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-proto': 'https', 'x-forwarded-for': '10.1.0.1' },
       body: JSON.stringify({ password: 'open-sesame' }),
@@ -457,7 +458,7 @@ test('rate limiting: maxAttempts failures block the IP with 429; a spoofed XFF p
   const f = await startSite({ auth: { maxAttempts: 2 } });
   try {
     const attempt = (xff: string, password = 'wrong'): Promise<Response> =>
-      fetch(f.at + '/__auth/login', {
+      fetch(f.at + '/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': xff },
         body: JSON.stringify({ password }),
@@ -478,10 +479,10 @@ test('TOTP: required when configured, and a used code cannot be replayed', async
   const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
   const f = await startSite({ auth: { totpSecret: secret, maxAttempts: 10 } });
   try {
-    const page = await (await fetch(f.at + '/__auth/login')).text();
+    const page = await (await fetch(f.at + '/login')).text();
     assert.match(page, /id="auth-totp"/);
     const post = (totp?: string, password = 'open-sesame'): Promise<Response> =>
-      fetch(f.at + '/__auth/login', {
+      fetch(f.at + '/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.2.0.1' },
         body: JSON.stringify({ password, totp }),
@@ -511,7 +512,7 @@ test('private paths always show the sign-in prompt with a way back; public pages
     const privatePath = await get('/posts/secret?x=1', `${SESSION_COOKIE}=${sid}`);
     assert.equal(privatePath.status, 401, 'a lapsed session gets the sign-in page too');
     const body = await privatePath.text();
-    assert.ok(body.includes('__auth/login?next='), 'the sign-in button carries a way back');
+    assert.ok(body.includes('/login?next='), 'the sign-in button carries a way back');
     assert.equal(privatePath.headers.get('cache-control'), 'no-store');
     const publicPath = await get('/posts/pub', `${SESSION_COOKIE}=${sid}`);
     assert.equal(publicPath.status, 200, 'a public page still answers while logged out');
@@ -527,9 +528,9 @@ test('without auth configured the endpoints say so and the private tree is never
   const f = await startSite({ auth: false });
   try {
     const get = (rel: string, init: RequestInit = {}): Promise<Response> => fetch(f.at + rel, { redirect: 'manual', ...init });
-    const login = await get('/__auth/login');
+    const login = await get('/login');
     assert.equal(login.status, 503);
-    const post = await get('/__auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"x"}' });
+    const post = await get('/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"password":"x"}' });
     assert.equal(post.status, 503);
     assert.equal((await get('/posts/secret')).status, 404);
     assert.equal(await (await get('/')).text(), '<p>public home</p>');
@@ -541,7 +542,7 @@ test('without auth configured the endpoints say so and the private tree is never
 test('without a private tree built, a session still gets the public tree', async () => {
   const f = await startSite({ privateTree: false });
   try {
-    const res = await fetch(f.at + '/__auth/login', {
+    const res = await fetch(f.at + '/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ password: 'open-sesame' }),
@@ -562,10 +563,10 @@ test('a base path: login, cookie path and next all carry the prefix', async () =
   const f = await startSite({ base: '/notes' });
   try {
     const get = (rel: string, init: RequestInit = {}): Promise<Response> => fetch(f.at + rel, { redirect: 'manual', ...init });
-    const page = await get('/notes/__auth/login?next=/notes/posts/secret');
+    const page = await get('/notes/login?next=/notes/posts/secret');
     assert.equal(page.status, 200);
     assert.match(await page.text(), /var base="\/notes"/);
-    const res = await get('/notes/__auth/login', {
+    const res = await get('/notes/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.3.0.1' },
       body: JSON.stringify({ password: 'open-sesame', next: '/notes/posts/secret' }),
@@ -575,8 +576,8 @@ test('a base path: login, cookie path and next all carry the prefix', async () =
     assert.match(res.headers.getSetCookie()[0], /Path=\/notes;/);
     const cookie = cookieOf(res);
     assert.equal((await get('/notes/posts/secret', { headers: { cookie } })).status, 200);
-    assert.equal((await fetch(f.at + '/notes/__auth/logout', { method: 'POST', headers: { cookie } })).status, 200);
-    const offBase = await get('/notes/__auth/login', {
+    assert.equal((await fetch(f.at + '/notes/logout', { method: 'POST', headers: { cookie } })).status, 200);
+    const offBase = await get('/notes/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.3.0.2' },
       body: JSON.stringify({ password: 'open-sesame', next: '/other/path' }),

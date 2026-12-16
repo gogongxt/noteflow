@@ -19,6 +19,7 @@ export interface ManifestInput {
   privateCount?: number;
   /** This output is the private-enabled tree (every page, private included). */
   includesPrivate?: boolean;
+  authEnabled?: boolean;
   cfg: AppConfig;
   skipAudit: boolean;
   /** Kept audit results (src/build/derived-cache.ts). */
@@ -42,7 +43,7 @@ export interface FinishedBuild {
 export function finishBuild(input: ManifestInput, manifestFile: string): FinishedBuild {
   // --skip-audit waives only the hash-completeness check below: gen-nginx
   // refuses such a manifest, and content and link findings still fail here.
-  const audit = runAuditDetailed({ dist: input.dist, pages: input.pages, privateItems: input.privateItems, cfg: input.cfg, memo: input.memo });
+  const audit = runAuditDetailed({ dist: input.dist, pages: input.pages, privateItems: input.privateItems, cfg: input.cfg, authEnabled: input.authEnabled, memo: input.memo });
   log.info(`  audit: ${audit.parsed} documents parsed, ${audit.reused} of them kept from the last audited build`);
   if (audit.findings.length) {
     throw new BuildError(
