@@ -152,7 +152,6 @@ const EN = {
   signedIn: 'Signed in',
   privateBadgeTitle: 'This note is private',
   loginRequiredTitle: 'Sign in required',
-  loginRequiredBody: 'This page is private. Sign in with the admin account to read it.',
   loginRequiredAction: 'Sign in to continue',
   rememberMe: 'Remember me ({days} days)',
 } as const;
@@ -301,7 +300,6 @@ const ZH_CN: UiStrings = {
   signedIn: '已登录',
   privateBadgeTitle: '这是一篇私有笔记',
   loginRequiredTitle: '需要登录',
-  loginRequiredBody: '这是一个私有页面。使用管理员账号登录后即可阅读。',
   loginRequiredAction: '登录以继续',
   rememberMe: '记住我（{days}天）',
 };

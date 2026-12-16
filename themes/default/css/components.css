@@ -230,9 +230,8 @@
     gap: 0.15rem;
   }
 
-  /* The wider tap box pads the mark more: keep it flush with the prose edge. */
   .site-header.has-sidebar .header-inner {
-    padding-left: 0.15rem;
+    padding-left: 0.75rem;
   }
 
   .brand {

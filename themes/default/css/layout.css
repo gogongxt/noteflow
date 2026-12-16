@@ -11,59 +11,49 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* Soft-navigation spinner: parked in the header's right gutter so it never
-   takes part in the header layout. */
-.nav-spinner {
+.nav-line {
   position: absolute;
-  top: 50%;
-  right: calc((var(--gutter) - 14px) / 2);
-  translate: 0 -50%;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1.5px solid transparent;
+  bottom: -1px;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  background: var(--accent);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 140ms var(--ease);
+  transform-origin: left center;
+  transition: opacity 200ms var(--ease), visibility 200ms;
 }
 
-.nav-spinner[data-state="run"] {
-  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  border-top-color: var(--accent);
+.nav-line[data-state="running"] {
   opacity: 1;
   visibility: visible;
-  animation: nav-spin 640ms linear infinite;
+  animation: nav-line-slide 1.6s var(--ease) infinite;
 }
 
-.nav-spinner[data-state="error"] {
-  border-color: color-mix(in srgb, var(--sem-red) 28%, transparent);
-  border-top-color: var(--sem-red);
-  opacity: 1;
+.nav-line[data-state="done"],
+.nav-line[data-state="error"] {
+  opacity: 0;
   visibility: visible;
+  transform: scaleX(1);
+  transition: opacity 300ms var(--ease), transform 150ms var(--ease), visibility 300ms;
 }
 
-@keyframes nav-spin {
-  to {
-    rotate: 360deg;
-  }
+.nav-line[data-state="error"] {
+  background: var(--sem-red);
 }
 
-/* Narrow screens: the gutter is too tight for the spinner, so it keeps its
-   flow position after the theme toggle — display-none when idle, or the row
-   pays for an invisible 14px. */
-@media (max-width: 767.98px) {
-  .nav-spinner {
-    position: static;
-    translate: none;
-    flex: none;
-    margin-left: 0.35rem;
-    display: none;
-  }
+@keyframes nav-line-slide {
+  0%   { transform: scaleX(0); opacity: 1; }
+  50%  { transform: scaleX(0.7); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0.4; }
+}
 
-  .nav-spinner[data-state="run"],
-  .nav-spinner[data-state="error"] {
-    display: block;
+@media (prefers-reduced-motion: reduce) {
+  .nav-line[data-state="running"] {
+    animation: none;
+    transform: scaleX(0.7);
+    opacity: 0.6;
   }
 }
 
@@ -83,14 +73,12 @@ body {
   gap: 0.35rem;
   width: 100%;
   min-height: var(--header-h);
-  padding: 0 var(--gutter) 0 calc(var(--gutter) - 0.35rem);
+  padding: 0 0.75rem;
 }
 
-/* With a sidebar the logo toggle leads the row: the mark flush with the
-   sidebar's own left padding instead of the prose gutter. */
 @media (min-width: 1080px) {
   .site-header.has-sidebar .header-inner {
-    padding-left: 0.25rem;
+    padding-left: 0.75rem;
   }
 }
 

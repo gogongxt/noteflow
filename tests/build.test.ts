@@ -1504,7 +1504,7 @@ test('the soft-navigation module ships with the build: config injected, static i
   assert.ok(!spa.includes('__NOTEFLOW_SPA_CONFIG__'), 'the config placeholder in spa.js was not replaced');
   // A root build carries no base path.
   assert.match(spa, /"basePath":\s*""/, 'spa.js basePath was not injected');
-  assert.ok(spa.includes('[data-nav-spinner]'), 'spa.js should drive the header loading indicator');
+  assert.ok(spa.includes('[data-nav-line]'), 'spa.js should drive the header loading indicator');
   assert.ok(!/interface\s|^type\s+\w+\s*=/m.test(spa), 'browser scripts must not contain type declarations');
 });
 

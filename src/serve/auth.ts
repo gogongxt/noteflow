@@ -343,7 +343,6 @@ export function loginPage(cfg: AppConfig, opts: { base: string; next: string; ha
     ? `<div class="field"><label for="auth-totp">${esc(t.loginTotp)}</label>\n<input id="auth-totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="000000" required></div>`
     : '';
   const body = `<h1>${esc(t.loginTitle)}</h1>
-<p class="subtitle">${esc(t.loginRequiredBody)}</p>
 <form id="auth-form" method="post" action="${esc(opts.base)}/__auth/login" data-error="${esc(t.loginError)}">
 <input type="hidden" id="auth-next" name="next" value="${esc(opts.next)}">
 <div class="field"><label for="auth-password">${esc(t.loginPassword)}</label>
@@ -368,7 +367,6 @@ export function loginRequiredPage(cfg: AppConfig, opts: { base: string; next: st
   const body = `<div class="required-head">
 <div class="required-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5M12 14v2"/></svg></div>
 <h1>${esc(t.loginRequiredTitle)}</h1>
-<p class="subtitle">${esc(t.loginRequiredBody)}</p>
 </div>
 <a class="btn-primary" href="${loginHref}">${authButton(t.loginRequiredAction)}</a>
 ${backHome(opts.base, t.backHome)}`;

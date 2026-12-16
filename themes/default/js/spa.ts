@@ -35,7 +35,7 @@ function cancelNavigation(): void {
   controller.abort();
   controller = null;
   pendingUrl = null;
-  spinner.done();
+  navLine.done();
 }
 
 const INSTANT = "instant" as ScrollBehavior;
@@ -233,52 +233,43 @@ function returnTo(place: Place): void {
   align();
 }
 
-// Beside the theme toggle; appears only after a short delay so instant
-// navigations show nothing.
-const SPINNER_DELAY = 160;
-const spinner = (() => {
+const navLine = (() => {
   if (typeof document === "undefined") return { start() {}, done() {}, fail() {} };
-  let timer = 0;
+  let showTimer = 0;
+  let hideTimer = 0;
   let running = false;
 
-  const el = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-nav-spinner]");
+  const el = () => document.querySelector<HTMLElement>("[data-nav-line]");
 
-  const show = (): void => {
-    running = true;
+  const setState = (state: string) => {
     const node = el();
     if (!node) return;
-    node.dataset.state = "run";
-    node.setAttribute("aria-hidden", "false");
+    node.dataset.state = state;
+    node.setAttribute("aria-hidden", state === "running" ? "false" : "true");
   };
 
-  const hide = (failed: boolean): void => {
-    running = false;
-    clearTimeout(timer);
-    const node = el();
-    if (!node) return;
-    node.dataset.state = failed ? "error" : "idle";
-    node.setAttribute("aria-hidden", "true");
-  };
-
-  const start = (): void => {
+  const start = () => {
     if (running) return;
+    clearTimeout(hideTimer);
     running = true;
-    // Do not flash anything for navigations that finish within the delay.
-    timer = window.setTimeout(show, SPINNER_DELAY);
+    showTimer = window.setTimeout(() => setState("running"), 160);
   };
 
-  const finish = (failed: boolean): void => {
-    const wasVisible = running && el()?.dataset.state === "run";
-    clearTimeout(timer);
+  const finish = (failed: boolean) => {
+    clearTimeout(showTimer);
     running = false;
-    if (!wasVisible && !failed) hide(false); // never-visible: cancel the timer
-    else hide(failed);
+    if (el()?.dataset.state !== "running") {
+      setState("idle");
+      return;
+    }
+    setState(failed ? "error" : "done");
+    hideTimer = window.setTimeout(() => setState("idle"), 400);
   };
 
   return {
     start,
-    done: (): void => finish(false),
-    fail: (): void => finish(true),
+    done: () => finish(false),
+    fail: () => finish(true),
   };
 })();
 
@@ -527,7 +518,7 @@ async function navigate(url: URL, opts: { pop?: boolean } = {}): Promise<void> {
   const ac = new AbortController();
   controller = ac;
   pendingUrl = href;
-  spinner.start();
+  navLine.start();
 
   try {
     const root = parsePage(await pageBody(url, ac.signal));
@@ -577,11 +568,11 @@ async function navigate(url: URL, opts: { pop?: boolean } = {}): Promise<void> {
     shownDoc = docKey(url);
 
     document.dispatchEvent(new CustomEvent("noteflow:navigated", { detail: { url: url.href } }));
-    spinner.done();
+    navLine.done();
   } catch (err) {
     if ((err as Error).name === "AbortError") return;
     // Any failure falls back to a real navigation so the site stays usable.
-    spinner.fail();
+    navLine.fail();
     console.error("[soft-nav] falling back to full navigation", err);
     location.assign(url.href);
   } finally {
