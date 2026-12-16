@@ -1175,23 +1175,3 @@ a.crumb-item-link:hover,
   display: block;
 }
 
-/* Sign out (private-enabled tree footer only). */
-.site-footer .foot-logout {
-  margin-inline-start: auto;
-}
-.site-footer .foot-logout button {
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.site-footer .foot-logout button:hover {
-  color: var(--fg);
-}
-
-.site-footer .foot-logout + .foot-icp {
-  margin-inline-start: 0;
-}

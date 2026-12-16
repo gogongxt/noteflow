@@ -59,11 +59,6 @@ function filing(ctx: SiteCtx): string {
   return cfg.icp ? anchor(ctx, esc(cfg.icp), cfg.icpUrl?.trim() || ICP_QUERY, 'foot-icp') + '\n' : '';
 }
 
-function signOut(ctx: SiteCtx): string {
-  if (ctx.authAction !== 'logout') return '';
-  return `<form class="foot-logout" method="post" action="${esc(siteUrl(ctx.site, '/__auth/logout'))}"><button type="submit">${esc(ctx.t.logout)}</button></form>`;
-}
-
 export function footer(ctx: SiteCtx): string {
-  return `<footer class="site-footer" data-region="footer">\n<div class="foot-row">\n${credit(ctx)}${identity(ctx)}${signOut(ctx)}${filing(ctx)}</div>\n</footer>`;
+  return `<footer class="site-footer" data-region="footer">\n<div class="foot-row">\n${credit(ctx)}${identity(ctx)}${filing(ctx)}</div>\n</footer>`;
 }
