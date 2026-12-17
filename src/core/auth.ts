@@ -8,8 +8,6 @@ const scryptAsync = promisify(crypto.scrypt) as (password: string, salt: Buffer,
 export interface AuthConfig {
   passwordHash: string;
   totpSecret?: string;
-  totpIssuer?: string;
-  totpAccount?: string;
   sessionHours?: number;
   rememberDays?: number;
   maxAttempts?: number;
@@ -20,8 +18,6 @@ export interface AuthConfig {
 export interface ResolvedAuth {
   passwordHash: string;
   totpSecret: string | null;
-  totpIssuer: string;
-  totpAccount: string;
   sessionHours: number;
   rememberDays: number;
   maxAttempts: number;
@@ -192,8 +188,8 @@ export function authShapeProblems(a: unknown): string[] {
   if (r.passwordHash !== undefined && (typeof r.passwordHash !== 'string' || !parseScryptHash(r.passwordHash))) {
     out.push("auth.passwordHash must be a password hash from './start.sh auth password' (scrypt$N$r$p$salt$hash)");
   }
-  for (const k of ['totpSecret', 'totpIssuer', 'totpAccount'] as const) {
-    if (r[k] !== undefined && (typeof r[k] !== 'string' || r[k].trim() === '')) out.push(`auth.${k} must be a non-empty string`);
+  if (r.totpSecret !== undefined && (typeof r.totpSecret !== 'string' || r.totpSecret.trim() === '')) {
+    out.push('auth.totpSecret must be a non-empty string');
   }
   if (typeof r.totpSecret === 'string' && (base32Decode(r.totpSecret)?.length ?? 0) < 10) {
     out.push('auth.totpSecret must be a base32 secret from \'./start.sh auth totp\'');
@@ -236,8 +232,6 @@ export function resolveAuth(cfg: { auth?: AuthConfig; siteName?: string }): Reso
   return {
     passwordHash,
     totpSecret,
-    totpIssuer: block?.totpIssuer?.trim() || 'NoteFlow',
-    totpAccount: block?.totpAccount?.trim() || 'admin',
     sessionHours: positive(block?.sessionHours, 12),
     rememberDays: positive(block?.rememberDays, 30),
     maxAttempts: typeof block?.maxAttempts === 'number' && block.maxAttempts >= 1 ? Math.floor(block.maxAttempts) : 5,

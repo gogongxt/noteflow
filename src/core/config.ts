@@ -1,6 +1,6 @@
-// Site configuration: every value and path resolves through here. Plain-JS
-// profiles (site.config.mjs, site.config.local.mjs) are merged over DEFAULTS.
-// Each file is validated as it is read, so an error names the file to edit.
+// Site configuration: every value and path resolves through here. site.config.mjs
+// plus the content-root site.config.local.mjs are merged over DEFAULTS; each file
+// is validated as it is read, so an error names the file to edit.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -169,10 +169,9 @@ const DEFAULTS: ConfigDefaults = {
 export const SITE_CONFIG_FILE = 'site.config.mjs';
 
 /** `.mjs` rather than `.ts`: it must load from a bare notes repo with no
- *  package.json declaring a module type. Found at the project root or the
- *  content root; a project-root copy wins. */
+ *  package.json declaring a module type. Lives at the content root (the notes
+ *  repository), so the settings travel with the content. */
 export const LOCAL_CONFIG_FILE = 'site.config.local.mjs';
-export const CONFIG_FILES = [SITE_CONFIG_FILE, LOCAL_CONFIG_FILE];
 
 /** Every key a config file may set; anything else is a typo. A Record over
  *  AppConfig's keys, so adding a field without listing it here is a compile error. */
@@ -185,27 +184,6 @@ const CONFIG_KEYS = new Set<string>(
     privateOutDir: true, privateManifestFile: true, publicOnly: true,
   } satisfies Record<keyof AppConfig, true>),
 );
-
-export interface LocalConfig {
-  file: string;
-  atContentRoot: boolean;
-}
-
-/** How a config load treats the personal override. */
-export interface LocalConfigOptions {
-  /** Use only the project-root copy; ignore one at the content root. Docker's
-   *  sync probe uses this so the notes tree cannot arm the mirror. */
-  projectRootOnly?: boolean;
-}
-
-/** A project-root override wins over one at the content root. */
-export function localConfigOf(root: string, contentDir: string, opts: LocalConfigOptions = {}): LocalConfig | null {
-  const atRoot = path.join(root, LOCAL_CONFIG_FILE);
-  if (fs.existsSync(atRoot)) return { file: atRoot, atContentRoot: false };
-  if (opts.projectRootOnly) return null;
-  const inContent = path.resolve(root, contentDir, LOCAL_CONFIG_FILE);
-  return fs.existsSync(inContent) ? { file: inContent, atContentRoot: true } : null;
-}
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -386,33 +364,62 @@ function checkFooter(f: unknown, origin: string): void {
   if (f.credit !== undefined && typeof f.credit !== 'boolean') bad(origin, 'footer.credit must be a boolean');
 }
 
-/** Load site.config.mjs plus the first local override (see localConfigOf).
+/** Sync settings from the environment. A container must arm its mirror before
+ *  the clone it follows (and the clone's site.config.local.mjs) exists; the
+ *  NOTEFLOW_SYNC_* variables override the config files, and NOTEFLOW_SYNC_REMOTE
+ *  alone enables sync. */
+function envSync(cfgSync: unknown): unknown {
+  const env = process.env;
+  const remote = env.NOTEFLOW_SYNC_REMOTE?.trim();
+  const branch = env.NOTEFLOW_SYNC_BRANCH?.trim();
+  const intervalSec = env.NOTEFLOW_SYNC_INTERVAL_SEC?.trim();
+  const proxy = env.NOTEFLOW_SYNC_PROXY;
+  const webhookSecret = env.NOTEFLOW_SYNC_WEBHOOK_SECRET?.trim();
+  if (!remote && !branch && !intervalSec && proxy === undefined && !webhookSecret) return cfgSync;
+  const out: Record<string, unknown> = isObject(cfgSync) ? { ...cfgSync } : {};
+  if (remote) out.remote = remote;
+  if (branch) out.branch = branch;
+  if (intervalSec) {
+    const sec = Number(intervalSec);
+    if (!Number.isFinite(sec) || sec < 2) {
+      throw new BuildError('NOTEFLOW_SYNC_INTERVAL_SEC must be a number of seconds >= 2');
+    }
+    out.intervalSec = sec;
+  }
+  if (proxy !== undefined) out.proxy = proxy;
+  if (webhookSecret) out.webhookSecret = webhookSecret;
+  if (!nonEmpty(out.remote)) {
+    throw new BuildError('sync.remote must also be set when other NOTEFLOW_SYNC_* variables are set');
+  }
+  checkSync(out, 'NOTEFLOW_SYNC_*');
+  return out;
+}
+
+/** Load site.config.mjs plus the personal override at the content root.
  *  With `file` (--config) the profile replaces the whole stack: CI and docs
  *  never see a developer's personal values. */
 export async function loadConfig(
   file?: string,
   contentDir?: string,
   root: string = ROOT,
-  opts: LocalConfigOptions = {},
 ): Promise<AppConfig> {
   const baseLabel = file ? path.relative(process.cwd(), file) || file : SITE_CONFIG_FILE;
   const base = await readConfig(file ?? path.join(root, SITE_CONFIG_FILE), baseLabel);
   let merged: Record<string, unknown> = { ...DEFAULTS, ...base };
   if (!file) {
-    const local = localConfigOf(root, contentDir ?? String(base.contentDir ?? DEFAULTS.contentDir), opts);
-    if (local) {
-      const over = await readConfig(local.file, LOCAL_CONFIG_FILE);
-      // The file was found *by* this contentDir; re-pointing it would move the
-      // build while the file keeps being read from the old tree.
-      if (local.atContentRoot && over.contentDir !== undefined) {
-        throw new BuildError(`${LOCAL_CONFIG_FILE} at the content root cannot set contentDir; put that override at the project root`);
-      }
+    const local = path.resolve(root, contentDir ?? String(base.contentDir ?? DEFAULTS.contentDir), LOCAL_CONFIG_FILE);
+    if (fs.existsSync(local)) {
+      const over = await readConfig(local, LOCAL_CONFIG_FILE);
+      // The file lives inside the content tree; re-pointing contentDir would
+      // move the build while the file keeps being read from the old tree.
+      if (over.contentDir !== undefined) bad(LOCAL_CONFIG_FILE, 'cannot set contentDir (the file lives inside the content tree)');
       merged = { ...merged, ...over };
     }
   }
   for (const k of ['url', 'siteName'] as const) {
     if (merged[k] === undefined) throw new BuildError(`${baseLabel}: ${k} is required`);
   }
+  merged.sync = envSync(merged.sync);
   if (merged.sync !== undefined) {
     merged.sync = { branch: 'master', intervalSec: 15, ...(merged.sync as Record<string, unknown>) };
   }

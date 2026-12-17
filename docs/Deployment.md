@@ -8,11 +8,14 @@ abbrlink: "211fd193"
 # Docker
 
 The image includes Node, pandoc, and Chromium. Mount a notes directory and it
-builds and serves the site:
+builds and serves the site. Personal settings live in the notes tree's own
+`site.config.local.mjs`; admin credentials come from the environment:
 
 ```bash
 docker run --rm -p 8080:8080 \
   -v "$PWD/notes:/app/notes:rw" \
+  -e NOTEFLOW_AUTH_PASSWORD_HASH='scrypt$16384$8$1$…' \
+  -e NOTEFLOW_AUTH_TOTP_SECRET='BASE32…' \
   ghcr.io/gogongxt/noteflow:latest
 ```
 
@@ -22,37 +25,30 @@ build fills in missing abbrlinks and dates. The container builds both the public
 serves only the public tree. `docker compose up` is the equivalent declarative
 setup.
 
-Mount `site.config.local.mjs` for personal settings and admin login:
-
-```bash
-docker run --rm -p 8080:8080 \
-  -v "$PWD/notes:/app/notes:rw" \
-  -v "$PWD/site.config.local.mjs:/app/site.config.local.mjs:ro" \
-  ghcr.io/gogongxt/noteflow:latest
-```
-
 `PORT`, `CONFIG`, and `CONTENT_DIR` override the container's port, profile, and
 content directory. Compose requires `$$` for every literal `$` in environment
 values such as the password hash.
 
 ## Follow a notes repository
 
-With [`sync`](https://gogongxt.github.io/noteflow/posts/5ec70f90#git-mirroring-sync)
-in the project-root config or profile, the container clones the notes, polls for
+With `NOTEFLOW_SYNC_REMOTE` set, the container clones the notes, polls for
 changes, rebuilds, and pushes generated abbrlinks back:
 
 ```bash
 docker run -d -p 127.0.0.1:8080:8080 \
-  -v notes-store:/app/notes \
-  -v "$PWD/site.config.local.mjs:/app/site.config.local.mjs:ro" \
-  -v "$HOME/.ssh/id_ed25519:/root/.ssh/id_ed25519:ro" \
+  -e NOTEFLOW_SYNC_REMOTE='https://<token>@git.example.com/you/notes.git' \
+  -e NOTEFLOW_SYNC_BRANCH=master \
+  -e NOTEFLOW_AUTH_PASSWORD_HASH='scrypt$16384$8$1$…' \
+  -e NOTEFLOW_AUTH_TOTP_SECRET='BASE32…' \
   ghcr.io/gogongxt/noteflow:latest
 ```
 
-The Git credential needs push access. The mirror hard-resets to the remote, so
-edit notes elsewhere. A failed update keeps serving the previous successful
-build. Docker only arms sync from the project-root config or explicit profile,
-not from a bind-mounted notes tree.
+The clone lands in `/app/notes`; its `site.config.local.mjs` supplies the site's
+personal settings once the clone exists. Mount a named volume at `/app/notes` to
+keep the clone across recreations. The Git credential needs push access. The
+mirror hard-resets to the remote, so edit notes elsewhere. A failed update keeps
+serving the previous successful build. Docker arms sync only from
+`NOTEFLOW_SYNC_REMOTE`, never from the notes tree's own copy.
 
 To run modified source, mount the checkout over `/app`; the entrypoint installs
 dependencies when needed. Build a local image with `docker build -t noteflow .`.

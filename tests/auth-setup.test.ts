@@ -5,8 +5,8 @@ import { setupAuth, type SetupIo } from '../src/cli/auth-setup.ts';
 
 const NOW = 1_700_000_000_000;
 
-function fields(block: string): Record<string, string> {
-  return Object.fromEntries([...block.matchAll(/^  (\w+): (".*"),$/gm)].map((m) => [m[1], JSON.parse(m[2])]));
+function envOf(block: string): Record<string, string> {
+  return Object.fromEntries([...block.matchAll(/^(NOTEFLOW_\w+)=(.*)$/gm)].map((m) => [m[1], JSON.parse(m[2])]));
 }
 
 test('auth setup: confirms the password, renders a QR, and verifies enrollment before printing config', async () => {
@@ -35,11 +35,11 @@ test('auth setup: confirms the password, renders a QR, and verifies enrollment b
   assert.match(printed, /Password must be at least 8/);
   assert.match(printed, /Passwords do not match/);
   assert.doesNotMatch(printed, /correct horse battery/, 'the password is never echoed');
-  const config = fields(block);
-  assert.equal(config.totpIssuer, undefined, 'the default issuer is resolved by the server, not a credential in the config');
-  assert.equal(config.totpAccount, undefined, 'the default account label need not be written');
-  assert.ok(parseScryptHash(config.passwordHash));
-  assert.equal(await verifyPassword('correct horse battery', config.passwordHash), true);
+  const env = envOf(block);
+  assert.deepEqual(Object.keys(env).sort(), ['NOTEFLOW_AUTH_PASSWORD_HASH', 'NOTEFLOW_AUTH_TOTP_SECRET']);
+  assert.ok(parseScryptHash(env.NOTEFLOW_AUTH_PASSWORD_HASH));
+  assert.equal(await verifyPassword('correct horse battery', env.NOTEFLOW_AUTH_PASSWORD_HASH), true);
+  assert.match(env.NOTEFLOW_AUTH_TOTP_SECRET, /^[A-Z2-7]{32}$/);
   assert.match(block, /Verified[\s\S]*Restart or recreate/);
 });
 
@@ -52,7 +52,7 @@ test('auth setup: an invalid code produces no configuration; a fresh code can be
     print: (text) => { printed += text + '\n'; },
   }, NOW), /enrollment was not verified/);
   assert.equal((printed.match(/That code did not match/g) ?? []).length, 3);
-  assert.doesNotMatch(printed, /passwordHash:/, 'failure never prints an installable partial config');
+  assert.doesNotMatch(printed, /NOTEFLOW_AUTH_PASSWORD_HASH/, 'failure never prints an installable partial config');
 
   printed = '';
   promptCount = 0;
@@ -68,7 +68,7 @@ test('auth setup: an invalid code produces no configuration; a fresh code can be
     print: (text) => { printed += text + '\n'; },
   }, NOW);
   assert.equal(correctAnswer, true);
-  assert.match(result, /^auth: \{/m);
-  assert.equal(fields(result).totpIssuer, 'Private notes');
-  assert.equal(fields(result).totpAccount, 'owner');
+  const env = envOf(result);
+  assert.ok(parseScryptHash(env.NOTEFLOW_AUTH_PASSWORD_HASH));
+  assert.match(env.NOTEFLOW_AUTH_TOTP_SECRET, /^[A-Z2-7]{32}$/);
 });

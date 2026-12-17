@@ -12,7 +12,7 @@
 // changes), so the trees keep one recursive watch there, which is path-based.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadConfig, CONFIG_FILES, repoPath, ROOT, type AppConfig } from '../core/config.ts';
+import { loadConfig, SITE_CONFIG_FILE, repoPath, ROOT, type AppConfig } from '../core/config.ts';
 import { argPath, fatal, parseArgs, underPath } from '../core/util.ts';
 import { BuildRunner } from '../build/runner.ts';
 import { startPandocHost, type PandocHost } from '../render/pandoc.ts';
@@ -240,7 +240,7 @@ function watchTree(root: string): boolean {
  *  the content tree watch. */
 function watchConfigs(): void {
   if (configArg) attach(path.dirname(configArg), { name: path.basename(configArg) });
-  for (const name of CONFIG_FILES) attach(ROOT, { name });
+  attach(ROOT, { name: SITE_CONFIG_FILE });
 }
 
 /** Mtime backstop for config files: catches an edit no directory event

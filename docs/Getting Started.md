@@ -21,8 +21,8 @@ npm install
 ```
 
 Open <http://localhost:7060>. Without a `notes/` directory, NoteFlow builds its
-own documentation as a demo. Copy `site.config.mjs` to `site.config.local.mjs`
-and point `contentDir` at your Markdown repository to use real notes.
+own documentation as a demo. Point `contentDir` in `site.config.mjs` at your
+Markdown repository to use real notes.
 
 `watch` rebuilds and reloads open pages while you edit. `./start.sh build`
 performs one build; `./start.sh check` is the strict CI gate and never modifies

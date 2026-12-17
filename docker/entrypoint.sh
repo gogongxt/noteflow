@@ -1,6 +1,6 @@
 #!/bin/sh
-# Serve the notes on $PORT. Sync in the project-root config (or a --config
-# profile) makes the serve process the mirror daemon; otherwise build once and
+# Serve the notes on $PORT. NOTEFLOW_SYNC_REMOTE makes the serve process the
+# mirror daemon (a clone's own config cannot arm it); otherwise build once and
 # fail closed, like CI.
 set -eu
 
@@ -28,9 +28,9 @@ fi
 # unless the operator brings their own ssh setup.
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o StrictHostKeyChecking=accept-new}"
 
-# Unquoted $config_args: empty when there is no profile, else two argv items.
-# --project-root-config: a notes-tree site.config.local.mjs must not arm sync.
-node src/cli/config-print.ts $config_args --project-root-config --exists sync && sync=1 || sync=0
+# Sync comes from the environment: it exists before the notes clone (and the
+# clone's own site.config.local.mjs) does.
+if [ -n "${NOTEFLOW_SYNC_REMOTE:-}" ]; then sync=1; else sync=0; fi
 
 content_dir="${CONTENT_DIR:-notes}"
 if [ "$sync" = 0 ] && [ ! -d "$content_dir" ]; then

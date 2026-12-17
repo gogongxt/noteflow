@@ -24,12 +24,11 @@ services:
       # it current on a named volume — declare it at the bottom of this file
       # (optional: without it every container recreate re-clones).
       # - notes-store:/app/notes
-      # The mounted config must carry sync (readable before the first clone).
-      # Only this project-root copy arms the daemon; a notes-tree block is inert.
+      # Set NOTEFLOW_SYNC_REMOTE below to arm the mirror (only the environment
+      # does; a sync block in the notes tree's site.config.local.mjs is inert).
       # Give the remote push access — the container commits new notes'
       # abbrlinks back — either as a token in the https remote URL (then no key
       # mount is needed) or as an ssh key:
-      # - ./site.config.local.mjs:/app/site.config.local.mjs:ro
       # - ~/.ssh/id_ed25519:/root/.ssh/id_ed25519:ro
       # Optional: run from a source tree instead of the image's code (a fork,
       # or a checkout newer than the tag). node_modules is installed on start
@@ -41,11 +40,16 @@ services:
       # the directory mounted here.
       # CONFIG: site.config.docs.mjs
       PORT: "8080"
+      # Sync bootstrap: arms the mirror before the notes clone (and its own
+      # site.config.local.mjs) exists. Set the remote; the rest is optional.
+      # NOTEFLOW_SYNC_REMOTE: "https://<token>@git.example.com/you/notes.git"
+      # NOTEFLOW_SYNC_BRANCH: "master"
+      # NOTEFLOW_SYNC_INTERVAL_SEC: "3"
       # Required behind a host-published Docker reverse proxy: its gateway
       # address, not every container. Verify yours with `docker network inspect`.
       # NOTEFLOW_TRUSTED_PROXIES: "172.17.0.1"
       # Admin login for the private-enabled tree (dist-private/, built next to
-      # dist/). Leave auth out of the mounted config by setting it here:
+      # dist/). Keep credentials out of the git-tracked notes config:
       # NOTEFLOW_AUTH_PASSWORD_HASH: "scrypt$$16384$$8$$1$$…"   # ./start.sh auth password
       # Escape every literal $ as $$ in Compose values; see docs/Deployment.md.
       # NOTEFLOW_AUTH_TOTP_SECRET: "BASE32…"                # ./start.sh auth totp

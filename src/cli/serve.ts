@@ -4,7 +4,7 @@
 // block it is the serving daemon (src/serve/daemon.ts).
 import path from 'node:path';
 import { argPath, BuildError, fatal, parseArgs, realPath } from '../core/util.ts';
-import { basePathOf, loadConfig, repoPath, CONFIG_FILES, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT, type AppConfig } from '../core/config.ts';
+import { basePathOf, loadConfig, repoPath, SITE_CONFIG_FILE, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT, type AppConfig } from '../core/config.ts';
 import fs from 'node:fs';
 import { createStaticServer } from '../serve/static.ts';
 import { configFeed, hashFeed, redirectsFeed } from '../serve/live.ts';
@@ -48,7 +48,7 @@ const config = configFeed(
   (now) =>
     CONFIG_ARG
       ? [CONFIG_ARG]
-      : [repoPath(CONFIG_FILES[0]), repoPath(LOCAL_CONFIG_FILE), path.resolve(REPO_ROOT, now.contentDir, LOCAL_CONFIG_FILE)],
+      : [repoPath(SITE_CONFIG_FILE), path.join(CONTENT_ARG ?? path.resolve(REPO_ROOT, now.contentDir), LOCAL_CONFIG_FILE)],
   () => loadConfig(CONFIG_ARG, CONTENT_ARG),
 );
 const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
@@ -64,7 +64,7 @@ const gate = new AuthGate();
 let daemon: SyncDaemon | null = null;
 if (args.sync === true) {
   if (!cfg.sync) {
-    console.error('✗ --sync: no sync block in the config (site.config.local.mjs: sync: { remote, branch })');
+    console.error('✗ --sync: no sync configured (set NOTEFLOW_SYNC_REMOTE or sync in site.config.local.mjs)');
     process.exit(1);
   }
   // Paths stay pinned to the boot config regardless of later edits.

@@ -111,10 +111,20 @@ test('an unknown command still fails, pointing at --help', () => {
   assert.match(r.stderr, /unknown command: no-such-command .*--help/);
 });
 
+test('config-print --exists sync sees NOTEFLOW_SYNC_REMOTE before the notes clone exists', () => {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  for (const k of ['NOTEFLOW_SYNC_REMOTE', 'NOTEFLOW_SYNC_BRANCH', 'NOTEFLOW_SYNC_INTERVAL_SEC', 'NOTEFLOW_SYNC_PROXY', 'NOTEFLOW_SYNC_WEBHOOK_SECRET']) delete env[k];
+  const print = (e: NodeJS.ProcessEnv) =>
+    spawnSync(process.execPath, ['src/cli/config-print.ts', '--exists', 'sync'], { cwd: REPO, encoding: 'utf8', env: e });
+  assert.notEqual(print(env).status, 0, 'no sync block and no env: sync is not armed');
+  const armed = print({ ...env, NOTEFLOW_SYNC_REMOTE: 'https://example.com/notes.git' });
+  assert.equal(armed.status, 0, armed.stderr);
+});
+
 test('./start.sh auth password prints a hash that verifies; auth totp prints a secret and otpauth URL', () => {
   const pw = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'password', '--password', 'a-test-password'], { cwd: REPO, encoding: 'utf8' });
   assert.equal(pw.status, 0, pw.stderr);
-  const hash = /passwordHash: "([^"]+)"/.exec(pw.stdout)?.[1];
+  const hash = /NOTEFLOW_AUTH_PASSWORD_HASH="([^"]+)"/.exec(pw.stdout)?.[1];
   assert.match(hash ?? '', /^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
   const short = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'password', '--password', 'short'], { cwd: REPO, encoding: 'utf8' });
   assert.notEqual(short.status, 0, 'a password under 8 characters is refused');
@@ -122,7 +132,7 @@ test('./start.sh auth password prints a hash that verifies; auth totp prints a s
 
   const totp = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'totp'], { cwd: REPO, encoding: 'utf8' });
   assert.equal(totp.status, 0, totp.stderr);
-  const secret = /totpSecret: "([A-Z2-7]+)"/.exec(totp.stdout)?.[1];
+  const secret = /NOTEFLOW_AUTH_TOTP_SECRET="([A-Z2-7]+)"/.exec(totp.stdout)?.[1];
   assert.match(secret ?? '', /^[A-Z2-7]{20,}$/);
   assert.match(totp.stdout, /otpauth:\/\/totp\//);
 });

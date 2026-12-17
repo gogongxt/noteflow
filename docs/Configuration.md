@@ -8,12 +8,12 @@ abbrlink: "5ec70f90"
 # Configuration files
 
 `site.config.mjs` contains the defaults. Personal overrides go in a gitignored
-`site.config.local.mjs`, either in the project root or at the root of the notes
-repository; the project-root file wins. Copy the template and keep only the
-values you need:
+`site.config.local.mjs` at the root of the notes repository, so the settings
+travel with the content (a cloning container reads it once the clone exists).
+Copy the template into the notes tree and keep only the values you need:
 
 ```bash
-cp site.config.mjs site.config.local.mjs
+cp site.config.mjs notes/site.config.local.mjs
 ```
 
 A `--config <file>` profile replaces this stack entirely, which is how the docs
@@ -34,10 +34,13 @@ Run the guided setup on the serving host:
 ```
 
 It asks for a password, shows an authenticator QR code, verifies a six-digit
-code, and prints the complete `auth` block. Put that block in
-`site.config.local.mjs` and restart the server. The command itself writes no
-files. `auth password` and `auth totp` are the separate steps when scripting is
-more convenient.
+code, and prints the `NOTEFLOW_AUTH_PASSWORD_HASH` / `NOTEFLOW_AUTH_TOTP_SECRET`
+environment variables. Set them on the serving host (for Docker Compose, in its
+`environment:`) and restart the server; keep credentials out of the notes
+repository. The command itself writes no files. `auth password` and `auth totp`
+are the separate steps when scripting is more convenient.
+
+An `auth` block in `site.config.local.mjs` also works:
 
 ```ts
 auth: {
@@ -48,19 +51,18 @@ auth: {
 },
 ```
 
-`NOTEFLOW_AUTH_PASSWORD_HASH` and `NOTEFLOW_AUTH_TOTP_SECRET` can supply these
-values instead. Login is at `/login`; sessions use secure cookies, failed
-attempts are rate-limited, and accepted authenticator codes cannot be replayed.
-Sessions live in memory, so restarting signs everyone out. Behind a reverse
-proxy, set `NOTEFLOW_TRUSTED_PROXIES` to the proxy's IP or CIDR, never
-`0.0.0.0/0`.
+Login is at `/login`; sessions use secure cookies, failed attempts are
+rate-limited, and accepted authenticator codes cannot be replayed. Sessions live
+in memory, so restarting signs everyone out. Behind a reverse proxy, set
+`NOTEFLOW_TRUSTED_PROXIES` to the proxy's IP or CIDR, never `0.0.0.0/0`.
 
 # Git mirroring (`sync`)
 
 A `sync` block lets the serving host follow a notes repository: clone, poll,
-rebuild on change, and push generated abbrlinks back. Docker arms the daemon
-automatically when sync is configured in the project-root config or profile.
-Without Docker, use `./start.sh serve --sync --host 0.0.0.0`.
+rebuild on change, and push generated abbrlinks back. The `NOTEFLOW_SYNC_*`
+environment variables override it and work before the clone exists; Docker arms
+the daemon only when `NOTEFLOW_SYNC_REMOTE` is set. Without Docker, use
+`./start.sh serve --sync --host 0.0.0.0`.
 
 ```ts
 sync: {
@@ -150,6 +152,7 @@ mode. The default preview is loopback-only on port 7060.
 | `MERMAID_CHROMIUM` | Explicit Chromium executable for diagrams. |
 | `SOURCE_DATE_EPOCH` | Reproducible build timestamp. |
 | `NOTEFLOW_AUTH_PASSWORD_HASH` / `NOTEFLOW_AUTH_TOTP_SECRET` | Admin credentials. |
+| `NOTEFLOW_SYNC_REMOTE` / `NOTEFLOW_SYNC_BRANCH` / `NOTEFLOW_SYNC_INTERVAL_SEC` / `NOTEFLOW_SYNC_PROXY` / `NOTEFLOW_SYNC_WEBHOOK_SECRET` | Sync bootstrap; `NOTEFLOW_SYNC_REMOTE` alone enables sync. |
 | `NOTEFLOW_TRUSTED_PROXIES` | Trusted reverse-proxy IPs or CIDRs. |
 | `CONFIG` / `CONTENT_DIR` | Docker profile and content directory. |
 

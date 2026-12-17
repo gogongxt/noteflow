@@ -2,10 +2,9 @@
 // own content. CLI flags (--content, --out) and the PANDOC_BIN env var take
 // precedence over the values here.
 //
-// Plain JavaScript on purpose: copy this file to site.config.local.mjs and it
-// works as-is. That personal override (gitignored) is merged on top of this
-// one — the same file at the content root works too, so the settings travel
-// with the notes repo; a project-root copy wins over it.
+// Plain JavaScript on purpose: copy this file to site.config.local.mjs at the
+// root of your notes repository and keep only your overrides. That personal
+// override (gitignored) is merged on top of this one and travels with the notes.
 //
 // The @type comment is checked by `npx tsc --noEmit` (checkJs) and costs
 // nothing at runtime.
@@ -64,8 +63,9 @@ export default {
 
   // Admin login for the private-enabled tree (dist-private/, built by default;
   // `publicOnly: true` skips it). Generate values with `./start.sh auth
-  // password` and `./start.sh auth totp`; keep them in site.config.local.mjs
-  // or the NOTEFLOW_AUTH_PASSWORD_HASH / NOTEFLOW_AUTH_TOTP_SECRET env vars.
+  // password` and `./start.sh auth totp`; set them in the serving host's
+  // environment: NOTEFLOW_AUTH_PASSWORD_HASH / NOTEFLOW_AUTH_TOTP_SECRET.
+  // (An auth block here also works, but this file lives in the notes repo.)
   // auth: {
   //   passwordHash: 'scrypt$16384$8$1$…',
   //   totpSecret: 'BASE32…',            // optional second factor

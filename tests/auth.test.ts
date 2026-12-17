@@ -109,8 +109,6 @@ test('auth config shape and resolution with environment overrides', () => {
     const r = resolveAuth({ siteName: 'My Notes', auth: { passwordHash: hash, totpSecret: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ' } });
     assert.equal(r?.passwordHash, hash);
     assert.equal(r?.totpSecret, 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ');
-    assert.equal(r?.totpIssuer, 'NoteFlow');
-    assert.equal(r?.totpAccount, 'admin');
     assert.equal(r?.sessionHours, 12);
     assert.equal(r?.maxAttempts, 5);
     assert.equal(r?.windowMinutes, 15);
@@ -172,7 +170,7 @@ test('safeNext keeps redirects on this site and under the base path', () => {
 
 test('AuthGate: absolute session expiry, rate-limit windows and single-use TOTP steps', () => {
   const gate = new AuthGate();
-  const auth: ResolvedAuth = { passwordHash: 'x', totpSecret: null, totpIssuer: 'x', totpAccount: 'admin', sessionHours: 1, rememberDays: 30, maxAttempts: 2, windowMinutes: 10 };
+  const auth: ResolvedAuth = { passwordHash: 'x', totpSecret: null, sessionHours: 1, rememberDays: 30, maxAttempts: 2, windowMinutes: 10 };
   const req = (sid: string | null): { headers: { cookie?: string } } => ({ headers: sid ? { cookie: `${SESSION_COOKIE}=${sid}` } : {} });
   const t0 = 1_000_000;
   const sid = gate.newSession(auth, false, t0);
@@ -266,8 +264,6 @@ async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: st
   const auth: ResolvedAuth = {
     passwordHash,
     totpSecret: null,
-    totpIssuer: 't',
-    totpAccount: 'admin',
     sessionHours: 1,
     rememberDays: 30,
     maxAttempts: 3,

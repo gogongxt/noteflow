@@ -71,16 +71,12 @@ export async function setupAuth(io: SetupIo, nowMs = Date.now()): Promise<string
       const code = await io.answer('Enter the 6-digit code from your authenticator: ');
       if (verifyTotp(totpSecret, code, { nowMs }) !== null) {
         return [
-          '# Verified. Put this in the serving host\'s site.config.local.mjs,',
-          '# not in the notes repository:',
-          'auth: {',
-          `  passwordHash: ${JSON.stringify(passwordHash)},`,
-          `  totpSecret: ${JSON.stringify(totpSecret)},`,
-          ...(issuer !== 'NoteFlow' ? [`  totpIssuer: ${JSON.stringify(issuer)},`] : []),
-          ...(account !== 'admin' ? [`  totpAccount: ${JSON.stringify(account)},`] : []),
-          '},',
+          '# Verified. Set these in the serving host\'s environment,',
+          '# never in the notes repository:',
+          `NOTEFLOW_AUTH_PASSWORD_HASH=${JSON.stringify(passwordHash)}`,
+          `NOTEFLOW_AUTH_TOTP_SECRET=${JSON.stringify(totpSecret)}`,
           '',
-          '# Restart or recreate the serving container after installing it.',
+          '# Restart or recreate the serving container after installing them.',
         ].join('\n');
       }
       io.print('That code did not match. Check the scan and your device clock, then try again.');

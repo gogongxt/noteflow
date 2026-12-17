@@ -114,7 +114,6 @@ const HELP: Record<string, HelpSpec> = {
         rows: [
           ['--config <file>', 'named profile'],
           ['--exists <key>', 'exit 0 when the key has a value, 1 when not'],
-          ['--project-root-config', 'ignore a site.config.local.mjs at the content root'],
           ['<key>...', 'config keys to print, one value per line'],
         ],
       },
@@ -138,7 +137,7 @@ const HELP: Record<string, HelpSpec> = {
   auth: {
     usage: './start.sh auth setup | ./start.sh auth password [--password <pw>] | ./start.sh auth totp',
     summary:
-      'Local admin-login setup for the private-enabled tree: setup asks for authenticator display labels (not login credentials) and a password twice, prints a QR code, verifies its 6-digit code, then prints a complete auth block. Install it in the serving host\'s site.config.local.mjs (or use the NOTEFLOW_AUTH_* env vars), never in the notes repository. No files are changed. Requires an interactive terminal.',
+      'Local admin-login setup for the private-enabled tree: setup asks for authenticator display labels (not login credentials) and a password twice, prints a QR code, verifies its 6-digit code, then prints the NOTEFLOW_AUTH_* environment variables. Set them on the serving host, never in the notes repository. No files are changed. Requires an interactive terminal.',
     sections: [
       {
         title: 'Subcommands',

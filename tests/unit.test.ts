@@ -1724,7 +1724,7 @@ test('config: a bad value names the file that set it, and a partial override mer
   );
   // Only the keys it changes: the rest stays from the profile and DEFAULTS.
   fs.writeFileSync(
-    path.join(root, 'site.config.local.mjs'),
+    path.join(root, 'notes', 'site.config.local.mjs'),
     "export default { siteName: 'mine', footer: { author: 'me' } };\n",
   );
   const cfg = await loadConfig(undefined, undefined, root);
@@ -1734,7 +1734,7 @@ test('config: a bad value names the file that set it, and a partial override mer
   );
 
   // A bad value in the override points at the override, not the neutral file.
-  fs.writeFileSync(path.join(root, 'site.config.local.mjs'), "export default { pageSize: { home: 0, feed: 1 } };\n");
+  fs.writeFileSync(path.join(root, 'notes', 'site.config.local.mjs'), "export default { pageSize: { home: 0, feed: 1 } };\n");
   await assert.rejects(loadConfig(undefined, undefined, root), /^BuildError: site\.config\.local\.mjs: pageSize\.home must be a positive integer$/);
 
   // A --config profile outside the root names itself, not site.config.mjs.
@@ -1744,7 +1744,7 @@ test('config: a bad value names the file that set it, and a partial override mer
 
   // No url anywhere: the required key is reported against the base profile.
   fs.writeFileSync(path.join(root, 'site.config.mjs'), "export default { lang: 'en' };\n");
-  fs.rmSync(path.join(root, 'site.config.local.mjs'));
+  fs.rmSync(path.join(root, 'notes', 'site.config.local.mjs'));
   await assert.rejects(loadConfig(undefined, undefined, root), /site\.config\.mjs: url is required/);
 });
 
@@ -1764,7 +1764,8 @@ test('config validation: an unknown key fails the build instead of silently doin
   await assert.rejects(loadConfig(write('bad-url.mjs', "repoUrl: 'javascript:alert(1)',")), /bad-url\.mjs: repoUrl must be an absolute http\(s\) URL/);
   const root = tmpDir('nf-cfg-keys-');
   fs.writeFileSync(path.join(root, 'site.config.mjs'), "export default { url: 'https://example.com', siteName: 't', lang: 'en', pageSize: { home: 1, feed: 1 } };\n");
-  fs.writeFileSync(path.join(root, 'site.config.local.mjs'), 'export default { footr: {} };\n');
+  fs.mkdirSync(path.join(root, 'notes'));
+  fs.writeFileSync(path.join(root, 'notes', 'site.config.local.mjs'), 'export default { footr: {} };\n');
   await assert.rejects(loadConfig(undefined, undefined, root), /site\.config\.local\.mjs: unknown key 'footr'/);
 });
 
@@ -1905,62 +1906,83 @@ test('abbrlink is a URL path segment: traversal and separators are refused', () 
   assert.equal(readAbbrlink({}), null);
 });
 
-test('local config: one .mjs override, project root winning over the content root', async () => {
-  const { localConfigOf, LOCAL_CONFIG_FILE } = await import('../src/core/config.ts');
+test('local config: the one personal override lives at the content root', async () => {
+  const { loadConfig, LOCAL_CONFIG_FILE } = await import('../src/core/config.ts');
   assert.equal(LOCAL_CONFIG_FILE, 'site.config.local.mjs');
   const root = tmpDir('nf-local-');
   const content = path.join(root, 'notes');
   fs.mkdirSync(content, { recursive: true });
+  fs.writeFileSync(path.join(root, 'site.config.mjs'), "export default { url: 'https://example.com', siteName: 'base' };\n");
 
-  // Nothing configured anywhere: no override.
-  assert.equal(localConfigOf(root, 'notes'), null);
+  // A project-root copy is never read.
+  fs.writeFileSync(path.join(root, LOCAL_CONFIG_FILE), "export default { siteName: 'from root' };\n");
+  assert.equal((await loadConfig(undefined, undefined, root)).siteName, 'base');
 
-  // Content-root override is found when the project root has none...
-  const inContent = path.join(content, LOCAL_CONFIG_FILE);
-  fs.writeFileSync(inContent, 'export default { siteName: "from notes" };\n');
-  assert.deepEqual(localConfigOf(root, 'notes'), { file: inContent, atContentRoot: true }, 'content-root config applies as a fallback');
-  // ...and an absolute contentDir resolves it too.
-  assert.deepEqual(localConfigOf(root, content), { file: inContent, atContentRoot: true }, 'an absolute contentDir works');
+  // The content-root file is the one override.
+  fs.writeFileSync(path.join(content, LOCAL_CONFIG_FILE), "export default { siteName: 'from notes' };\n");
+  assert.equal((await loadConfig(undefined, undefined, root)).siteName, 'from notes');
+  assert.equal((await loadConfig(undefined, content, root)).siteName, 'from notes', 'an absolute contentDir works');
 
-  // ...but a project-root file shadows it.
-  const atRoot = path.join(root, LOCAL_CONFIG_FILE);
-  fs.writeFileSync(atRoot, 'export default {};\n');
-  assert.deepEqual(localConfigOf(root, 'notes'), { file: atRoot, atContentRoot: false }, 'the project-root file wins');
-
-  // Only the .mjs spelling counts; a stray .ts is ignored in both locations.
-  const other = path.join(root, 'other');
-  fs.mkdirSync(other, { recursive: true });
-  fs.writeFileSync(path.join(other, 'site.config.local.ts'), 'export default {};\n');
-  assert.deepEqual(localConfigOf(root, 'other'), { file: atRoot, atContentRoot: false }, 'a .ts is never picked up');
+  // Only the .mjs spelling counts.
+  fs.rmSync(path.join(content, LOCAL_CONFIG_FILE));
+  fs.writeFileSync(path.join(content, 'site.config.local.ts'), 'export default { siteName: "ts" };\n');
+  assert.equal((await loadConfig(undefined, undefined, root)).siteName, 'base');
 });
 
 test('local config: the content-root file must not re-point contentDir', async () => {
   const { loadConfig } = await import('../src/core/config.ts');
-  // Each case needs its own tree: config modules are cached per path within the
-  // process, so rewriting one file in place would keep reading the old module.
-  const baseSrc = (name: string): string =>
-    "export default { url: 'https://example.com', siteName: '" + name + "', contentDir: 'notes', postPattern: '/posts/{abbrlink}', pageSize: { home: 1, feed: 1 } };\n";
+  const root = tmpDir('nf-cfg-move-');
+  fs.writeFileSync(path.join(root, 'site.config.mjs'), "export default { url: 'https://example.com', siteName: 'base', contentDir: 'notes' };\n");
+  fs.mkdirSync(path.join(root, 'notes'));
+  fs.writeFileSync(path.join(root, 'notes', 'site.config.local.mjs'), "export default { contentDir: 'elsewhere' };\n");
+  await assert.rejects(loadConfig(undefined, undefined, root), /site\.config\.local\.mjs: cannot set contentDir/);
+});
 
-  // A content-root override that only tweaks site identity is fine.
-  const root1 = tmpDir('nf-cfg-move-');
-  fs.writeFileSync(path.join(root1, 'site.config.mjs'), baseSrc('base'));
-  fs.mkdirSync(path.join(root1, 'notes'));
-  fs.writeFileSync(path.join(root1, 'notes', 'site.config.local.mjs'), "export default { siteName: 'from notes' };\n");
-  assert.equal((await loadConfig(undefined, undefined, root1)).siteName, 'from notes');
+test('sync bootstrap: NOTEFLOW_SYNC_* arms and overrides sync before the notes config exists', async () => {
+  const { loadConfig } = await import('../src/core/config.ts');
+  const keys = ['NOTEFLOW_SYNC_REMOTE', 'NOTEFLOW_SYNC_BRANCH', 'NOTEFLOW_SYNC_INTERVAL_SEC', 'NOTEFLOW_SYNC_PROXY', 'NOTEFLOW_SYNC_WEBHOOK_SECRET'];
+  const saved = new Map(keys.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of keys) delete process.env[k];
+    const root = tmpDir('nf-sync-env-');
+    fs.writeFileSync(path.join(root, 'site.config.mjs'), "export default { url: 'https://example.com', siteName: 'base', contentDir: 'notes' };\n");
+    // Before the clone exists there is no local config at all; env alone arms sync.
+    assert.equal((await loadConfig(undefined, undefined, root)).sync, undefined);
+    process.env.NOTEFLOW_SYNC_REMOTE = 'https://example.com/notes.git';
+    const armed = await loadConfig(undefined, undefined, root);
+    assert.deepEqual(armed.sync, { branch: 'master', intervalSec: 15, remote: 'https://example.com/notes.git' });
 
-  // One that re-points contentDir is refused: it would silently relocate the tree.
-  const root2 = tmpDir('nf-cfg-move-');
-  fs.writeFileSync(path.join(root2, 'site.config.mjs'), baseSrc('base'));
-  fs.mkdirSync(path.join(root2, 'notes'));
-  fs.writeFileSync(path.join(root2, 'notes', 'site.config.local.mjs'), "export default { contentDir: 'elsewhere' };\n");
-  await assert.rejects(loadConfig(undefined, undefined, root2), /content root cannot set contentDir/);
+    // Once cloned, the notes' own site.config.local.mjs merges in; env still overrides its sync fields.
+    fs.mkdirSync(path.join(root, 'notes'));
+    fs.writeFileSync(
+      path.join(root, 'notes', 'site.config.local.mjs'),
+      "export default { siteName: 'notes', sync: { remote: 'https://example.com/old.git', branch: 'main', intervalSec: 30, proxy: 'http://p:1' } };\n",
+    );
+    process.env.NOTEFLOW_SYNC_BRANCH = 'release';
+    process.env.NOTEFLOW_SYNC_INTERVAL_SEC = '5';
+    process.env.NOTEFLOW_SYNC_PROXY = '';
+    process.env.NOTEFLOW_SYNC_WEBHOOK_SECRET = 'hook';
+    const live = await loadConfig(undefined, undefined, root);
+    assert.equal(live.siteName, 'notes', 'the notes config is read once it exists');
+    assert.deepEqual(live.sync, {
+      remote: 'https://example.com/notes.git', branch: 'release', intervalSec: 5, proxy: '', webhookSecret: 'hook',
+    });
 
-  // The same override at the project root is allowed (that file is not found by a contentDir).
-  const root3 = tmpDir('nf-cfg-move-');
-  fs.writeFileSync(path.join(root3, 'site.config.mjs'), baseSrc('base'));
-  fs.mkdirSync(path.join(root3, 'notes'));
-  fs.writeFileSync(path.join(root3, 'site.config.local.mjs'), "export default { contentDir: 'elsewhere' };\n");
-  assert.equal((await loadConfig(undefined, undefined, root3)).contentDir, 'elsewhere');
+    // A bad interval is refused, naming its variable.
+    process.env.NOTEFLOW_SYNC_INTERVAL_SEC = '1';
+    await assert.rejects(loadConfig(undefined, undefined, root), /NOTEFLOW_SYNC_INTERVAL_SEC/);
+
+    // Other sync variables without any remote are an error, not a silent no-op.
+    for (const k of keys) delete process.env[k];
+    fs.rmSync(path.join(root, 'notes', 'site.config.local.mjs'));
+    process.env.NOTEFLOW_SYNC_BRANCH = 'main';
+    await assert.rejects(loadConfig(undefined, undefined, root), /sync\.remote/);
+  } finally {
+    for (const [k, v] of saved) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });
 
 test('local config: --config (a profile) never merges local overrides', async () => {

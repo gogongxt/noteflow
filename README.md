@@ -58,9 +58,9 @@ docker run --rm -p 8080:8080 \
   ghcr.io/gogongxt/noteflow:latest
 ```
 
-It builds on start and serves at <http://localhost:8080>. With a `sync` block in
-the project-root config, it instead follows the notes git repository, rebuilds
-on pushes, and pushes generated abbrlinks back. See
+It builds on start and serves at <http://localhost:8080>. With
+`NOTEFLOW_SYNC_REMOTE` set, it instead follows the notes git repository,
+rebuilds on pushes, and pushes generated abbrlinks back. See
 [Docker deployment](https://gogongxt.github.io/noteflow/posts/211fd193#docker).
 
 ## Content
@@ -93,10 +93,9 @@ There is no web editor: the notes git repository is the source of truth.
 
 ## Configuration and deployment
 
-Copy `site.config.mjs` to the gitignored `site.config.local.mjs` and keep only
-your overrides. The same file can live at the notes repository root. A named
-`--config` profile replaces this stack; the docs profile also demonstrates a
-GitHub Pages base path.
+Keep personal overrides in the gitignored `site.config.local.mjs` at the root of
+your notes repository. A named `--config` profile replaces this stack; the docs
+profile also demonstrates a GitHub Pages base path.
 
 Docker is the recommended deployment. The public `dist/` is also an ordinary
 static tree for nginx or other static hosts; `node src/cli/gen-nginx.ts`
