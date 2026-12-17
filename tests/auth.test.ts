@@ -248,7 +248,7 @@ interface Fixture {
   gate: AuthGate;
 }
 
-async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: string; privateTree?: boolean } = {}): Promise<Fixture> {
+async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: string; privateTree?: boolean; publicOnly?: boolean } = {}): Promise<Fixture> {
   const dir = tmpDir('nf-auth-');
   const pub = path.join(dir, 'dist');
   const priv = path.join(dir, 'dist-private');
@@ -279,6 +279,7 @@ async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: st
   const cfg: AppConfig = {
     ...loaded,
     url: opts.base ? `https://example.com${opts.base}` : 'https://example.com',
+    publicOnly: opts.publicOnly,
     auth: opts.auth === false
       ? undefined
       : { passwordHash, totpSecret: auth.totpSecret ?? undefined, sessionHours: auth.sessionHours, maxAttempts: auth.maxAttempts, windowMinutes: auth.windowMinutes },
@@ -437,6 +438,20 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
   }
 });
 
+test('public-only disables login and the private tree even when a previous tree and session exist', async () => {
+  const f = await startSite({ publicOnly: true });
+  try {
+    const sid = f.gate.newSession(f.auth);
+    const get = (rel: string, cookie = false): Promise<Response> => fetch(f.at + rel, { headers: cookie ? { cookie: `nf_session=${sid}` } : {} });
+    assert.equal((await get('/login')).status, 404, 'public-only has no login route');
+    assert.equal((await get('/posts/secret')).status, 404, 'a stale private tree is not served');
+    assert.equal(await (await get('/')).text(), '<p>public home</p>');
+    assert.equal(await (await get('/', true)).text(), '<p>public home</p>', 'an existing session cannot select the private tree');
+    assert.equal((await get('/posts/secret', true)).status, 404);
+  } finally {
+    await f.close();
+  }
+});
 test('login over https (via a TLS proxy) marks the cookie Secure', async () => {
   const f = await startSite();
   try {

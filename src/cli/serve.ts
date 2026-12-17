@@ -3,7 +3,7 @@
 // on loopback unless --host says otherwise. With --sync and a configured sync
 // block it is the serving daemon (src/serve/daemon.ts).
 import path from 'node:path';
-import { argPath, BuildError, fatal, parseArgs, realPath } from '../core/util.ts';
+import { argPath, boolArg, BuildError, fatal, parseArgs, realPath } from '../core/util.ts';
 import { basePathOf, loadConfig, repoPath, SITE_CONFIG_FILE, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT, type AppConfig } from '../core/config.ts';
 import fs from 'node:fs';
 import { createStaticServer } from '../serve/static.ts';
@@ -17,7 +17,12 @@ maybeHelp('serve');
 const args = parseArgs(process.argv.slice(2));
 const CONFIG_ARG = args.config ? argPath('--config', String(args.config), REPO_ROOT) : undefined;
 const CONTENT_ARG = typeof args.content === 'string' ? argPath('--content', args.content, REPO_ROOT) : undefined;
-const cfg = await loadConfig(CONFIG_ARG, CONTENT_ARG).catch(fatal);
+const loadPreviewConfig = async (): Promise<AppConfig> => {
+  const loaded = await loadConfig(CONFIG_ARG, CONTENT_ARG);
+  const flag = args['public-only'];
+  return flag === undefined ? loaded : { ...loaded, publicOnly: boolArg(flag, false) };
+};
+const cfg = await loadPreviewConfig().catch(fatal);
 const ROOT = args.root !== undefined ? argPath('--root', String(args.root), REPO_ROOT) : path.resolve(REPO_ROOT, cfg.outDir);
 // realPath, not realpathSync: in sync mode the dir may not exist until the first build.
 const REAL_ROOT = realPath(ROOT);
@@ -49,7 +54,7 @@ const config = configFeed(
     CONFIG_ARG
       ? [CONFIG_ARG]
       : [repoPath(SITE_CONFIG_FILE), path.join(CONTENT_ARG ?? path.resolve(REPO_ROOT, now.contentDir), LOCAL_CONFIG_FILE)],
-  () => loadConfig(CONFIG_ARG, CONTENT_ARG),
+  loadPreviewConfig,
 );
 const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
 const privateRoot = (now: AppConfig): string => PRIVATE_ROOT ?? path.resolve(REPO_ROOT, now.privateOutDir ?? ROOT + '-private');
@@ -102,7 +107,9 @@ server.listen(PORT, HOST, () => {
   console.log(`Previewing ${path.relative(process.cwd(), ROOT) || 'dist'}/ at http://${host}:${PORT}${base ? base + '/' : '/'}  (CSP as production, minus upgrade-insecure-requests — this is http)`);
   const authOn = !!(cfg.auth || process.env.NOTEFLOW_AUTH_PASSWORD_HASH);
   const initialPrivateRoot = privateRoot(cfg);
-  if (fs.existsSync(path.join(initialPrivateRoot, 'build-info.json'))) {
+  if (cfg.publicOnly) {
+    console.log('  Public-only mode: private tree and admin login disabled');
+  } else if (fs.existsSync(path.join(initialPrivateRoot, 'build-info.json'))) {
     console.log(
       `  Private tree: ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/ — ` +
         (authOn ? `served behind the login at ${base}/login` : 'NOT reachable (no auth configured: set auth.passwordHash in site.config.local.mjs or NOTEFLOW_AUTH_PASSWORD_HASH)'),

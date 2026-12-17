@@ -139,7 +139,7 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   const base = basePathOf(cfg.url);
   const hasPrivateTree = cfg.publicOnly !== true && !!privateRoot && !!privateRealRoot && fs.existsSync(path.join(privateRoot, 'build-info.json'));
   const { auth, error: authError } = authOf(cfg);
-  const gateOn = !!site.gate && (!!auth || !!privateRoot);
+  const gateOn = cfg.publicOnly !== true && !!site.gate && (!!auth || !!privateRoot);
   // URL space carries the base path, dist/ does not — like on the real host.
   const url = new URL(req.url || '/', 'http://localhost');
 
