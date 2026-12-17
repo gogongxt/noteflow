@@ -10,8 +10,8 @@ import { buildCsp, type CspHashes } from '../core/csp.ts';
 import { securityHeaders } from '../core/headers.ts';
 import type { Reload } from './reload.ts';
 import { handleWebhook, WEBHOOK_PATH } from './webhook.ts';
-import { ATTACHMENT_TYPES } from '../render/attachments.ts';
-import { LOGIN_PATH, LOGOUT_PATH, AuthGate, authOf, cookieHeader, handleAuth, isHttps, loginRequiredPage, safeNext, uiCookieHeader } from './auth.ts';
+import { mimeType } from '../core/mime.ts';
+import { LOGIN_PATH, LOGOUT_PATH, AuthGate, authOf, cookieHeader, handleAuth, isHttps, loginAsset, loginRequiredPage, safeNext, uiCookieHeader } from './auth.ts';
 
 export interface StaticSite {
   /** As given: the lexical escape check runs against it. */
@@ -38,24 +38,6 @@ export interface StaticSite {
   privateRedirects?: () => Map<string, string>;
   /** Admin session store + rate limits; enables `/login` and `/logout`. */
   gate?: AuthGate;
-}
-
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.xml': 'application/xml; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
-  '.webp': 'image/webp', '.avif': 'image/avif', '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.pdf': 'application/pdf',
-};
-// Media types come from the build's own table: a new type must not be served
-// as octet-stream (Safari then refuses to play it). nginx mirrors the set.
-for (const [ext, mime] of Object.entries(ATTACHMENT_TYPES)) {
-  TYPES['.' + ext] = mime.startsWith('text/') ? `${mime}; charset=utf-8` : mime;
 }
 
 export const IMMUTABLE = 'public, max-age=31536000, immutable';
@@ -142,12 +124,21 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   const gateOn = cfg.publicOnly !== true && !!site.gate && (!!auth || !!privateRoot);
   // URL space carries the base path, dist/ does not — like on the real host.
   const url = new URL(req.url || '/', 'http://localhost');
-
-  // ---- the admin gate: login and logout ------------------------------------
   if (site.gate && gateOn && inBase(url.pathname, base)) {
     const rawAuthPath = url.pathname.slice(base.length) || '/';
     if (rawAuthPath === LOGIN_PATH || rawAuthPath === LOGOUT_PATH) {
       await handleAuth(req, res, { cfg, base, rawPath: rawAuthPath, auth, authError, gate: site.gate, method: req.method || 'GET' });
+      return;
+    }
+    const asset = rawAuthPath.startsWith('/__auth/') ? loginAsset(cfg, rawAuthPath.slice(8)) : null;
+    if (asset) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        req.resume();
+        plain(res, 405, '405 Method Not Allowed', { Allow: 'GET, HEAD', ...securityHeaders(buildCsp({ script: [], style: [] }, cfg)) });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': asset.type, 'Cache-Control': 'no-cache', ...securityHeaders(buildCsp({ script: [], style: [] }, cfg)) });
+      res.end(req.method === 'HEAD' ? undefined : await fsp.readFile(asset.path));
       return;
     }
   }
@@ -227,9 +218,9 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
         'Cache-Control': 'no-store',
         'X-Robots-Tag': 'noindex, nofollow',
         ...vary(),
-        ...securityHeaders(buildCsp({ script: [], style: page.styleHashes }, cfg)),
+        ...security(),
       });
-      res.end(req.method === 'HEAD' ? undefined : page.html);
+      res.end(req.method === 'HEAD' ? undefined : page);
       return;
     }
   }
@@ -251,7 +242,7 @@ export async function respond(req: IncomingMessage, res: ServerResponse, site: S
   // The tree is part of the hash: the same path means different bytes per mode.
   const etag = `"${crypto.createHash('sha256').update(`${usePrivate ? 'p:' : 'u:'}${rel}:${stat.size}:${stat.mtimeMs}`).digest('base64url').slice(0, 27)}"`;
   const headers: Record<string, string | number> = {
-    'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'Content-Type': mimeType(file),
     ETag: etag,
     'Cache-Control': cache,
     'Accept-Ranges': 'bytes',

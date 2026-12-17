@@ -1,12 +1,14 @@
 // Server-side login and sessions for the private tree.
 import crypto from 'node:crypto';
+import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { buildCsp } from '../core/csp.ts';
 import { securityHeaders } from '../core/headers.ts';
 import { resolveAuth, verifyPassword, verifyTotp, type ResolvedAuth } from '../core/auth.ts';
 import { strings } from '../site/strings.ts';
-import type { AppConfig } from '../core/config.ts';
+import { repoPath, type AppConfig } from '../core/config.ts';
 import { esc } from '../core/util.ts';
+import { mimeType } from '../core/mime.ts';
 
 export const LOGIN_PATH = '/login';
 export const LOGOUT_PATH = '/logout';
@@ -233,146 +235,70 @@ export class AuthGate {
   }
 }
 
-const hashOf = (value: string): string => 'sha256-' + crypto.createHash('sha256').update(value, 'utf8').digest('base64');
-const ARROW = '<svg class="btn-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg>';
+const LOGIN_ASSETS = new Set(['login.css', 'login.js', 'mark.png']);
 
-function authShell(cfg: AppConfig, opts: { title: string; style: string; body: string; script?: string }): string {
+export function loginAsset(cfg: AppConfig, name: string): { path: string; type: string } | null {
+  if (!LOGIN_ASSETS.has(name)) return null;
+  return {
+    path: repoPath(path.join(cfg.themeDir, name === 'mark.png' ? 'img/mark.png' : name)),
+    type: mimeType(name),
+  };
+}
+
+function authShell(cfg: AppConfig, opts: { title: string; base: string; body: string; script?: boolean }): string {
+  const base = esc(opts.base);
   return `<!doctype html>
 <html lang="${esc(cfg.lang || 'en')}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="${base}/__auth/mark.png">
+<link rel="stylesheet" href="${base}/__auth/login.css">
 <title>${esc(opts.title)} · ${esc(cfg.siteName)}</title>
-<style>${opts.style}</style>
 </head>
 <body>
-<main class="card">
+<main class="card" aria-label="${esc(opts.title)}">
 <div class="brand">
-<span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg></span>
-<span class="brand-name">${esc(cfg.siteName)}</span>
+<span class="brand-mark"><img src="${base}/__auth/mark.png" alt="" decoding="async"></span>
+<h1 class="brand-name">${esc(cfg.siteName)}</h1>
 </div>
 ${opts.body}
-</main>${opts.script ? `\n<script>${opts.script}</script>` : ''}
+</main>${opts.script ? `\n<script src="${base}/__auth/login.js" defer></script>` : ''}
 </body>
 </html>
 `;
 }
 
-function authButton(label: string): string {
-  return `<span>${esc(label)}</span>${ARROW}`;
-}
-
 function backHome(base: string, label: string): string {
   return `<div class="card-foot"><a class="footer-link" href="${esc(base)}/">${BACK}${esc(label)}</a></div>`;
 }
-
-
-/** The login page's own script and style: static apart from the base path,
- *  hashed for the page's CSP like any other inline code. */
-function loginAssets(base: string): { style: string; script: string } {
-  const style = [
-    ':root{color-scheme:light;--accent:#2563eb;--accent-hover:#1d4ed8;--accent-soft:#eff6ff;--bg:#f4f6fb;--card:#fff;--fg:#172033;--muted:#667085;--border:#e3e8f0;--input:#fbfcfe;--input-border:#d5dce8;--shadow:0 1px 2px rgb(16 24 40 / .04),0 18px 50px -24px rgb(16 24 40 / .24);--error:#b42318}',
-    '@media (prefers-color-scheme:dark){:root{color-scheme:dark;--accent:#60a5fa;--accent-hover:#93c5fd;--accent-soft:#172554;--bg:#0c111c;--card:#151c29;--fg:#edf2fa;--muted:#98a4b6;--border:#283447;--input:#111827;--input-border:#36445a;--shadow:0 1px 2px rgb(0 0 0 / .2),0 22px 55px -24px rgb(0 0 0 / .7);--error:#fda29b}}',
-    '*{box-sizing:border-box;margin:0;padding:0}',
-    'html{min-height:100%;background:var(--bg)}',
-    'body{margin:0;min-height:100vh;display:grid;place-items:center;padding:2rem 1rem;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(ellipse 70% 55% at 50% 0%,var(--accent-soft),transparent 80%),var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}',
-    '.card{position:relative;width:min(26rem,100%);padding:2.5rem 2.5rem 1.25rem;background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--shadow)}',
-    '.brand{display:flex;align-items:center;gap:.7rem;margin-bottom:2.25rem;font-size:.9375rem;font-weight:650;letter-spacing:-.01em}',
-    '.brand-mark{display:grid;place-items:center;width:2.25rem;height:2.25rem;flex:none;border-radius:10px;color:var(--accent);background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 14%,transparent)}',
-    '.brand-mark svg{width:1.15rem;height:1.15rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}',
-    '.brand-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    'h1{font-size:1.625rem;line-height:1.25;font-weight:700;letter-spacing:-.035em}',
-    '.subtitle{margin-top:.6rem;font-size:.9rem;line-height:1.65;color:var(--muted)}',
-    'form{margin-top:1.75rem}',
-    '.field{margin-bottom:1.1rem}',
-    '.field label{display:block;margin-bottom:.45rem;font-size:.8125rem;font-weight:600;color:var(--fg)}',
-    '.field input{display:block;width:100%;height:2.875rem;padding:0 .875rem;font:inherit;font-size:.9375rem;color:var(--fg);background:var(--input);border:1px solid var(--input-border);border-radius:9px;outline:none;transition:border-color .15s,box-shadow .15s,background-color .15s}',
-    '.field input:hover{border-color:color-mix(in srgb,var(--accent) 35%,var(--input-border))}',
-    '.field input:focus{background:var(--card);border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 13%,transparent)}',
-    '.field input::placeholder{color:var(--muted);opacity:.65}',
-    '.remember-label{display:inline-flex;align-items:center;gap:.55rem;margin:.15rem 0 1.35rem;font-size:.8125rem;color:var(--muted);cursor:pointer;user-select:none}',
-    '.remember-label input{width:1rem;height:1rem;margin:0;accent-color:var(--accent);cursor:pointer}',
-    'button[type="submit"],.btn-primary{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%;min-height:2.875rem;padding:.7rem 1rem;font:inherit;font-size:.9rem;font-weight:650;color:#fff;background:var(--accent);border:1px solid var(--accent);border-radius:9px;box-shadow:0 1px 2px rgb(16 24 40 / .08);cursor:pointer;text-align:center;text-decoration:none;transition:background-color .15s,border-color .15s,box-shadow .15s,transform .15s}',
-    'button[type="submit"]:hover,.btn-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);box-shadow:0 4px 12px -4px color-mix(in srgb,var(--accent) 55%,transparent)}',
-    'button[type="submit"]:active,.btn-primary:active{transform:translateY(1px)}',
-    'button[type="submit"]:disabled{opacity:.65;cursor:wait;transform:none}',
-    'button[type="submit"]:focus-visible,.btn-primary:focus-visible,.footer-link:focus-visible{outline:3px solid color-mix(in srgb,var(--accent) 25%,transparent);outline-offset:2px}',
-    'button .btn-arrow,.btn-primary .btn-arrow{width:1rem;height:1rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .15s}',
-    'button:hover .btn-arrow,.btn-primary:hover .btn-arrow{transform:translateX(2px)}',
-    '.err{font-size:.8125rem;line-height:1.5;color:var(--error)}',
-    '.err:not(:empty){margin-top:.8rem}',
-    '.card-foot{display:flex;align-items:center;justify-content:center;gap:.4rem;margin-top:1rem;padding-top:1rem;border-top:1px solid var(--border)}',
-    '.footer-link{display:inline-flex;align-items:center;gap:.4rem;padding:.25rem .4rem;font-size:.8125rem;color:var(--muted);text-decoration:none;border-radius:5px;transition:color .15s}',
-    '.footer-link:hover{color:var(--fg)}',
-    '.footer-link svg{width:.9rem;height:.9rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}',
-    '.required-head{text-align:center}',
-    '.required-icon{display:grid;place-items:center;width:3.25rem;height:3.25rem;margin:0 auto 1.25rem;border-radius:14px;color:var(--accent);background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 16%,transparent)}',
-    '.required-icon svg{width:1.65rem;height:1.65rem;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}',
-    '.required-head .subtitle{margin-bottom:1.75rem}',
-    '@media(max-width:480px){body{padding:1rem}.card{padding:1.75rem 1.4rem 1.15rem;border-radius:16px}.brand{margin-bottom:1.75rem}h1{font-size:1.45rem}}',
-    '@keyframes card-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}',
-    '.card{animation:card-in .22s ease-out}',
-    '@media(prefers-reduced-motion:reduce){.card{animation:none}*{transition:none!important}}',
-  ].join('');
-  const script = [
-    '(function(){',
-    'var base=' + JSON.stringify(base) + ';',
-    'var f=document.getElementById("auth-form");',
-    'var err=document.getElementById("auth-err");',
-    'var btn=document.getElementById("auth-btn");',
-    'f.addEventListener("submit",function(e){',
-    'e.preventDefault();btn.disabled=true;err.textContent="";',
-    'var totpEl=document.getElementById("auth-totp");',
-    'var rememberEl=document.getElementById("auth-remember");',
-    'var body={password:document.getElementById("auth-password").value,totp:totpEl?totpEl.value:"",next:document.getElementById("auth-next").value,remember:rememberEl?rememberEl.checked:false};',
-    'fetch(base+"/login",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json",accept:"application/json"},body:JSON.stringify(body)})',
-    '.then(function(r){return r.json().then(function(j){return {status:r.status,body:j};});})',
-    '.then(function(res){if(res.body&&res.body.ok){location.assign(res.body.next||base+"/");return;}btn.disabled=false;err.textContent=(res.body&&res.body.error)||f.dataset.error||"Sign-in failed";})',
-    '.catch(function(){btn.disabled=false;err.textContent=f.dataset.error||"Sign-in failed";});',
-    '});',
-    '})();',
-  ].join('');
-  return { style, script };
-}
-
-/** Inline code is hashed into each page's ordinary CSP. */
-export function loginPage(cfg: AppConfig, opts: { base: string; next: string; hasTotp: boolean; rememberDays?: number; message?: string | null }): { html: string; scriptHashes: string[]; styleHashes: string[] } {
+export function loginPage(cfg: AppConfig, opts: { base: string; next: string; hasTotp: boolean; rememberDays?: number; message?: string | null }): string {
   const t = strings(cfg.lang || 'en');
-  const assets = loginAssets(opts.base);
   const totp = opts.hasTotp
     ? `<div class="field"><label for="auth-totp">${esc(t.loginTotp)}</label>\n<input id="auth-totp" name="totp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" placeholder="000000" required></div>`
     : '';
-  const body = `<h1>${esc(t.loginTitle)}</h1>
-<form id="auth-form" method="post" action="${esc(opts.base)}/login" data-error="${esc(t.loginError)}">
+  const body = `<form id="auth-form" method="post" action="${esc(opts.base)}/login" data-home="${esc(opts.base)}/" data-error="${esc(t.loginError)}">
 <input type="hidden" id="auth-next" name="next" value="${esc(opts.next)}">
 <div class="field"><label for="auth-password">${esc(t.loginPassword)}</label>
-<input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" autofocus required></div>
+<div class="password-wrap"><input id="auth-password" name="password" type="password" autocomplete="current-password" placeholder="••••••••" autofocus required><button class="password-visibility" id="password-visibility" type="button" aria-label="${esc(t.showPassword)}" aria-controls="auth-password" aria-pressed="false" title="${esc(t.showPassword)}" data-show="${esc(t.showPassword)}" data-hide="${esc(t.hidePassword)}"><svg id="password-hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><svg id="password-shown" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m3 3 18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17.5 17.5 0 0 1-3.1 4.2M6.6 6.6C3.5 8.5 2 12 2 12s3.5 7 10 7a10.8 10.8 0 0 0 5.4-1.6"/></svg></button></div></div>
 ${totp}
 <label class="remember-label"><input type="checkbox" id="auth-remember" name="remember"><span>${esc(t.rememberMe.replace('{days}', String(opts.rememberDays ?? 30)))}</span></label>
-<button id="auth-btn" type="submit">${authButton(t.loginSubmit)}</button>
+<button id="auth-btn" type="submit">${esc(t.loginSubmit)}</button>
 </form>
 <p class="err" id="auth-err" role="alert">${esc(opts.message || '')}</p>
 ${backHome(opts.base, t.backHome)}`;
-  return {
-    html: authShell(cfg, { title: t.loginTitle, style: assets.style, body, script: assets.script }),
-    scriptHashes: [hashOf(assets.script)],
-    styleHashes: [hashOf(assets.style)],
-  };
+  return authShell(cfg, { title: t.loginTitle, base: opts.base, body, script: true });
 }
 
-export function loginRequiredPage(cfg: AppConfig, opts: { base: string; next: string }): { html: string; styleHashes: string[] } {
+export function loginRequiredPage(cfg: AppConfig, opts: { base: string; next: string }): string {
   const t = strings(cfg.lang || 'en');
-  const { style } = loginAssets(opts.base);
   const loginHref = `${esc(opts.base)}${LOGIN_PATH}?next=${encodeURIComponent(opts.next)}`;
-  const body = `<div class="required-head">
-<div class="required-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5M12 14v2"/></svg></div>
-<h1>${esc(t.loginRequiredTitle)}</h1>
-</div>
-<a class="btn-primary" href="${loginHref}">${authButton(t.loginRequiredAction)}</a>
+  const body = `<h2 class="required-title">${esc(t.loginRequiredTitle)}</h2>
+<a class="btn-primary required-action" href="${loginHref}">${esc(t.loginRequiredAction)}</a>
 ${backHome(opts.base, t.backHome)}`;
-  return { html: authShell(cfg, { title: t.loginRequiredTitle, style, body }), styleHashes: [hashOf(style)] };
+  return authShell(cfg, { title: t.loginRequiredTitle, base: opts.base, body });
 }
 
 /** Parse a login body: JSON (the login page's fetch) or urlencoded (a
@@ -458,14 +384,11 @@ export async function handleAuth(
   const https = isHttps(req);
   const t = strings(cfg.lang || 'en');
   const url = new URL(req.url || '/', 'http://localhost');
-  // Native forms and fetch both submit to these same-origin endpoints.
-  const security = (hashes: { script: string[]; style: string[] } = { script: [], style: [] }): Record<string, string> => {
-    return securityHeaders(buildCsp(hashes, cfg, false));
-  };
+  const security = (): Record<string, string> => securityHeaders(buildCsp({ script: [], style: [] }, cfg, false));
   const loginForm = (status: number, next: string, message: string): void => {
     const page = loginPage(cfg, { base, next, hasTotp: !!auth?.totpSecret, rememberDays: auth?.rememberDays, message });
-    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...security({ script: page.scriptHashes, style: page.styleHashes }) });
-    res.end(page.html);
+    res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', ...security() });
+    res.end(page);
   };
   const failure = (status: number, next: string, message: string, headers: Record<string, string> = {}): void => {
     if (req.headers.accept?.includes('application/json')) sendJson(res, status, { ok: false, error: message }, { ...security(), ...headers });
@@ -510,9 +433,9 @@ export async function handleAuth(
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Robots-Tag': 'noindex, nofollow',
-      ...security({ script: page.scriptHashes, style: page.styleHashes }),
+      ...security(),
     });
-    res.end(req.method === 'HEAD' ? undefined : page.html);
+    res.end(req.method === 'HEAD' ? undefined : page);
     return true;
   }
 

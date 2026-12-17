@@ -9,6 +9,7 @@
 #   ./start.sh lint         check descriptions, duplicate titles, orphans and links
 #   ./start.sh auth setup   set a password and enroll an authenticator with a QR code
 #
+# Build, serve and watch accept --public-only: no private tree or admin login.
 # Build, serve, watch and lint accept --config <file>; --help lists command flags.
 # PORT selects the preview port (default 7060); PANDOC selects the pandoc binary.
 set -euo pipefail

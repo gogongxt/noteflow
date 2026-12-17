@@ -141,6 +141,8 @@ const EN = {
 
   loginTitle: 'Sign in',
   loginPassword: 'Password',
+  showPassword: 'Show password',
+  hidePassword: 'Hide password',
   loginTotp: 'Authenticator code',
   loginSubmit: 'Sign in',
   loginError: 'Wrong credentials',
@@ -289,6 +291,8 @@ const ZH_CN: UiStrings = {
 
   loginTitle: '管理员登录',
   loginPassword: '密码',
+  showPassword: '显示密码',
+  hidePassword: '隐藏密码',
   loginTotp: '验证码',
   loginSubmit: '登录',
   loginError: '密码或验证码不正确',

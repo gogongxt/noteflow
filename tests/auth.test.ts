@@ -25,6 +25,7 @@ import {
   type ResolvedAuth,
 } from '../src/core/auth.ts';
 import { AuthGate, clientIp, ENV_TRUSTED_PROXIES, isHttps, loginPage, safeNext, SESSION_COOKIE } from '../src/serve/auth.ts';
+import { launchBrowser, NO_CHROMIUM, openTab, violations } from './browser.ts';
 import { createStaticServer, type StaticSite } from '../src/serve/static.ts';
 import { loadConfig, type AppConfig } from '../src/core/config.ts';
 import { tmpDir, writeFile } from './helpers.ts';
@@ -32,6 +33,10 @@ import { tmpDir, writeFile } from './helpers.ts';
 const REPO = path.resolve(import.meta.dirname, '..');
 const FAST = { N: 1024, r: 8, p: 1 }; // scrypt at test speed; parseScryptHash admits N >= 1024
 const HASHES = { script: [], style: [] };
+const PRIVATE_HASHES = {
+  script: ['sha256-' + crypto.createHash('sha256').update('private-script').digest('base64')],
+  style: ['sha256-' + crypto.createHash('sha256').update('private-style').digest('base64')],
+};
 
 
 test('scrypt hash: colon format round-trips without shell interpolation and bounds untrusted parameters', async () => {
@@ -208,33 +213,59 @@ test('AuthGate: absolute session expiry, rate-limit windows and single-use TOTP 
   assert.equal(gate.claimTotpStep(101), true);
 });
 
-function loginHashes(html: string): { script: string[]; style: string[] } {
-  const h = (s: string): string => 'sha256-' + crypto.createHash('sha256').update(s, 'utf8').digest('base64');
-  const style = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => h(m[1]));
-  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => h(m[1]));
-  return { script, style };
+function loginAssets(html: string): { stylesheet: string; script: string } {
+  return {
+    stylesheet: /<link rel="stylesheet" href="([^"]+)">/.exec(html)?.[1] ?? '',
+    script: /<script src="([^"]+)" defer><\/script>/.exec(html)?.[1] ?? '',
+  };
 }
 
-test('login page: its inline script and style are hashed into the page CSP', async () => {
+test('login page: its stylesheet and script are fixed same-origin assets', async () => {
   const cfg: AppConfig = await loadConfig(path.join(REPO, 'site.config.mjs'));
   const page = loginPage({ ...cfg, lang: 'zh' }, { base: '', next: '/posts/x', hasTotp: true, rememberDays: 45 });
-  const hashes = loginHashes(page.html);
-  assert.deepEqual(hashes.script, page.scriptHashes);
-  assert.deepEqual(hashes.style, page.styleHashes);
-  assert.match(page.html, /<p class="err" id="auth-err" role="alert"><\/p>/, 'a fresh login form has no error message');
-  assert.match(page.html, /id="auth-totp"/);
-  assert.match(page.html, /name="robots" content="noindex, nofollow"/);
-  assert.match(page.html, /value="\/posts\/x"/);
-  assert.match(page.html, /class="brand-mark"/);
-  assert.match(page.html, /class="field"><label for="auth-password"/);
-  assert.match(page.html, /class="card-foot"/);
-  assert.match(page.html, /记住我（45天）/);
-  // The page's fetch must ask for JSON: without the header the server answers
-  // a native form's 303 and the script parses the redirected HTML as JSON.
-  assert.match(page.html, /accept:"application\/json"/);
+  assert.deepEqual(loginAssets(page), { stylesheet: '/__auth/login.css', script: '/__auth/login.js' });
+  assert.doesNotMatch(page, /<style>|<script>/, 'auth pages have no inline style or script');
+  assert.match(page, /<p class="err" id="auth-err" role="alert"><\/p>/, 'a fresh login form has no error message');
+  assert.match(page, /id="auth-totp"/);
+  assert.match(page, /name="robots" content="noindex, nofollow"/);
+  assert.match(page, /value="\/posts\/x"/);
+  assert.match(page, /<span class="brand-mark"><img src="\/__auth\/mark.png"/);
+  assert.doesNotMatch(page, /data:image\/png;base64/);
+  assert.match(page, /class="field"><label for="auth-password"/);
+  assert.match(page, /<button class="password-visibility" id="password-visibility" type="button" aria-label="显示密码" aria-controls="auth-password" aria-pressed="false"/);
+  assert.match(page, /<svg id="password-shown"[^>]* hidden>/);
+  assert.match(page, /class="card-foot"/);
+  assert.match(page, /记住我（45天）/);
   const noTotp = loginPage(cfg, { base: '', next: '/', hasTotp: false });
-  assert.doesNotMatch(noTotp.html, /id="auth-totp"/);
-  assert.ok(noTotp.html.includes('Sign in'));
+  assert.doesNotMatch(noTotp, /id="auth-totp"/);
+  assert.ok(noTotp.includes('Sign in'));
+});
+
+test('login page: password visibility is keyboard accessible and sign-in still works', { skip: NO_CHROMIUM }, async () => {
+  const f = await startSite();
+  const browser = await launchBrowser();
+  try {
+    const { page, errors } = await openTab(browser);
+    await page.goto(f.at + '/login');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(await violations(page), []);
+    const password = page.locator('#auth-password');
+    const toggle = page.locator('#password-visibility');
+    await password.fill('open-sesame');
+    await toggle.click();
+    assert.equal(await password.getAttribute('type'), 'text');
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(await password.inputValue(), 'open-sesame');
+    await toggle.press('Enter');
+    assert.equal(await password.getAttribute('type'), 'password');
+    assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
+    await page.locator('#auth-btn').click();
+    await page.waitForURL(f.at + '/');
+    assert.equal(await page.locator('body').textContent(), 'private home');
+  } finally {
+    await browser.close();
+    await f.close();
+  }
 });
 
 // ---- the server over a real socket -----------------------------------------
@@ -272,9 +303,10 @@ async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: st
     windowMinutes: 10,
     ...(opts.auth === false ? {} : opts.auth),
   };
-  const saved = { h: process.env[ENV_PASSWORD_HASH], t: process.env[ENV_TOTP_SECRET] };
+  const saved = { h: process.env[ENV_PASSWORD_HASH], t: process.env[ENV_TOTP_SECRET], sync: process.env.NOTEFLOW_SYNC_REMOTE };
   delete process.env[ENV_PASSWORD_HASH];
   delete process.env[ENV_TOTP_SECRET];
+  delete process.env.NOTEFLOW_SYNC_REMOTE;
   const loaded: AppConfig = await loadConfig(path.join(REPO, 'site.config.mjs'));
   const cfg: AppConfig = {
     ...loaded,
@@ -292,7 +324,7 @@ async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: st
     cspHashes: () => HASHES,
     privateRoot: priv,
     privateRealRoot: priv,
-    privateCspHashes: () => ({ script: ["'private-script'"], style: ["'private-style'"] }),
+    privateCspHashes: () => PRIVATE_HASHES,
     privateRedirects: () => new Map([['/old-secret', '/posts/secret']]),
     gate,
   };
@@ -305,6 +337,8 @@ async function startSite(opts: { auth?: Partial<ResolvedAuth> | false; base?: st
     else process.env[ENV_PASSWORD_HASH] = saved.h;
     if (saved.t === undefined) delete process.env[ENV_TOTP_SECRET];
     else process.env[ENV_TOTP_SECRET] = saved.t;
+    if (saved.sync === undefined) delete process.env.NOTEFLOW_SYNC_REMOTE;
+    else process.env.NOTEFLOW_SYNC_REMOTE = saved.sync;
   };
   return { site, at, server, close, auth, gate };
 }
@@ -334,8 +368,8 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     assert.equal(anonSecret.headers.get('vary'), 'Cookie', 'the 401 is session-shaped too');
     assert.equal(anonSecret.headers.get('cache-control'), 'no-store');
     const anonCsp = anonSecret.headers.get('content-security-policy')!;
-    const anonHashes = [...anonBody.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => 'sha256-' + crypto.createHash('sha256').update(m[1], 'utf8').digest('base64'));
-    for (const h of anonHashes) assert.ok(anonCsp.includes(`'${h}'`), 'the 401 inline style is hashed into its CSP');
+    assert.ok(anonCsp.includes("style-src 'self'"), 'the sign-in prompt uses the same-origin stylesheet');
+    assert.ok(anonCsp.includes("script-src 'self'"), 'no inline script exception is added');
     const authed404 = await get('/no/such/page', { headers: { cookie: cookieOf(await login({ password: 'open-sesame' }, { 'x-forwarded-for': '10.0.0.5' })) } });
     assert.equal(authed404.status, 404);
     assert.equal(authed404.headers.get('vary'), 'Cookie');
@@ -344,9 +378,23 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     const page = await get('/login?next=/posts/secret');
     assert.equal(page.status, 200);
     const html = await page.text();
-    const hashes = loginHashes(html);
+    const assets = loginAssets(html);
     const csp = page.headers.get('content-security-policy')!;
-    for (const h of [...hashes.script, ...hashes.style]) assert.ok(csp.includes(`'${h}'`), `CSP covers ${h}`);
+    assert.ok(csp.includes("style-src 'self'"));
+    assert.ok(csp.includes("script-src 'self'"));
+    for (const [path, type] of [[assets.stylesheet, 'text/css'], [assets.script, 'text/javascript'], ['/__auth/mark.png', 'image/png']] as const) {
+      const asset = await get(path);
+      assert.equal(asset.status, 200);
+      assert.match(asset.headers.get('content-type')!, new RegExp(type));
+      assert.equal(asset.headers.get('content-security-policy'), csp);
+      assert.equal(asset.headers.get('x-content-type-options'), 'nosniff');
+      assert.ok((await asset.arrayBuffer()).byteLength > 0);
+    }
+    const rejected = await get(assets.script, { method: 'POST' });
+    assert.equal(rejected.status, 405);
+    assert.equal(rejected.headers.get('content-security-policy'), csp);
+    assert.equal(rejected.headers.get('allow'), 'GET, HEAD');
+    assert.equal((await get('/__auth/%2e%2e%2fsite.config.mjs')).status, 404, 'auth assets expose only the fixed theme files');
     assert.ok(csp.includes("form-action 'self'"), 'native login and logout forms stay same-origin');
     assert.equal(page.headers.get('cache-control'), 'no-store');
     assert.equal(page.headers.get('vary'), null, 'the login page is not session-shaped');
@@ -383,7 +431,7 @@ test('the gate: anonymous 401 on private paths, login sets a session, logout end
     const rememberedPage = await get('/posts/secret', { headers: { cookie: cookieOf(rememberedLogin) } });
     assert.match(rememberedPage.headers.getSetCookie()[0] ?? '', /Max-Age=25919\d\d/, 'remember-me renews its remaining lifetime, not sessionHours');
     assert.equal(authedSecret.headers.get('cache-control'), 'private, no-store');
-    assert.match(authedSecret.headers.get('content-security-policy')!, /private-script/, 'the private tree never falls back to public CSP hashes');
+    assert.ok(authedSecret.headers.get('content-security-policy')!.includes(PRIVATE_HASHES.script[0]), 'the private tree never falls back to public CSP hashes');
     assert.equal((await get('/old-secret')).status, 401, 'a private alias asks for login too');
     const moved = await get('/old-secret', { headers: { cookie } });
     assert.equal(moved.status, 301);
@@ -444,6 +492,9 @@ test('public-only disables login and the private tree even when a previous tree 
     const sid = f.gate.newSession(f.auth);
     const get = (rel: string, cookie = false): Promise<Response> => fetch(f.at + rel, { headers: cookie ? { cookie: `nf_session=${sid}` } : {} });
     assert.equal((await get('/login')).status, 404, 'public-only has no login route');
+    assert.equal((await get('/__auth/login.css')).status, 404);
+    assert.equal((await get('/__auth/login.js')).status, 404);
+    assert.equal((await get('/__auth/mark.png')).status, 404);
     assert.equal((await get('/posts/secret')).status, 404, 'a stale private tree is not served');
     assert.equal(await (await get('/')).text(), '<p>public home</p>');
     assert.equal(await (await get('/', true)).text(), '<p>public home</p>', 'an existing session cannot select the private tree');
@@ -578,7 +629,13 @@ test('a base path: login, cookie path and next all carry the prefix', async () =
     const get = (rel: string, init: RequestInit = {}): Promise<Response> => fetch(f.at + rel, { redirect: 'manual', ...init });
     const page = await get('/notes/login?next=/notes/posts/secret');
     assert.equal(page.status, 200);
-    assert.match(await page.text(), /var base="\/notes"/);
+    const html = await page.text();
+    assert.match(html, /href="\/notes\/__auth\/login.css"/);
+    assert.match(html, /src="\/notes\/__auth\/login.js"/);
+    assert.match(html, /src="\/notes\/__auth\/mark.png"/);
+    assert.equal((await get('/notes/__auth/mark.png')).status, 200);
+    assert.equal((await get('/notes/__auth/login.css')).status, 200);
+    assert.equal((await get('/notes/__auth/login.js')).status, 200);
     const res = await get('/notes/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': '10.3.0.1' },

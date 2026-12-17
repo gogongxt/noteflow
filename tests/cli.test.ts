@@ -14,9 +14,9 @@ test.after(cleanupTmpDirs);
 
 // Each command prints its own flags; check a few it must name.
 const COMMANDS: Record<string, string[]> = {
-  build: ['--check', '--no-render-cache', '--no-mermaid', '--skip-audit', '--allow-private-assets', '--no-link-fetch', '--link-cache', '--no-image-probe'],
+  build: ['--check', '--public-only', '--no-render-cache', '--no-mermaid', '--skip-audit', '--allow-private-assets', '--no-link-fetch', '--link-cache', '--no-image-probe'],
   check: ['--check'],
-  serve: ['--root', '--port', '--host', '--dev', '--sync'],
+  serve: ['--root', '--port', '--host', '--dev', '--public-only', '--sync'],
   watch: ['--content'],
   lint: ['--content', '--config'],
   auth: ['password', 'totp'],
