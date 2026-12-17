@@ -123,7 +123,9 @@ export class PandocServer {
     const version = checkedVersion(this.bin);
     version.catch(() => {}); // awaited below, whoever fails first
     this.port = await freePort();
-    const proc = spawn(this.bin, ['server', '--port', String(this.port)], {
+    // pandoc-server defaults its own request timeout to 2s (answering 503);
+    // match the client timeout so a slow conversion under load is not cut off.
+    const proc = spawn(this.bin, ['server', '--port', String(this.port), '--timeout', String(Math.max(1, Math.ceil(this.timeoutMs / 1000)))], {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.proc = proc;
@@ -238,8 +240,10 @@ export class PandocServer {
       if (res.status >= 400 && res.status < 500) {
         throw new BuildError(`pandoc rejected the request (HTTP ${res.status}): ${res.text.trim()} — this is a builder configuration error`);
       }
-      if (this.proc === null) {
-        throw new BuildError(this.shared ? `the watcher's pandoc server answered HTTP ${res.status}: ${res.text.trim()}` : `pandoc server exited: ${res.text.trim()}`);
+      // An owned server with no process handle exited; a shared one has no
+      // handle by design, so its 5xx answer is retried like any other.
+      if (!this.shared && this.proc === null) {
+        throw new BuildError(`pandoc server exited: ${res.text.trim()}`);
       }
       if (attempt >= 2) break;
       await new Promise((r) => setTimeout(r, 150));

@@ -420,13 +420,28 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
         return { cardW: r.width, inset: c.left - r.left, insetT: c.top - r.top };
       });
     const before = await read();
+    await page.evaluate(() => {
+      (window as unknown as { __wheels: number }).__wheels = 0;
+      document.querySelector('.mv-stage')!.addEventListener('wheel', () => {
+        (window as unknown as { __wheels: number }).__wheels++;
+      });
+    });
     await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
     // Two notches: a bigger scale makes a stray layout px (a 1px border, a
     // constant pad) show up as (scale − 1)px.
     await page.mouse.wheel(0, -300);
     await page.mouse.wheel(0, -300);
+    // Input dispatch resolves before the page handles the wheel; read the
+    // gesture state only once both notches have landed, before the commit.
+    await page.waitForFunction(() => (window as unknown as { __wheels: number }).__wheels === 2);
     const afterWheel = await read();
-    await page.waitForTimeout(400); // past COMMIT_DELAY
+    // The commit swaps the scale transform into layout on its idle timer; wait
+    // until the browser has applied that layout, not just written the styles.
+    await page.waitForFunction(() => {
+      const card = document.querySelector('.mv-card') as HTMLElement;
+      const canvas = document.querySelector('.mv-canvas') as HTMLElement;
+      return !card.style.transform.includes('scale(') && Math.abs(parseFloat(getComputedStyle(canvas).left) - parseFloat(canvas.style.left)) < 0.01;
+    });
     const afterCommit = await read();
 
     assert.ok(afterWheel.cardW > before.cardW + 20, 'the wheel zoomed the card up');

@@ -431,5 +431,6 @@ test('a pandoc that is missing, too old, without the server, or gone at once is 
 
   const server = await new PandocServer().start();
   assert.equal(server.info?.version, pandocVersion(process.env.PANDOC_BIN || 'pandoc').version);
+  assert.deepEqual((server.proc?.spawnargs ?? []).slice(-2), ['--timeout', '30'], 'the server timeout matches the client timeout, not pandoc-server 2s default');
   await server.waitExit();
 });

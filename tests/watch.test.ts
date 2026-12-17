@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
+import http from 'node:http';
 import { cleanupTmpDirs, tmpDir } from './helpers.ts';
 import { PandocServer } from '../src/render/pandoc.ts';
 
@@ -275,6 +276,38 @@ test('a shared server that dies is replaced: one that had been up a while by a r
     assert.equal(sharedPandoc(w)?.server, third.server, 'the save after the restart started another server');
   } finally {
     await w.end('SIGKILL');
+  }
+});
+
+test('a lent server: a one-off 5xx is retried instead of failing the build', async () => {
+  let conversions = 0;
+  const fake = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c: Buffer) => (body += c));
+    req.on('end', () => {
+      const { text } = JSON.parse(body) as { text?: string };
+      if (text === 'ping') return res.writeHead(200).end('ok');
+      if (++conversions === 1) return res.writeHead(503).end('');
+      res.writeHead(200).end('<p>converted</p>');
+    });
+  });
+  await new Promise<void>((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const saved = { port: process.env.NOTEFLOW_PANDOC_PORT, version: process.env.NOTEFLOW_PANDOC_VERSION };
+  process.env.NOTEFLOW_PANDOC_PORT = String((fake.address() as net.AddressInfo).port);
+  process.env.NOTEFLOW_PANDOC_VERSION = '3.13';
+  try {
+    const server = await new PandocServer().start();
+    assert.equal(server.shared, true, 'the fake lent server answers the ping');
+    const result = await server.convert('note body');
+    assert.equal(result.html, '<p>converted</p>');
+    assert.equal(conversions, 2, 'the 503 was retried');
+    await server.waitExit();
+  } finally {
+    if (saved.port === undefined) delete process.env.NOTEFLOW_PANDOC_PORT;
+    else process.env.NOTEFLOW_PANDOC_PORT = saved.port;
+    if (saved.version === undefined) delete process.env.NOTEFLOW_PANDOC_VERSION;
+    else process.env.NOTEFLOW_PANDOC_VERSION = saved.version;
+    await new Promise<void>((resolve) => fake.close(() => resolve()));
   }
 });
 
