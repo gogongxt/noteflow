@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     if (password.length < 8) throw new BuildError('password must be at least 8 characters');
     const passwordHash = hashPassword(password);
     if (!(await verifyPassword(password, passwordHash))) throw new BuildError('hash verification failed');
-    console.log(`# Set this in the serving host's environment, never in the notes repository:\nNOTEFLOW_AUTH_PASSWORD_HASH=${JSON.stringify(passwordHash)}`);
+    console.log(`# Environment overrides notes/site.config.local.mjs; auth.passwordHash is the fallback:\nNOTEFLOW_AUTH_PASSWORD_HASH='${passwordHash}'`);
     return;
   }
   if (sub === 'totp') {
@@ -27,7 +27,7 @@ async function main(): Promise<void> {
     const uri = otpauthUri({ secret, issuer: 'NoteFlow', account: 'admin' });
     console.log('# Scan with your authenticator app:');
     console.log(await QRCode.toString(uri, { type: 'terminal', small: true }));
-    console.log(`# Set this in the serving host's environment, never in the notes repository:\nNOTEFLOW_AUTH_TOTP_SECRET=${JSON.stringify(secret)}\n\n# Manual import:\n${uri}`);
+    console.log(`# Environment overrides notes/site.config.local.mjs; auth.totpSecret is the fallback:\nNOTEFLOW_AUTH_TOTP_SECRET=${JSON.stringify(secret)}\n\n# Manual import:\n${uri}`);
     return;
   }
   throw new BuildError('usage: ./start.sh auth setup | auth password [--password <pw>] | auth totp');

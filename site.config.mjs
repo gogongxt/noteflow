@@ -65,9 +65,9 @@ export default {
   // `publicOnly: true` skips it). Generate values with `./start.sh auth
   // password` and `./start.sh auth totp`; set them in the serving host's
   // environment: NOTEFLOW_AUTH_PASSWORD_HASH / NOTEFLOW_AUTH_TOTP_SECRET.
-  // (An auth block here also works, but this file lives in the notes repo.)
+  // Environment variables override the notes config when set.
   // auth: {
-  //   passwordHash: 'scrypt$16384$8$1$…',
+  //   passwordHash: 'scrypt:16384:8:1:…',
   //   totpSecret: 'BASE32…',            // optional second factor
   //   sessionHours: 12,
   // },

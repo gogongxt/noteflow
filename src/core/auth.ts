@@ -41,11 +41,11 @@ interface ParsedHash {
 
 const B64 = /^[A-Za-z0-9+/]+=*$/;
 
-/** Parse `scrypt$N$r$p$salt$hash`; null when malformed or outside safe bounds
+/** Parse `scrypt:N:r:p:salt:hash`; null when malformed or outside safe bounds
  *  (a config-supplied N of 2^30 would be a memory bomb). */
 export function parseScryptHash(encoded: unknown): ParsedHash | null {
   if (typeof encoded !== 'string') return null;
-  const parts = encoded.split('$');
+  const parts = encoded.split(':');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return null;
   const [N, r, p] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
   if (!Number.isInteger(N) || N < 1024 || N > 1 << 18 || (N & (N - 1)) !== 0) return null;
@@ -71,7 +71,7 @@ export function hashPassword(password: string, opts: { N?: number; r?: number; p
   const p = opts.p ?? SCRYPT_P;
   const salt = crypto.randomBytes(SALT_LEN);
   const hash = crypto.scryptSync(password, salt, KEY_LEN, { N, r, p, maxmem: MAXMEM });
-  return `scrypt$${N}$${r}$${p}$${salt.toString('base64')}$${hash.toString('base64')}`;
+  return `scrypt:${N}:${r}:${p}:${salt.toString('base64')}:${hash.toString('base64')}`;
 }
 
 /** Constant-time check of a password against an encoded hash. Async so a login
@@ -186,7 +186,7 @@ export function authShapeProblems(a: unknown): string[] {
   // only a value that is present is shape-checked here; presence is enforced
   // when the server resolves the auth settings.
   if (r.passwordHash !== undefined && (typeof r.passwordHash !== 'string' || !parseScryptHash(r.passwordHash))) {
-    out.push("auth.passwordHash must be a password hash from './start.sh auth password' (scrypt$N$r$p$salt$hash)");
+    out.push("auth.passwordHash must be a password hash from './start.sh auth password' (scrypt:N:r:p:salt:hash)");
   }
   if (r.totpSecret !== undefined && (typeof r.totpSecret !== 'string' || r.totpSecret.trim() === '')) {
     out.push('auth.totpSecret must be a non-empty string');

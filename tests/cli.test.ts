@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cleanupTmpDirs } from './helpers.ts';
+import { cleanupTmpDirs, tmpDir } from './helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const sh = (args: string[], cwd = REPO) => spawnSync('bash', [path.join(REPO, 'start.sh'), ...args], { cwd, encoding: 'utf8' });
@@ -112,10 +112,14 @@ test('an unknown command still fails, pointing at --help', () => {
 });
 
 test('config-print --exists sync sees NOTEFLOW_SYNC_REMOTE before the notes clone exists', () => {
+  const scratch = tmpDir('config-sync-env-');
+  const root = path.join(scratch, 'root');
+  fs.mkdirSync(root);
+  fs.writeFileSync(path.join(root, 'site.config.mjs'), "export default { url: 'https://example.com', siteName: 'Test', contentDir: 'notes' };\n");
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const k of ['NOTEFLOW_SYNC_REMOTE', 'NOTEFLOW_SYNC_BRANCH', 'NOTEFLOW_SYNC_INTERVAL_SEC', 'NOTEFLOW_SYNC_PROXY', 'NOTEFLOW_SYNC_WEBHOOK_SECRET']) delete env[k];
   const print = (e: NodeJS.ProcessEnv) =>
-    spawnSync(process.execPath, ['src/cli/config-print.ts', '--exists', 'sync'], { cwd: REPO, encoding: 'utf8', env: e });
+    spawnSync(process.execPath, [path.join(REPO, 'src/cli/config-print.ts'), '--config', path.join(root, 'site.config.mjs'), '--exists', 'sync'], { cwd: root, encoding: 'utf8', env: e });
   assert.notEqual(print(env).status, 0, 'no sync block and no env: sync is not armed');
   const armed = print({ ...env, NOTEFLOW_SYNC_REMOTE: 'https://example.com/notes.git' });
   assert.equal(armed.status, 0, armed.stderr);
@@ -124,8 +128,11 @@ test('config-print --exists sync sees NOTEFLOW_SYNC_REMOTE before the notes clon
 test('./start.sh auth password prints a hash that verifies; auth totp prints a secret and otpauth URL', () => {
   const pw = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'password', '--password', 'a-test-password'], { cwd: REPO, encoding: 'utf8' });
   assert.equal(pw.status, 0, pw.stderr);
-  const hash = /NOTEFLOW_AUTH_PASSWORD_HASH="([^"]+)"/.exec(pw.stdout)?.[1];
-  assert.match(hash ?? '', /^scrypt\$\d+\$\d+\$\d+\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
+  const hash = /NOTEFLOW_AUTH_PASSWORD_HASH='([^']+)'/.exec(pw.stdout)?.[1];
+  assert.match(hash ?? '', /^scrypt:\d+:\d+:\d+:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
+  const shell = spawnSync('bash', ['-c', `${pw.stdout}\nprintf '%s' "$NOTEFLOW_AUTH_PASSWORD_HASH"`], { encoding: 'utf8' });
+  assert.equal(shell.status, 0, shell.stderr);
+  assert.equal(shell.stdout, hash, 'the printed assignment preserves the hash through shell expansion');
   const short = spawnSync('bash', [path.join(REPO, 'start.sh'), 'auth', 'password', '--password', 'short'], { cwd: REPO, encoding: 'utf8' });
   assert.notEqual(short.status, 0, 'a password under 8 characters is refused');
   assert.match(short.stderr, /at least 8 characters/);

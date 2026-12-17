@@ -48,10 +48,9 @@ services:
       # Required behind a host-published Docker reverse proxy: its gateway
       # address, not every container. Verify yours with `docker network inspect`.
       # NOTEFLOW_TRUSTED_PROXIES: "172.17.0.1"
-      # Admin login for the private-enabled tree (dist-private/, built next to
-      # dist/). Keep credentials out of the git-tracked notes config:
-      # NOTEFLOW_AUTH_PASSWORD_HASH: "scrypt$$16384$$8$$1$$…"   # ./start.sh auth password
-      # Escape every literal $ as $$ in Compose values; see docs/Deployment.md.
+      # Optional overrides for auth in the notes config; leave unset to use it:
+      # NOTEFLOW_AUTH_PASSWORD_HASH: "scrypt:16384:8:1:…"   # ./start.sh auth password
+      # Colon-delimited hashes need no shell or Compose delimiter escaping.
       # NOTEFLOW_AUTH_TOTP_SECRET: "BASE32…"                # ./start.sh auth totp
     # Root without capabilities cannot write a notes tree owned by another uid,
     # which the bind mount above relies on. DAC_OVERRIDE covers that and

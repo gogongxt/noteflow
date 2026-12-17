@@ -137,7 +137,7 @@ const HELP: Record<string, HelpSpec> = {
   auth: {
     usage: './start.sh auth setup | ./start.sh auth password [--password <pw>] | ./start.sh auth totp',
     summary:
-      'Local admin-login setup for the private-enabled tree: setup asks for authenticator display labels (not login credentials) and a password twice, prints a QR code, verifies its 6-digit code, then prints the NOTEFLOW_AUTH_* environment variables. Set them on the serving host, never in the notes repository. No files are changed. Requires an interactive terminal.',
+      'Local admin-login setup for the private-enabled tree: setup asks for authenticator display labels (not login credentials) and a password twice, prints a QR code, verifies its 6-digit code, then prints the NOTEFLOW_AUTH_* environment variables. They override auth in notes/site.config.local.mjs when set. No files are changed. Requires an interactive terminal.',
     sections: [
       {
         title: 'Subcommands',

@@ -71,9 +71,9 @@ export async function setupAuth(io: SetupIo, nowMs = Date.now()): Promise<string
       const code = await io.answer('Enter the 6-digit code from your authenticator: ');
       if (verifyTotp(totpSecret, code, { nowMs }) !== null) {
         return [
-          '# Verified. Set these in the serving host\'s environment,',
-          '# never in the notes repository:',
-          `NOTEFLOW_AUTH_PASSWORD_HASH=${JSON.stringify(passwordHash)}`,
+          '# Verified. Set these in the serving host\'s environment to override',
+          '# notes/site.config.local.mjs, or put them in its auth block:',
+          `NOTEFLOW_AUTH_PASSWORD_HASH='${passwordHash}'`,
           `NOTEFLOW_AUTH_TOTP_SECRET=${JSON.stringify(totpSecret)}`,
           '',
           '# Restart or recreate the serving container after installing them.',

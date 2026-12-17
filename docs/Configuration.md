@@ -36,15 +36,17 @@ Run the guided setup on the serving host:
 It asks for a password, shows an authenticator QR code, verifies a six-digit
 code, and prints the `NOTEFLOW_AUTH_PASSWORD_HASH` / `NOTEFLOW_AUTH_TOTP_SECRET`
 environment variables. Set them on the serving host (for Docker Compose, in its
-`environment:`) and restart the server; keep credentials out of the notes
-repository. The command itself writes no files. `auth password` and `auth totp`
-are the separate steps when scripting is more convenient.
+`environment:`) to override the notes config, or put them in the `auth` block
+below. Restart the server after changing credentials. The command itself writes
+no files. `auth password` and `auth totp`
+are the separate steps when scripting is more convenient. Colon-delimited
+password hashes can be pasted without `$` escaping.
 
 An `auth` block in `site.config.local.mjs` also works:
 
 ```ts
 auth: {
-  passwordHash: 'scrypt$16384$8$1$…',
+  passwordHash: 'scrypt:16384:8:1:…',
   totpSecret: 'BASE32…', // optional second factor
   // sessionHours: 12,
   // rememberDays: 30,

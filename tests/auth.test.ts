@@ -34,18 +34,20 @@ const FAST = { N: 1024, r: 8, p: 1 }; // scrypt at test speed; parseScryptHash a
 const HASHES = { script: [], style: [] };
 
 
-test('scrypt hash: round-trips, rejects a wrong password, and bounds untrusted parameters', async () => {
+test('scrypt hash: colon format round-trips without shell interpolation and bounds untrusted parameters', async () => {
   const encoded = hashPassword('correct horse battery', FAST);
-  assert.match(encoded, /^scrypt\$1024\$8\$1\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
+  assert.match(encoded, /^scrypt:1024:8:1:[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/);
+  assert.equal(encoded.includes('$'), false, 'safe to paste into shell and Compose without delimiter escaping');
   assert.equal(await verifyPassword('correct horse battery', encoded), true);
   assert.equal(await verifyPassword('wrong horse battery', encoded), false);
   assert.equal(await verifyPassword('', encoded), false);
 
-  for (const bad of ['', 'plain', 'scrypt$1024$8$1$short$short', `bcrypt$1024$8$1$a$b`, encoded.replace('$1024$', '$1000$')]) {
+  for (const bad of ['', 'plain', 'scrypt:1024:8:1:short:short', 'bcrypt:1024:8:1:a:b', encoded.replace(':1024:', ':1000:')]) {
     assert.equal(parseScryptHash(bad), null, JSON.stringify(bad));
   }
-  assert.equal(parseScryptHash(encoded.replace('$1024$', '$999999999$')), null, 'a memory bomb N is refused before scrypt runs');
-  assert.equal(await verifyPassword('x', 'scrypt$999999999$8$1$AAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAA=='), false);
+  assert.equal(parseScryptHash(encoded.replace(':1024:', ':999999999:')), null, 'a memory bomb N is refused before scrypt runs');
+  assert.equal(await verifyPassword('x', 'scrypt:999999999:8:1:AAAAAAAAAAAA:AAAAAAAAAAAAAAAAAAAAAA=='), false);
+  assert.equal(parseScryptHash(encoded.replaceAll(':', '$')), null, 'the legacy dollar-delimited format is rejected');
 });
 
 test('base32 and TOTP: RFC 6238 SHA-1 vectors and the ±1 step window', () => {

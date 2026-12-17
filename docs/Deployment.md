@@ -8,13 +8,13 @@ abbrlink: "211fd193"
 # Docker
 
 The image includes Node, pandoc, and Chromium. Mount a notes directory and it
-builds and serves the site. Personal settings live in the notes tree's own
-`site.config.local.mjs`; admin credentials come from the environment:
+builds and serves the site. Personal settings and admin credentials live in the
+notes tree's `site.config.local.mjs`; the environment can override them:
 
 ```bash
 docker run --rm -p 8080:8080 \
   -v "$PWD/notes:/app/notes:rw" \
-  -e NOTEFLOW_AUTH_PASSWORD_HASH='scrypt$16384$8$1$…' \
+  -e NOTEFLOW_AUTH_PASSWORD_HASH='scrypt:16384:8:1:…' \
   -e NOTEFLOW_AUTH_TOTP_SECRET='BASE32…' \
   ghcr.io/gogongxt/noteflow:latest
 ```
@@ -26,8 +26,8 @@ serves only the public tree. `docker compose up` is the equivalent declarative
 setup.
 
 `PORT`, `CONFIG`, and `CONTENT_DIR` override the container's port, profile, and
-content directory. Compose requires `$$` for every literal `$` in environment
-values such as the password hash.
+content directory. Password hashes use colon delimiters, so they need no `$`
+escaping in a shell or Compose.
 
 ## Follow a notes repository
 
@@ -38,7 +38,7 @@ changes, rebuilds, and pushes generated abbrlinks back:
 docker run -d -p 127.0.0.1:8080:8080 \
   -e NOTEFLOW_SYNC_REMOTE='https://<token>@git.example.com/you/notes.git' \
   -e NOTEFLOW_SYNC_BRANCH=master \
-  -e NOTEFLOW_AUTH_PASSWORD_HASH='scrypt$16384$8$1$…' \
+  -e NOTEFLOW_AUTH_PASSWORD_HASH='scrypt:16384:8:1:…' \
   -e NOTEFLOW_AUTH_TOTP_SECRET='BASE32…' \
   ghcr.io/gogongxt/noteflow:latest
 ```

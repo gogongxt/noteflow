@@ -6,7 +6,7 @@ import { setupAuth, type SetupIo } from '../src/cli/auth-setup.ts';
 const NOW = 1_700_000_000_000;
 
 function envOf(block: string): Record<string, string> {
-  return Object.fromEntries([...block.matchAll(/^(NOTEFLOW_\w+)=(.*)$/gm)].map((m) => [m[1], JSON.parse(m[2])]));
+  return Object.fromEntries([...block.matchAll(/^(NOTEFLOW_\w+)=(.*)$/gm)].map((m) => [m[1], m[2].replace(/^(['"])(.*)\1$/, '$2')]));
 }
 
 test('auth setup: confirms the password, renders a QR, and verifies enrollment before printing config', async () => {
