@@ -163,6 +163,34 @@ suite('breadcrumb menus', { skip: NO_CHROMIUM }, () => {
     assert.deepEqual(await violations(page), []);
   });
 
+  test('rapid moves paint only the pointed row, even before the next submenu opens', async () => {
+    const { page, errors } = await openTab(browser, { width: 1600, height: 900 }, { motion: 'no-preference' });
+    await page.goto(site.base + LEVEL4);
+    await hover(page, crumb(2), ['1']);
+    await hover(page, row('1', 3), ['1', '1.2']);
+    // Sample on entry, while the previous submenu is still inside its close delay.
+    const sweep = async (selectors: string[]): Promise<void> => {
+      for (const selector of selectors) {
+        const target = page.locator(selector);
+        await target.evaluate((link) => {
+          link.addEventListener('pointerover', () => {
+            const rows = document.querySelectorAll('.crumb-panel.open .crumb-item-link');
+            const painted = [...rows].filter((row) => getComputedStyle(row).backgroundColor !== 'rgba(0, 0, 0, 0)');
+            link.setAttribute('data-painted', painted.map((row) => row.textContent).join(' | '));
+          }, { once: true });
+        });
+        await target.hover();
+        assert.equal(await target.getAttribute('data-painted'), await target.textContent());
+      }
+    };
+    await sweep([row('1.2', 1), row('1', 2), row('1', 1), row('1', 3)]);
+    await page.goto(site.base + OPERATOR);
+    await hover(page, crumb(5), ['4.4.0.1']);
+    await sweep([row('4.4.0.1', 2), row('4.4.0.1', 1), row('4.4.0.1', 3)]);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
   test('click: a directory row toggles its menu without navigating; a menu that holds the focus stays open', async () => {
     const { page, documents, errors } = await openTab(browser, { width: 1600, height: 900 });
     await page.goto(site.base + LEVEL4, { waitUntil: 'load' });

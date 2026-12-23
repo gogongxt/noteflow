@@ -1255,8 +1255,9 @@ body::before {
   margin: 0;
 }
 
-.crumb-item-link {
+.crumb-item > .crumb-item-link {
   display: block;
+  transition-property: none;
   padding: 0.32rem 0.5rem;
   overflow: hidden;
   color: var(--fg);
@@ -1300,21 +1301,17 @@ body::before {
   rotate: -135deg;
 }
 
-a.crumb-item-link:hover,
-.crumb-item.is-open > .crumb-item-link {
-  color: var(--fg);
-  background: var(--bg-menu-hover);
+.crumb-item:hover > .crumb-item-link,
+.crumb-layer:not(:has(.crumb-item:hover)) .crumb-item-link:focus-visible {
+  background-color: var(--bg-menu-hover);
 }
 
 .crumb-item-link.is-current {
   color: var(--accent);
-  background: var(--accent-soft);
   font-weight: 600;
 }
 
 .crumb-item-link.is-crumb {
-  color: var(--fg);
-  background: var(--bg-subtle);
   font-weight: 600;
 }
 
