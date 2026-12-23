@@ -35,7 +35,11 @@ to list notes with that tag, or `#docker network` to search within them.
 Switch back to **Full text** to include the body without retyping your search.
 
 Open **Recently read** below the sidebar directory to revisit the last 30
-notes in this browser. Selecting a note moves it to the top. Remove a single
+notes in this browser. Drag the divider down to the bottom to collapse the
+list. Drag it up to open it again, or click **Recently read** to restore its
+previous height. Use ↑ and ↓ to resize or double-click the divider to return
+to automatic sizing.
+Selecting a note moves it to the top. Remove a single
 entry with **×**, or use the trash button to clear the list. History stays on
 this device; only notes in the current directory tree appear, so private
 notes are hidden when signed out.

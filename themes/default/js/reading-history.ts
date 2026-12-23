@@ -1,3 +1,4 @@
+import { initReadingResize } from "./sidebar.js";
 import { onNavigate } from "./spa.js";
 import { readStore, writeStore } from "./store.js";
 import { fill, uiStrings } from "./strings.js";
@@ -19,6 +20,7 @@ function visits(raw: string | null): Visit[] {
 export function initReadingHistory(): void {
   const panel = document.querySelector<HTMLElement>("#sidebar .reading-history");
   if (!panel) return;
+  const handle = panel.querySelector<HTMLElement>(".rh-resizer")!;
   const toggle = panel.querySelector<HTMLButtonElement>(".rh-toggle")!;
   const count = panel.querySelector<HTMLElement>(".rh-count")!;
   const clear = panel.querySelector<HTMLButtonElement>(".rh-clear")!;
@@ -39,10 +41,11 @@ export function initReadingHistory(): void {
   }
   let entries = visits(readStore(localStorage, key));
 
-  const expand = (open: boolean): void => {
+  const expand = (open: boolean, persist = true): void => {
     toggle.setAttribute("aria-expanded", String(open));
     body.hidden = !open;
     clear.hidden = !open || !list.childElementCount;
+    if (persist) writeStore(localStorage, folded, String(!open));
   };
 
   const save = (next: Visit[]): void => {
@@ -96,13 +99,10 @@ export function initReadingHistory(): void {
     if (!id) return render();
     const latest: Visit = [id, Date.now()];
     save([latest, ...entries.filter(([other]) => other !== id)].slice(0, LIMIT));
-    list.scrollTop = 0;
+    body.scrollTop = 0;
   };
 
-  toggle.addEventListener("click", () => {
-    expand(!!body.hidden);
-    writeStore(localStorage, folded, String(body.hidden));
-  });
+  toggle.addEventListener("click", () => expand(!!body.hidden));
   clear.addEventListener("click", () => {
     if (!window.confirm(t.confirmClearReadingHistory)) return;
     save([]);
@@ -113,8 +113,9 @@ export function initReadingHistory(): void {
     entries = visits(event.newValue);
     render();
   });
-  expand(readStore(localStorage, folded) !== "true");
+  expand(readStore(localStorage, folded) !== "true", false);
   record();
+  initReadingResize(handle, body, `${key}:height`, expand);
   panel.hidden = false;
   onNavigate(record);
 }

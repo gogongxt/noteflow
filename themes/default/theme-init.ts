@@ -28,9 +28,7 @@
     if (toc === "expanded" ? innerWidth >= 1080 : toc !== "collapsed" && innerWidth >= 1420) {
       d.dataset.column = "true";
     }
-    // Clamp mirrors sidebar.js: keep 480px for the prose.
-    var w = parseFloat(localStorage.getItem("sidebar-w") || "");
-    var ceiling = Math.max(272, innerWidth - 480);
-    if (w > 0) d.style.setProperty("--sidebar-w", Math.min(w, ceiling) + "px");
+    var w = Number(localStorage.getItem("sidebar-w"));
+    if (Number.isFinite(w) && w > 0) d.style.setProperty("--sidebar-preferred", w + "px");
   } catch (e) {}
 })();

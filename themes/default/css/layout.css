@@ -457,33 +457,66 @@ body::before {
   z-index: 45;
   width: 9px;
   height: calc(100dvh - var(--header-h));
-  cursor: col-resize;
+  cursor: ew-resize;
+}
+
+.rh-resizer {
+  position: relative;
+  flex: 0 0 15px;
+  background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
+  cursor: ns-resize;
+}
+
+.sidebar-resizer,
+.rh-resizer {
   touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.sidebar-resizer::after,
+.rh-resizer::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: var(--accent);
+  opacity: 0;
 }
 
 .sidebar-resizer::after {
-  content: "";
-  position: absolute;
   inset: 0 auto 0 4px;
   width: 2px;
-  background: transparent;
-  transition: background-color 120ms var(--ease);
 }
 
-.sidebar-resizer:hover::after,
-.sidebar-resizer:focus-visible::after,
-:root[data-resizing] .sidebar-resizer::after {
-  background: var(--accent);
+.rh-resizer::after {
+  inset: 6px 0;
+  border-radius: 2px;
 }
 
-.sidebar-resizer:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: -2px;
+@media (hover: hover) {
+  :root:not([data-resizing]) :is(.sidebar-resizer, .rh-resizer):hover::after {
+    opacity: 1;
+    transition: opacity 80ms var(--ease) 80ms;
+  }
+}
+
+:is(.sidebar-resizer, .rh-resizer):focus-visible::after,
+:root[data-resizing="width"] .sidebar-resizer::after,
+:root[data-resizing="height"] .rh-resizer::after {
+  opacity: 1;
 }
 
 :root[data-resizing] {
-  cursor: col-resize;
+  cursor: ew-resize;
   user-select: none;
+}
+
+:root[data-resizing="height"] {
+  cursor: ns-resize;
+}
+
+:root[data-resizing] * {
+  cursor: inherit !important;
 }
 
 :root[data-resizing] .shell {
@@ -726,11 +759,16 @@ body::before {
   display: inline;
 }
 
+.sidebar-nav,
+.reading-history #reading-list {
+  transition-property: none;
+}
+
 .sidebar-nav {
   display: flex;
   flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
+  flex: 1 0 0;
+  min-height: min(6rem, 18dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 0 0.1rem;
@@ -740,12 +778,15 @@ body::before {
 }
 
 .reading-history {
-  flex: none;
-  margin-top: 0.5rem;
-  padding-top: 0.25rem;
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   color: var(--fg-muted);
   font-size: 0.8125rem;
+}
+
+.rh-head {
+  flex: none;
 }
 
 .rh-head,
@@ -803,14 +844,19 @@ body::before {
   rotate: -90deg;
 }
 
-.reading-history ol {
-  max-height: min(28dvh, 10rem);
-  margin: 0;
-  padding: 0;
+.reading-history #reading-list {
+  height: var(--rh-height, auto);
+  max-height: var(--rh-height, min(28dvh, 10rem));
+  min-height: 2rem;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
+}
+
+.reading-history ol {
+  margin: 0;
+  padding: 0;
 }
 
 .reading-history p {

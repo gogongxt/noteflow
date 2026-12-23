@@ -57,7 +57,9 @@ export function countNotes(items: SidebarItem[]): number {
 function readingHistory({ t, site }: SiteCtx): string {
   const title = esc(t.recentlyRead);
   const clear = esc(t.clearReadingHistory);
+  const resize = esc(t.resizeReadingHistory);
   return `<nav class="reading-history" data-base="${esc(siteUrl(site, '/'))}" aria-label="${title}" hidden>
+<div class="rh-resizer" role="separator" aria-orientation="horizontal" aria-controls="reading-list" aria-label="${resize}" tabindex="0"></div>
 <div class="rh-head">
 <button class="rh-toggle" type="button" aria-expanded="true" aria-controls="reading-list">
 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 4v5h5M3.5 9a9 9 0 1 1 0 6M12 7.5V12l3 2"/></svg>

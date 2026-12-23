@@ -62,7 +62,7 @@
 
   --measure: 46rem;
   --sidebar-w-min: 17rem;
-  --sidebar-w: var(--sidebar-w-min);
+  --sidebar-w: clamp(var(--sidebar-w-min), var(--sidebar-preferred, var(--sidebar-w-min)), 50vw);
   --toc-w: 15rem;
   --toc-gap: 3.25rem;
   --toc-fg: color-mix(in srgb, var(--fg) 32%, var(--fg-muted));

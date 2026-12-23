@@ -49,13 +49,121 @@ export function initSidebarCollapse(): void {
   sync();
 }
 
+interface Splitter {
+  size: () => number;
+  min: () => number;
+  max: () => number;
+  apply: (px: number) => void;
+  key: string;
+  collapse?: () => void;
+  reset?: () => void;
+}
+
+function bindSplitter(handle: HTMLElement, { size, min, max, apply, key, collapse, reset }: Splitter): void {
+  const height = handle.getAttribute("aria-orientation") === "horizontal";
+  // The history pane grows upwards; the sidebar grows to the right.
+  const position = (e: PointerEvent) => height ? -e.clientY : e.clientX;
+  const set = (px: number): number => {
+    const minimum = min();
+    // Separate snap points keep small pointer movements from toggling the pane repeatedly.
+    if (collapse && px < minimum * (size() === 0 ? 0.75 : 0.25)) {
+      collapse();
+      return 0;
+    }
+    const value = Math.round(Math.min(max(), Math.max(minimum, px)));
+    apply(value);
+    return value;
+  };
+  const commit = (value: number): void => {
+    if (value > 0) writeStore(localStorage, key, String(value));
+  };
+  const sync = (): void => {
+    if (!handle.getClientRects().length) return;
+    handle.setAttribute("aria-valuemin", String(collapse ? 0 : Math.round(min())));
+    handle.setAttribute("aria-valuemax", String(Math.round(max())));
+    handle.setAttribute("aria-valuenow", String(Math.round(size())));
+  };
+  const observer = new ResizeObserver(sync);
+  observer.observe(handle.parentElement!);
+  window.addEventListener("resize", sync);
+
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !e.isPrimary || root.hasAttribute("data-resizing")) return;
+    e.preventDefault();
+    handle.setPointerCapture(e.pointerId);
+    root.dataset.resizing = height ? "height" : "width";
+    const start = position(e);
+    const initial = size();
+    let target: number | undefined;
+    const move = (ev: PointerEvent): void => {
+      if (ev.pointerId !== e.pointerId) return;
+      const delta = position(ev) - start;
+      if (delta || target !== undefined) target = set(initial + delta);
+    };
+    const end = (ev: PointerEvent): void => {
+      if (ev.pointerId !== e.pointerId) return;
+      delete root.dataset.resizing;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("lostpointercapture", end);
+      if (target !== undefined) commit(target);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", end);
+  });
+
+  handle.addEventListener("keydown", (e) => {
+    const step = e.shiftKey ? 48 : 16;
+    const current = size();
+    let target: number;
+    if (e.key === (height ? "ArrowUp" : "ArrowRight")) target = Math.max(min(), current + step);
+    else if (e.key === (height ? "ArrowDown" : "ArrowLeft")) target = current <= min() ? 0 : current - step;
+    else if (e.key === "Home") target = 0;
+    else if (e.key === "End") target = max();
+    else return;
+    e.preventDefault();
+    commit(set(target));
+  });
+
+  handle.addEventListener("dblclick", () => {
+    if (reset) {
+      reset();
+      writeStore(localStorage, key, "");
+    } else commit(set(min()));
+  });
+}
+
+export function initReadingResize(handle: HTMLElement, body: HTMLElement, key: string, expand: (open: boolean) => void): void {
+  const nav = document.querySelector<HTMLElement>("#sidebar .sidebar-nav")!;
+  const size = () => body.getBoundingClientRect().height;
+  const restore = (): void => {
+    const saved = Number(readStore(localStorage, key));
+    body.style.setProperty("--rh-height", Number.isFinite(saved) && saved > 0 ? `${saved}px` : "");
+  };
+  const resize = (px?: number): void => {
+    if (body.hidden) expand(true);
+    body.style.setProperty("--rh-height", px === undefined ? "" : `${px}px`);
+  };
+  restore();
+  bindSplitter(handle, {
+    size,
+    min: () => parseFloat(getComputedStyle(body).minHeight),
+    max: () => size() + nav.getBoundingClientRect().height - parseFloat(getComputedStyle(nav).minHeight),
+    apply: resize,
+    collapse: () => {
+      if (body.hidden) return;
+      expand(false);
+      restore();
+    },
+    reset: resize,
+    key,
+  });
+}
+
 export function initSidebarResize(): void {
   const handle = document.querySelector<HTMLElement>("[data-sidebar-resizer]");
   const sidebar = document.getElementById("sidebar");
   if (!handle || !sidebar) return;
 
-  const KEY = "sidebar-w";
-  const mqWide = window.matchMedia(mqSidebarDock);
   // Custom properties resolve to tokens ("17rem"); parse rem against root size.
   const toPx = (raw: string): number => {
     const v = parseFloat(raw);
@@ -63,76 +171,11 @@ export function initSidebarResize(): void {
     const rootPx = parseFloat(getComputedStyle(root).fontSize) || 16;
     return /rem\b/.test(raw.trim()) ? v * rootPx : v;
   };
-  const width = (): number => sidebar.getBoundingClientRect().width;
-  const min = (): number => toPx(getComputedStyle(root).getPropertyValue("--sidebar-w-min"));
-  const max = (): number => Math.max(min(), Math.min(window.innerWidth * 0.5, window.innerWidth - 480));
-
-  const set = (px: number): number => {
-    const clamped = Math.round(Math.min(max(), Math.max(min(), px)));
-    root.style.setProperty("--sidebar-w", clamped + "px");
-    return clamped;
-  };
-
-  const commit = (): void => writeStore(localStorage, KEY, String(Math.round(width())));
-
-  handle.addEventListener("pointerdown", (e) => {
-    if (!mqWide.matches || e.button !== 0) return;
-    e.preventDefault();
-    handle.setPointerCapture(e.pointerId);
-    root.dataset.resizing = "";
-    const startX = e.clientX;
-    const startW = width();
-
-    const move = (ev: PointerEvent): void => {
-      set(startW + ev.clientX - startX);
-    };
-    const end = (): void => {
-      delete root.dataset.resizing;
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", end);
-      handle.removeEventListener("pointercancel", end);
-      commit();
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", end);
-    handle.addEventListener("pointercancel", end);
-  });
-
-  handle.addEventListener("keydown", (e) => {
-    const step = e.shiftKey ? 48 : 16;
-    switch (e.key) {
-      case "ArrowLeft":
-        set(width() - step);
-        break;
-      case "ArrowRight":
-        set(width() + step);
-        break;
-      case "Home":
-        set(min());
-        break;
-      case "End":
-        set(max());
-        break;
-      default:
-        return;
-    }
-    e.preventDefault();
-    commit();
-  });
-
-  handle.addEventListener("dblclick", () => {
-    set(min());
-    commit();
-  });
-
-  let raf = 0;
-  window.addEventListener("resize", () => {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      if (width() > max()) set(max());
-    });
-  });
+  const width = () => sidebar.getBoundingClientRect().width;
+  const min = () => toPx(getComputedStyle(root).getPropertyValue("--sidebar-w-min"));
+  const max = () => Math.max(min(), window.innerWidth / 2);
+  const apply = (px: number) => root.style.setProperty("--sidebar-preferred", `${px}px`);
+  bindSplitter(handle, { size: width, min, max, apply, key: "sidebar-w" });
 }
 
 export function initSidebarScroll(): void {
