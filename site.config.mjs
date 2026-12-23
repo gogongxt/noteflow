@@ -15,9 +15,8 @@ export default {
   lang: 'en',
   description: 'Personal knowledge base and blog',
 
-  // Content: a separate private repository in real use (gitignored). The
-  // build falls back to docs/ (this project's own documentation) when the
-  // configured directory is absent.
+  // With the default notes/ absent, start.sh uses docs/ as a demo. Explicit
+  // profiles and custom content directories never fall back.
   contentDir: 'notes',
   outDir: 'dist',
   themeDir: 'themes/default',

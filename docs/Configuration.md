@@ -142,8 +142,10 @@ content-quality checks and writes nothing.
 
 Useful build options include `--public-only`, `--no-mermaid`,
 `--strict-mermaid`, `--no-render-cache`, and `--no-link-fetch`. `serve` accepts
-`--host`, `--root`, `--private-root`, and the production-only `--sync` mirror
-mode. The default preview is loopback-only on port 7060.
+`--root`, `--private-root`, and the production-only `--sync` mirror mode.
+Both `serve` and `watch` accept `--host` and `--port` (default: `127.0.0.1:7060`).
+If that port is busy, the listener is left running. Pick another port with
+`./start.sh watch --port 7061` or `./start.sh serve 7061`.
 
 # Environment variables
 

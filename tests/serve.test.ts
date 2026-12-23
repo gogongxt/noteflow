@@ -14,23 +14,12 @@ import { configFeed, hashFeed } from '../src/serve/live.ts';
 import { securityHeaders } from '../src/core/headers.ts';
 import { EMBED_ALLOW } from '../src/render/embeds.ts';
 import { loadConfig, type AppConfig } from '../src/core/config.ts';
-import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
+import { cleanupTmpDirs, freePort, tmpDir, writeFile } from './helpers.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const SCRIPT = 'sha256-Xe2bWRTrapNn7TEBWMFF7YYIGoZhrxmfjX8SRQgn4LU=';
 const HASHES = { script: [SCRIPT], style: [] };
 test.after(cleanupTmpDirs);
-
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  return new Promise((resolve, reject) => {
-    probe.on('error', reject);
-    probe.listen(0, () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 let clock = Date.now();
 /** Rewrite a file with an mtime no earlier rewrite used: two writes can land

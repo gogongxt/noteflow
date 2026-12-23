@@ -2,8 +2,8 @@ import { test, suite, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn } from 'node:child_process';
-import { cleanupTmpDirs, readOut, tmpDir, PNG, writeFile } from './helpers.ts';
+import { spawn } from 'node:child_process';
+import { cleanupTmpDirs, pandocServersOn, readOut, tmpDir, PNG, writeFile } from './helpers.ts';
 import { computeAbbrlink } from '../src/content/abbrlink.ts';
 import { CSS_LAYERS, themeCss } from '../src/build/static-assets.ts';
 
@@ -925,9 +925,7 @@ suite('build variants', { concurrency: 6 }, () => {
       '---\ntitle: Card\npublic: true\nabbrlink: "c0ffee01"\n---\n\n[某站](https://unreachable.example.org/x){.link-preview}\n',
     );
     const out = tmpDir('check-offline-out-');
-    // No --no-link-fetch and no cache: without the fix this build would try the
-    // network during --check, whose output must not depend on network state.
-    const r = await runBuild(['--check', '--out', out, '--content', copy, '--link-cache', tmpDir('check-offline-cache-')], {
+    const r = await runBuild(['--check', '--link-fetch', '--refresh-links', '--out', out, '--content', copy, '--link-cache', tmpDir('check-offline-cache-')], {
       content: copy,
       out,
     });
@@ -1339,15 +1337,8 @@ test('no pandoc server is left running after the build', async () => {
   // pandoc servers of their own.
   const port = /server ready \(:(\d+)\)/.exec(r.stdout + r.stderr)?.[1];
   assert.ok(port, `the build did not name its server's port:\n${r.stdout}${r.stderr}`);
-  let left = '';
-  try {
-    left = execFileSync('pgrep', ['-af', `^pandoc server --port ${port}$`], { encoding: 'utf8' }).trim();
-  } catch {
-    left = ''; // pgrep exits 1 when nothing matches, which is what we want
-  }
-  assert.equal(left, '', `leftover process: ${left}`);
+  assert.equal(await pandocServersOn(Number(port)), '');
 });
-
 
 function listFiles(dir: string): string[] {
   const out: string[] = [];

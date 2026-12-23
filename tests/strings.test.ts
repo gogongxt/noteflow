@@ -2,20 +2,16 @@
 import { test, suite, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
-import type { Browser, Page } from 'playwright-core';
+import { spawn } from 'node:child_process';
+import type { Browser } from 'playwright-core';
 import { cleanupTmpDirs, tmpDir } from './helpers.ts';
 import { fill, strings, uiStringsScript } from '../src/site/strings.ts';
-import { findChromiumExecutable } from '../src/render/mermaid.ts';
+import { launchBrowser, NO_CHROMIUM, openTab, REPO, serveSite, violations, type ServedSite } from './browser.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..');
 const NOTES = path.join(REPO, 'tests/fixtures/content');
 
 after(() => cleanupTmpDirs());
-
-const CHROMIUM = process.env.MERMAID_CHROMIUM || findChromiumExecutable();
 
 interface BuildResult {
   status: number;
@@ -52,30 +48,6 @@ function profile(lang: string, dir: string): string {
       ` postPattern: '/posts/{abbrlink}', pageSize: { home: 5, feed: 5 } };\n`,
   );
   return file;
-}
-
-function runServe(args: string[]): ChildProcess {
-  return spawn(process.execPath, args, { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] });
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
-  });
-}
-
-function exited(p: ChildProcess): Promise<{ code: number | null; output: string }> {
-  return new Promise((resolve) => {
-    let output = '';
-    p.stdout?.on('data', (d: Buffer) => (output += d));
-    p.stderr?.on('data', (d: Buffer) => (output += d));
-    p.on('close', (code) => resolve({ code, output }));
-  });
 }
 
 function listHtml(dir: string): string[] {
@@ -190,54 +162,23 @@ test('lang builds: zh-CN shows the Chinese chrome, note text untouched; en stays
 // The inert JSON block must not trip the CSP: `script-src` carries no hash for
 // it, and a browser only allows it because the type is not executable. Proven
 // under the real preview server's headers, not just the HTML.
-suite('the ui-strings block under the preview CSP', { skip: CHROMIUM ? false : 'Chromium is not installed' }, () => {
+suite('the ui-strings block under the preview CSP', { skip: NO_CHROMIUM }, () => {
   let browser: Browser;
-  let preview: ChildProcess;
-  let base: string;
-  let out: string;
+  let site: ServedSite;
 
   before(async () => {
-    const dir = tmpDir('nf-strings-browser-');
-    out = path.join(dir, 'out');
-    const built = await runBuild(profile('zh-CN', dir), out);
-    assert.equal(built.status, 0, built.stdout + built.stderr);
-    const port = await freePort();
-    base = `http://localhost:${port}`;
-    preview = runServe(['src/cli/serve.ts', '--config', profile('zh-CN', dir), '--root', out, '--port', String(port)]);
-    for (let tries = 0; ; tries++) {
-      try {
-        if ((await fetch(base)).ok) break;
-      } catch {
-        /* not listening yet */
-      }
-      if (tries === 50) throw new Error(`the preview server did not come up:\n${(await exited(preview)).output}`);
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    browser = await (await import('playwright-core')).chromium.launch({ executablePath: CHROMIUM ?? undefined });
+    site = await serveSite(NOTES, profile('zh-CN', tmpDir('nf-strings-browser-')));
+    browser = await launchBrowser();
   });
 
   after(async () => {
     await browser?.close();
-    preview?.kill();
-    cleanupTmpDirs();
+    site?.stop();
   });
 
-  async function open(): Promise<{ page: Page; errors: string[] }> {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    const errors: string[] = [];
-    await page.addInitScript(() => {
-      const w = window as unknown as { __violations: string[] };
-      w.__violations = [];
-      document.addEventListener('securitypolicyviolation', (e) => w.__violations.push(`${e.violatedDirective} ${e.blockedURI}`.trim()));
-    });
-    page.on('pageerror', (err) => errors.push(String(err)));
-    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-    return { page, errors };
-  }
-
   test('the inert JSON block loads with no CSP violation, and the client reads it', async () => {
-    const { page, errors } = await open();
-    await page.goto(base + '/', { waitUntil: 'load' });
+    const { page, errors } = await openTab(browser);
+    await page.goto(site.base + '/', { waitUntil: 'load' });
     await page.waitForTimeout(200);
     const got = await page.evaluate(() => ({
       present: !!document.getElementById('ui-strings'),
@@ -249,7 +190,7 @@ suite('the ui-strings block under the preview CSP', { skip: CHROMIUM ? false : '
     assert.equal(got.type, 'application/json');
     assert.equal(got.search, '搜索', 'the search trigger follows the table');
     assert.equal(got.htmlLang, 'zh-CN', '<html lang> stays the site setting');
-    assert.deepEqual(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations), [], 'no securitypolicyviolation');
+    assert.deepEqual(await violations(page), [], 'no securitypolicyviolation');
     assert.deepEqual(errors, []);
 
     // The client module parsed the block (not just the server-rendered text).
@@ -262,19 +203,19 @@ suite('the ui-strings block under the preview CSP', { skip: CHROMIUM ? false : '
     }));
     assert.equal(dialog.aria, '搜索笔记', 'the dialog title comes from the parsed table');
     assert.equal(dialog.placeholder, '搜索笔记…（# 仅搜标签）');
-    assert.deepEqual(await page.evaluate(() => (window as unknown as { __violations: string[] }).__violations), [], 'still no violation after the dialog opens');
+    assert.deepEqual(await violations(page), [], 'still no violation after the dialog opens');
     await page.close();
   });
 
   test('with the block removed, the client falls back to the baked-in English table', async () => {
-    const { page, errors } = await open();
+    const { page, errors } = await openTab(browser);
     // Intercept the document: strip the inert block before the parser runs.
     await page.route('**/posts/**', async (route) => {
       const res = await route.fetch();
       const body = (await res.text()).replace(/<script type="application\/json" id="ui-strings">[\s\S]*?<\/script>\n?/, '');
       await route.fulfill({ response: res, body });
     });
-    await page.goto(base + '/posts/d1b06489/', { waitUntil: 'load' });
+    await page.goto(site.base + '/posts/d1b06489/', { waitUntil: 'load' });
     await page.waitForTimeout(200);
     const got = await page.evaluate(() => ({
       present: !!document.getElementById('ui-strings'),

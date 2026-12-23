@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import net from 'node:net';
 import http from 'node:http';
-import { cleanupTmpDirs, tmpDir } from './helpers.ts';
+import { cleanupTmpDirs, freePort, pandocServersOn, tmpDir } from './helpers.ts';
 import { PandocServer } from '../src/render/pandoc.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
@@ -100,14 +100,14 @@ function site(): Site {
     post: path.join(out, 'posts', 'a1b2c3d4', 'index.html'),
     index: path.join(out, 'index.html'),
     profileText: (siteName: string): string =>
-      `export default { url: 'https://e.com', siteName: '${siteName}', outDir: ${JSON.stringify(out)}, cacheDir: ${JSON.stringify(path.join(dir, 'cache'))}, manifestFile: ${JSON.stringify(path.join(dir, 'manifest.json'))} };\n`,
+      `export default { url: 'https://e.com', siteName: '${siteName}', outDir: ${JSON.stringify(path.join(dir, 'unused'))}, cacheDir: ${JSON.stringify(path.join(dir, 'cache'))}, manifestFile: ${JSON.stringify(path.join(dir, 'manifest.json'))} };\n`,
   };
   fs.writeFileSync(s.profile, s.profileText('WatchAlpha'));
   fs.writeFileSync(s.notePath, note('NoteBase'));
   return s;
 }
 
-const buildArgs = (s: Site): string[] => ['--config', s.profile, '--content', s.content, '--skip-mermaid', '--no-link-fetch', '--link-cache', path.join(s.dir, 'link-cache')];
+const buildArgs = (s: Site): string[] => ['--config', s.profile, '--content', s.content, '--out', s.out, '--skip-mermaid', '--no-link-fetch', '--link-cache', path.join(s.dir, 'link-cache')];
 
 /** One build, to completion, with `env` added to its environment. */
 function build(s: Site, env: Record<string, string> = {}): { status: number; output: string } {
@@ -116,6 +116,7 @@ function build(s: Site, env: Record<string, string> = {}): { status: number; out
 }
 
 interface Watcher {
+  port: number;
   pid: number;
   log(): string;
   running(): boolean;
@@ -123,12 +124,14 @@ interface Watcher {
   end(signal: NodeJS.Signals): Promise<void>;
 }
 
-function watch(s: Site): Watcher {
-  const child: ChildProcess = spawn(process.execPath, ['src/cli/watch.ts', ...buildArgs(s)], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] });
+async function watch(s: Site): Promise<Watcher> {
+  const port = await freePort();
+  const child: ChildProcess = spawn('bash', ['start.sh', 'watch', '--port', String(port), ...buildArgs(s)], { cwd: REPO, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout?.on('data', (d: Buffer) => (output += d));
   child.stderr?.on('data', (d: Buffer) => (output += d));
   return {
+    port,
     pid: child.pid!,
     log: () => output,
     running: () => child.exitCode === null && child.signalCode === null,
@@ -185,9 +188,14 @@ const readyLines = (log: string): string[] => [...log.matchAll(/server ready \(:
 
 test('atomic save, in-place edit and config replacement each rebuild; one pandoc server serves every rebuild and goes with the watcher', async () => {
   const s = site();
-  const w = watch(s);
+  const w = await watch(s);
   try {
     await nextBuild(w.log, 0, s.index, 'WatchAlpha', INITIAL_MS);
+    const response = await fetch(`http://127.0.0.1:${w.port}/`);
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.match(html, /WatchAlpha/);
+    assert.match(html, /__reload\.js/);
     await quiet(w.log);
     const first = LINUX ? sharedPandoc(w) : undefined;
     if (LINUX) assert.ok(first, `no shared pandoc server under the watcher:\n${w.log()}`);
@@ -220,7 +228,7 @@ test('atomic save, in-place edit and config replacement each rebuild; one pandoc
 
 test('a watcher killed with SIGKILL takes its pandoc server along', { skip: !LINUX }, async () => {
   const s = site();
-  const w = watch(s);
+  const w = await watch(s);
   try {
     await nextBuild(w.log, 0, s.index, 'WatchAlpha', INITIAL_MS);
     const shared = sharedPandoc(w);
@@ -237,7 +245,7 @@ const STABLE_MS = 5600;
 
 test('a shared server that dies is replaced: one that had been up a while by a rebuild at once, a new one by the next save', { skip: !LINUX }, async () => {
   const s = site();
-  const w = watch(s);
+  const w = await watch(s);
   const noteIs = async (title: string): Promise<void> => {
     const baseline = rebuilds(w.log());
     fs.writeFileSync(s.notePath, note(title));
@@ -324,30 +332,12 @@ test('a build uses the server the environment lends when it answers, and starts 
     await own.waitExit();
   }
 
-  const closed = await new Promise<number>((resolve) => {
-    const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address() as net.AddressInfo;
-      srv.close(() => resolve(port));
-    });
-  });
+  const closed = await freePort();
   const fallback = build(s, { NOTEFLOW_PANDOC_PORT: String(closed) });
   assert.equal(fallback.status, 0, fallback.output);
   const [line] = readyLines(fallback.output);
   assert.ok(line && !line.includes("watcher's"), `a port nothing answers was lent:\n${fallback.output}`);
   const started = Number(/:(\d+)\)/.exec(line)?.[1]);
   assert.notEqual(started, closed);
-  assert.deepEqual(await pandocServersOn(started), [], 'the build left the server it started');
+  assert.equal(await pandocServersOn(started), '', 'the build left the server it started');
 });
-
-/** The `pandoc server` processes listening on `port`; none elsewhere than on Linux. */
-async function pandocServersOn(port: number): Promise<string[]> {
-  if (!LINUX) return [];
-  // The server is stopped as the build exits; give it a moment.
-  for (let i = 0; i < 40; i++) {
-    const found = spawnSync('pgrep', ['-af', `^pandoc server --port ${port}$`], { encoding: 'utf8' }).stdout.trim();
-    if (!found) return [];
-    await sleep(50);
-  }
-  return [spawnSync('pgrep', ['-af', `^pandoc server --port ${port}$`], { encoding: 'utf8' }).stdout.trim()];
-}

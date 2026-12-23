@@ -1,11 +1,10 @@
 import QRCode from 'qrcode';
 import { generateTotpSecret, hashPassword, otpauthUri, verifyPassword } from '../core/auth.ts';
-import { BuildError, fatal, parseArgs } from '../core/util.ts';
+import { BuildError, fatal } from '../core/util.ts';
 import { readPassword, setupAuth } from './auth-setup.ts';
-import { maybeHelp } from './help.ts';
+import { cliArgs } from './help.ts';
 
-maybeHelp('auth');
-const args = parseArgs(process.argv.slice(2));
+const args = cliArgs('auth');
 const sub = args._[0];
 
 async function main(): Promise<void> {

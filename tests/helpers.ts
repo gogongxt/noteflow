@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+export { freePort } from '../src/core/util.ts';
 
 /** Directories tmpDir() created; removed by cleanupTmpDirs() in `after`. */
 const created: string[] = [];
@@ -13,6 +15,18 @@ export function tmpDir(prefix = 'blog-test-'): string {
 
 export function cleanupTmpDirs(): void {
   for (const dir of created) fs.rmSync(dir, { recursive: true, force: true });
+}
+
+export async function pandocServersOn(port: number): Promise<string> {
+  if (process.platform !== 'linux') return '';
+  for (let i = 0; ; i++) {
+    const found = spawnSync('pgrep', ['-af', `(^|/)pandoc server --port ${port}( |$)`], { encoding: 'utf8' });
+    if (found.error) throw found.error;
+    if (found.status === 1) return '';
+    if (found.status !== 0) throw new Error(found.stderr);
+    if (i === 40) return found.stdout.trim();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 export function writeFile(root: string, rel: string, content: string | Buffer): string {

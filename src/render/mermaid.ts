@@ -238,6 +238,7 @@ export interface RenderedDiagram {
 }
 
 type Rendered = Omit<RenderedDiagram, 'key'>;
+export type DiagramCache = Map<string, Rendered>;
 type InPageResult = Rendered & { error?: string };
 
 function copyButton(t: UiStrings = strings('en')): string {
@@ -413,6 +414,7 @@ export class PlaywrightMermaidRenderer {
   private launchError: string | null = null;
   private fontServer: http.Server | null = null;
   private readonly cacheDir: string;
+  private readonly memoryCache?: DiagramCache;
   private readonly fontsDir: string;
   private readonly mermaidPath: string;
   private readonly executablePath: string | null;
@@ -421,14 +423,16 @@ export class PlaywrightMermaidRenderer {
   private readonly pageColors: typeof PAGE_COLORS;
   readonly fontStack: string;
 
-  constructor({ cacheDir, themeDir, mermaidPath, executablePath = null, mermaid = {} }: {
+  constructor({ cacheDir, memoryCache, themeDir, mermaidPath, executablePath = null, mermaid = {} }: {
     cacheDir: string;
+    memoryCache?: DiagramCache;
     themeDir: string;
     mermaidPath: string;
     executablePath?: string | null;
     mermaid?: MermaidConfig;
   }) {
     this.cacheDir = cacheDir;
+    this.memoryCache = memoryCache;
     this.fontsDir = path.resolve(themeDir, 'fonts');
     this.mermaidPath = mermaidPath;
     this.executablePath = executablePath ?? process.env.MERMAID_CHROMIUM ?? null;
@@ -443,6 +447,8 @@ export class PlaywrightMermaidRenderer {
   }
 
   private readCache(hash: string): Rendered | null {
+    const cached = this.memoryCache?.get(hash);
+    if (cached) return cached;
     try {
       const e = JSON.parse(fs.readFileSync(this.cacheFile(hash), 'utf8')) as Rendered;
       const ok =
@@ -458,6 +464,10 @@ export class PlaywrightMermaidRenderer {
   }
 
   private writeCache(hash: string, entry: Rendered): void {
+    if (this.memoryCache) {
+      this.memoryCache.set(hash, entry);
+      return;
+    }
     fs.mkdirSync(this.cacheDir, { recursive: true });
     const dest = this.cacheFile(hash);
     fs.writeFileSync(dest + '.tmp', JSON.stringify(entry));
@@ -1052,6 +1062,7 @@ export async function prepareMermaid(opts: {
   themeDir: string;
   mermaidBin: string;
   noMermaid: boolean;
+  memoryCache?: DiagramCache;
   root: string;
   cacheDir: string;
   mermaid?: MermaidConfig;
@@ -1078,7 +1089,7 @@ export async function prepareMermaid(opts: {
   const renderer =
     noMermaid || !blocks.length
       ? null
-      : new PlaywrightMermaidRenderer({ cacheDir: path.resolve(root, cacheDir, CACHE_DIRS.mermaid), themeDir, mermaidPath: mermaidBin, mermaid });
+      : new PlaywrightMermaidRenderer({ cacheDir: path.resolve(root, cacheDir, CACHE_DIRS.mermaid), memoryCache: opts.memoryCache, themeDir, mermaidPath: mermaidBin, mermaid });
 
   let rendered: Map<string, RenderedDiagram> = empty();
   if (renderer) {

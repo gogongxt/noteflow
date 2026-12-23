@@ -306,8 +306,11 @@ test("mermaid: the lifted diagrams paint like mermaid's own render and the text 
   const lifted: Lifted[] = [];
   for (const theme of themes) {
     const mermaid: MermaidConfig = { theme };
+    const cacheDir = tmpDir('noteflow-mermaid-');
+    const memoryCache = theme === themes[0] ? new Map() : undefined;
     const renderer = new PlaywrightMermaidRenderer({
-      cacheDir: tmpDir('noteflow-mermaid-'),
+      cacheDir,
+      memoryCache,
       themeDir: THEME_DIR,
       mermaidPath: MERMAID,
       executablePath: exe,
@@ -316,6 +319,8 @@ test("mermaid: the lifted diagrams paint like mermaid's own render and the text 
     try {
       const hashFor = (b: (typeof blocks)[number]): string => diagramHash(b, version, renderer.fontStack, mermaid);
       const rendered = await renderer.render(blocks, hashFor);
+      assert.equal(fs.readdirSync(cacheDir).length > 0, !memoryCache);
+      if (memoryCache) assert.ok(memoryCache.size > 0);
       // Boxes are sized from text measured in the prerender page: it has to
       // measure in the font the text then ships in.
       if (theme === themes[0]) {

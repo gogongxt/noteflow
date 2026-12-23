@@ -1,9 +1,8 @@
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { ChildProcess } from 'node:child_process';
-import net from 'node:net';
 import path from 'node:path';
-import { BuildError } from '../core/util.ts';
+import { BuildError, freePort } from '../core/util.ts';
 
 // Markdown dialect contract: a new extension also needs a sanitize.ts
 // whitelist entry and a test (see AGENTS.md). `[[abbrlink]]` is not a pandoc
@@ -41,19 +40,6 @@ const TO = 'html5';
 interface PostResult {
   status: number;
   text: string;
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      const port = typeof addr === 'object' && addr ? addr.port : 0;
-      srv.close(() => resolve(port));
-    });
-  });
 }
 
 interface PandocInfo {
@@ -109,7 +95,7 @@ export class PandocServer {
   private serverExited: (code: number | null) => void = () => {};
   private cleanupHooked = false;
 
-  constructor({ bin = process.env.PANDOC_BIN || 'pandoc', timeoutMs = 30_000 }: { bin?: string; timeoutMs?: number } = {}) {
+  constructor({ bin = process.env.PANDOC || process.env.PANDOC_BIN || 'pandoc', timeoutMs = 30_000 }: { bin?: string; timeoutMs?: number } = {}) {
     this.bin = bin;
     this.timeoutMs = timeoutMs;
     this.exited = new Promise((resolve) => (this.serverExited = resolve));

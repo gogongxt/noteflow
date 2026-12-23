@@ -3,15 +3,14 @@
 // writes back); exit 1 on any finding.
 import path from 'node:path';
 import { ROOT } from '../core/config.ts';
-import { BuildError, log, nfc, parseArgs, runCli, toPosix, type CliArgs } from '../core/util.ts';
+import { BuildError, log, nfc, runCli, toPosix, type CliArgs } from '../core/util.ts';
 import { sourceRelOf, type Page, type PrivateItem } from '../core/types.ts';
-import { convertBuild, prepareBuild } from '../build/pipeline.ts';
-import { maybeHelp } from './help.ts';
+import { sitePaths } from './paths.ts';
+import { cliArgs } from './help.ts';
 
-maybeHelp('lint');
 runCli(async () => {
-  log.info = () => {}; // the report is the output
-  const report = await lintSite({ args: parseArgs(process.argv.slice(2)), root: ROOT });
+  log.info = () => {};
+  const report = await lintSite(cliArgs('lint'));
   process.stdout.write(report.text);
   process.exitCode = report.findings ? 1 : 0;
 });
@@ -20,8 +19,9 @@ type Entry = { path: string; private: boolean };
 const byPath = (a: Entry, b: Entry): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 const listed = (entries: Entry[]): string[] => entries.sort(byPath).map((e) => e.path + (e.private ? '  (private)' : ''));
 
-async function lintSite({ args, root }: { args: CliArgs; root: string }): Promise<{ text: string; findings: number }> {
-  const plan = await prepareBuild({ args, root, lint: true });
+async function lintSite(args: CliArgs): Promise<{ text: string; findings: number }> {
+  const { convertBuild, prepareBuild } = await import('../build/pipeline.ts');
+  const plan = prepareBuild({ args, root: ROOT, paths: await sitePaths(args), lint: true });
   // Like --check: the render cache is read and never written; diagrams are not
   // rendered, since no link depends on them. Strict: an unresolved reference
   // is a finding, never a marked-but-published page.

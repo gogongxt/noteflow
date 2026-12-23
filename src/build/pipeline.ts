@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { siteHostOf, basePathOf, sitePaths, ROOT, type SiteConfig, siteUrlOf, assertSeparateOutputs } from '../core/config.ts';
+import { siteHostOf, basePathOf, ROOT, type SitePaths, type AppConfig, siteUrlOf, assertSeparateOutputs } from '../core/config.ts';
 import { BuildError, boolArg, esc, log, nfc, toPosix, type CliArgs } from '../core/util.ts';
 import { assertReserved, scanTree } from '../content/scan.ts';
 import { buildCsp, CSP_META_TAG } from '../core/csp.ts';
@@ -29,9 +29,8 @@ import { redirectsJson, renderRedirectPage, resolveRedirects } from '../site/red
 import { buildStaticAssets } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
 import { cspHash, hashContent, writeAtomic, writeDiff, writeMissing } from './outputs.ts';
-import { prepareMermaid, type MermaidState } from '../render/mermaid.ts';
+import { prepareMermaid, type DiagramCache, type MermaidState } from '../render/mermaid.ts';
 import type { Page, PrivateItem, SidebarItem, TreeNode } from '../core/types.ts';
-import type { AppConfig } from '../core/config.ts';
 import type { UiStrings } from '../site/strings.ts';
 
 const CONCURRENCY = 8;
@@ -42,20 +41,18 @@ export interface SitePlan {
   args: CliArgs;
   root: string;
   cfg: AppConfig;
-  content: string;
   dist: string;
   manifestFile: string;
   /** True for the private-enabled tree (public + private pages); false for
    *  the public tree the static deployment ships. */
   includePrivate: boolean;
-  authEnabled?: boolean;
+  authEnabled: boolean;
   themeDir: string;
   /** A build writes abbrlinks back and fills the render cache; --check and lint do not. */
   fix: boolean;
   allowPrivateAssets: boolean;
   noMermaid: boolean;
   mermaidBin: string;
-  site: SiteConfig;
   siteHost: string;
   basePath: string;
   buildTime: Date;
@@ -79,32 +76,35 @@ export interface SitePlan {
 /** Stage one: the config, the tree, and every page's identity — href and title.
  *  `includePrivate` resolves the private-enabled tree: every page, private or
  *  not, as a first-class page of the site. */
-export async function prepareBuild({ args, root, lint = false, includePrivate = false, buildTime: givenTime }: { args: CliArgs; root: string; lint?: boolean; includePrivate?: boolean; buildTime?: Date }): Promise<SitePlan> {
-  const paths = await sitePaths(args, root);
-  const { cfg: fullCfg, content, dist, manifestFile, themeDir } = paths;
-  const fix = !lint && args.check !== true; // --fix by default; --check and lint are read-only
+export function prepareBuild({ args, root, paths, lint = false, includePrivate = false, buildTime = buildTimeOf(args) }: {
+  args: CliArgs;
+  root: string;
+  paths: SitePaths;
+  lint?: boolean;
+  includePrivate?: boolean;
+  buildTime?: Date;
+}): SitePlan {
+  const { content, themeDir } = paths;
+  const dist = includePrivate ? paths.privateDist : paths.dist;
+  const manifestFile = includePrivate ? paths.privateManifestFile : paths.manifestFile;
+  const fix = !lint && args.check !== true;
   const allowPrivateAssets = args['allow-private-assets'] === true;
   const noMermaid = args.mermaid === false || args['skip-mermaid'] === true;
   const mermaidBin = path.join(root, 'node_modules/mermaid/dist/mermaid.min.js');
   // Secrets (auth hashes, sync tokens) never travel into templates, output,
   // or the audit context the derived cache stores.
-  const { auth: _auth, sync: _sync, ...publicCfg } = fullCfg;
-  const cfg = publicCfg as AppConfig;
-  const site: SiteConfig = { ...cfg };
-  // Links to any other host open a new tab; loadConfig validated the URL.
-  const siteHost = siteHostOf(site.url);
-  const basePath = basePathOf(site.url);
-  const buildTime = givenTime ?? buildTimeOf(args);
-  // The interface's own text: the site.lang table reaches every template and
-  // the client (as a JSON block); content never goes through it.
-  const t = strings(site.lang || 'en');
+  const { auth: _auth, sync: _sync, ...cfg } = paths.cfg;
+  const siteHost = siteHostOf(cfg.url);
+  const basePath = basePathOf(cfg.url);
+  const t = strings(cfg.lang || 'en');
 
-  if (!fs.existsSync(content)) throw new BuildError(`Content directory not found: ${content}`);
-  // Only a build owns the output directory; lint writes nothing.
-  if (!lint) assertOwnedDir('outDir', dist, { content, themeDir });
-  assertOwnedDir('cacheDir', path.resolve(root, cfg.cacheDir), { content, themeDir });
-  if (!lint && args['private-pass'] !== true) assertSeparateOutputs(paths);
-  if (!lint) assertPreviousOutput(dist);
+  if (!fs.statSync(content, { throwIfNoEntry: false })?.isDirectory()) throw new BuildError(`Content directory not found: ${content}`);
+  if (!lint) {
+    assertOwnedDir('outDir', dist, { content, themeDir });
+    if (!includePrivate) assertSeparateOutputs(paths);
+    assertPreviousOutput(dist);
+  }
+  assertOwnedDir('cacheDir', paths.cache, { content, themeDir });
   const loc = new Intl.Collator('zh-CN').resolvedOptions().locale;
   if (loc !== 'zh-CN') throw new BuildError(`Node lacks full ICU (zh-CN locale unavailable, got ${loc})`);
 
@@ -124,29 +124,26 @@ export async function prepareBuild({ args, root, lint = false, includePrivate = 
   const assigned = assignAbbrlinks(treeRoot, pageByNode, fix, localDateOf(buildTime));
 
   const urlMap = new Map<string, string>();
-  for (const p of pages) {
-    p.href = postHref(site, p.abbrlink);
-    urlMap.set(p.relPath, p.href);
-  }
-  // In the public tree only public pages resolve (a private note never
-  // resolves); in the private-enabled tree every page is a page. Either way
-  // `assignAbbrlinks` refused a duplicate slug, so this map is one page per key.
   const byAbbrlink = new Map<string, Page>();
-  for (const p of pages) byAbbrlink.set(p.abbrlink, p);
-  // In the private-enabled tree nothing is fenced off: private pages and their
-  // attachments participate like any other. The public tree keeps the fence.
-  const privateRel = includePrivate ? new Set<string>() : new Set(privateItems.map((i) => i.relPath));
-  const privatePrefixes = new Set(privateItems.map((i) => i.relPath + '/'));
-  const isPrivatePage = includePrivate ? (_rel: string): boolean => false : (rel: string): boolean => privateRel.has(nfc(rel));
-  const inPrivateSubtree = includePrivate
-    ? (_rel: string): boolean => false
-    : (rel: string): boolean => {
-        const r = nfc(rel);
-        return privateRel.has(r) || [...privatePrefixes].some((pre) => r.startsWith(pre));
-      };
+  for (const p of pages) {
+    p.href = postHref(cfg, p.abbrlink);
+    urlMap.set(p.relPath, p.href);
+    byAbbrlink.set(p.abbrlink, p);
+  }
+  const privateRel = new Set(includePrivate ? [] : privateItems.map((i) => i.relPath));
+  const isPrivatePage = (rel: string): boolean => privateRel.size > 0 && privateRel.has(nfc(rel));
+  const inPrivateSubtree = (rel: string): boolean => {
+    if (!privateRel.size) return false;
+    const r = nfc(rel);
+    for (let end = r.length; end > 0; end = r.lastIndexOf('/', end - 1)) {
+      if (privateRel.has(r.slice(0, end))) return true;
+    }
+    return false;
+  };
   return {
-    args, root, cfg, content, dist, manifestFile, themeDir, includePrivate, fix, allowPrivateAssets, noMermaid, mermaidBin,
-    site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel,
+    args, root, cfg, dist, manifestFile, themeDir, includePrivate, fix, allowPrivateAssets, noMermaid, mermaidBin,
+    authEnabled: !cfg.publicOnly && privateItems.length > 0,
+    siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel,
     assigned, urlMap, byAbbrlink, privateRel, isPrivatePage, inPrivateSubtree,
   };
 }
@@ -166,7 +163,7 @@ interface Converted {
  *  the page and warned about; in strict mode (`--check`, lint) it aborts. */
 export async function convertBuild(
   p: SitePlan,
-  opts: { noMermaid?: boolean; report?: boolean; strict?: boolean } = {},
+  opts: { noMermaid?: boolean; report?: boolean; strict?: boolean; memoryCache?: DiagramCache } = {},
 ): Promise<Converted> {
   const { args, root, cfg, fix, allowPrivateAssets, themeDir, mermaidBin, siteHost, basePath, t, realRoot, pages, urlMap, byAbbrlink, privateRel, pageByRel, isPrivatePage, inPrivateSubtree } = p;
 
@@ -179,12 +176,13 @@ export async function convertBuild(
     root,
     cacheDir: cfg.cacheDir,
     mermaid: cfg.mermaid,
+    memoryCache: opts.memoryCache,
     strict: args['strict-mermaid'] === true,
     strings: t,
   });
 
   // ---- pandoc conversion ---------------------------------------------------
-  const pandoc = new PandocServer({ bin: process.env.PANDOC_BIN || 'pandoc' });
+  const pandoc = new PandocServer();
   const broken: BrokenLink[] = [];
   const warnings: string[] = [];
   const privateLeakWarns: string[] = [];
@@ -265,6 +263,7 @@ export async function convertBuild(
   // --check (and lint's strict mode) is the gate: nothing is published, so an
   // unresolved reference fails it. A normal build publishes the pages with the
   // reference marked, and aborts only on a crossed security boundary.
+  const line = (b: BrokenLink): string => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`;
   const fatal = broken.filter((b) => b.fatal);
   const strict = args.check === true || opts.strict === true;
   if (broken.length && (fatal.length || strict)) {
@@ -272,7 +271,6 @@ export async function convertBuild(
     // are never cut by the listing limit, so a security failure cannot be
     // hidden behind 20 broken links.
     const ordered = [...fatal, ...broken.filter((b) => !b.fatal)];
-    const line = (b: BrokenLink): string => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`;
     const shown = ordered.slice(0, Math.max(20, fatal.length));
     const rest = ordered.length - shown.length;
     const more = rest > 0 ? `\n  … and ${rest} more` : '';
@@ -284,9 +282,6 @@ export async function convertBuild(
     );
   }
   if (broken.length) {
-    // The pages shipped with the reference marked in place. The log still names
-    // every one, so a build pipeline can read it too.
-    const line = (b: BrokenLink): string => `  - ${b.relPath}${b.line ? `:${b.line}` : ''}${b.where ? ` › 「${b.where}」` : ''}: ${b.msg}`;
     log.warn(`${broken.length} unresolved reference(s); the pages were published with them marked in place:`);
     for (const b of broken.slice(0, 20)) log.warn(line(b).trim());
     if (broken.length > 20) log.warn(`  … and ${broken.length - 20} more`);
@@ -302,31 +297,23 @@ export async function convertBuild(
 /** A full build: the public tree into `outDir`, then — unless `publicOnly` —
  *  the private-enabled tree into `privateOutDir`. Both trees are audited like
  *  any other output; the private one simply contains every page. */
-export async function buildSite({ args, root, t0 }: { args: CliArgs; root: string; t0: number }): Promise<void> {
+export async function buildSite({ args, root, paths, t0 }: { args: CliArgs; root: string; paths: SitePaths; t0: number }): Promise<void> {
   if (process.env.BLOG_LOG_LEVEL === 'quiet') log.info = () => {};
 
-  const paths = await sitePaths(args, root);
-  // One build time for both trees: pages rebuilt from cache stay byte-identical.
-  const buildTime = buildTimeOf(args);
-  const publicPlan = await prepareBuild({ args, root, buildTime });
-  const flag = args['public-only'];
-  const publicOnly = flag === undefined ? paths.cfg.publicOnly === true : boolArg(flag, false);
-  publicPlan.authEnabled = !publicOnly && publicPlan.privateItems.length > 0;
-  if (publicOnly) {
-    await buildPass(publicPlan, t0);
+  const shared = { args, root, paths, buildTime: buildTimeOf(args) };
+  const publicPlan = prepareBuild(shared);
+  const privatePlan = publicPlan.authEnabled ? prepareBuild({ ...shared, includePrivate: true }) : null;
+  // A check shares newly rendered diagrams between passes without writing them to disk.
+  const memoryCache: DiagramCache | undefined = publicPlan.fix ? undefined : new Map();
+  await buildPass(publicPlan, t0, memoryCache);
+  if (!privatePlan) {
     removePrivateOutput(paths, root);
+    if (!paths.cfg.publicOnly) {
+      log.info(`✓ ${publicPlan.pages.length} pages; no private content — ${path.relative(root, paths.privateDist) || paths.privateDist}/ not built`);
+    }
     return;
   }
-  const privArgs: CliArgs = { ...args, out: paths.privateDist, manifest: paths.privateManifestFile, 'private-pass': true };
-  if (!publicPlan.privateItems.length) {
-    await buildPass(publicPlan, t0);
-    removePrivateOutput(paths, root);
-    log.info(`✓ ${publicPlan.pages.length} pages; no private content — ${path.relative(root, paths.privateDist) || paths.privateDist}/ not built`);
-    return;
-  }
-  const privatePlan = await prepareBuild({ args: privArgs, root, includePrivate: true, buildTime });
-  await buildPass(publicPlan, t0);
-  await buildPass(privatePlan, t0);
+  await buildPass(privatePlan, t0, memoryCache);
   // The sync daemon reads the public manifest to learn which frontmatter
   // fields the build pinned; notes first met by the private pass (a private
   // page is never touched by the public one) belong in it too.
@@ -336,7 +323,7 @@ export async function buildSite({ args, root, t0 }: { args: CliArgs; root: strin
 /** Drop a previous private-enabled tree and its manifest (publicOnly). Only a
  *  directory a previous build left (build-info.json) is removed — anything
  *  else at privateOutDir is not ours to delete. */
-function removePrivateOutput(paths: Awaited<ReturnType<typeof sitePaths>>, root: string): void {
+function removePrivateOutput(paths: SitePaths, root: string): void {
   const dir = paths.privateDist;
   if (fs.existsSync(path.join(dir, 'build-info.json'))) {
     assertOwnedDir('outDir', dir, { content: paths.content, themeDir: paths.themeDir });
@@ -362,8 +349,8 @@ function mergeAbbrlinkWrites(publicFile: string, privateFile: string): void {
   writeAtomic(publicFile, JSON.stringify(pub, null, 2) + '\n');
 }
 
-async function buildPass(plan: SitePlan, t0: number): Promise<void> {
-  const { cfg, dist, manifestFile, themeDir, includePrivate, fix, site, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel, assigned } = plan;
+async function buildPass(plan: SitePlan, t0: number, memoryCache: DiagramCache | undefined): Promise<void> {
+  const { cfg, dist, manifestFile, themeDir, includePrivate, fix, siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel, assigned } = plan;
   const { args, root } = plan;
   // What the audit and the search documents were last computed from: only
   // what changed is parsed again.
@@ -376,10 +363,16 @@ async function buildPass(plan: SitePlan, t0: number): Promise<void> {
   });
   // Only the "style hashes are complete" claim, never the private-content probes.
   const skipAudit = args['skip-audit'] === true;
-  const { mermaid, assets, inlineStyles, inlineScripts, pandocVersion, warnings } = await convertBuild(plan);
+  const { mermaid, assets, inlineStyles, inlineScripts, pandocVersion, warnings } = await convertBuild(plan, { memoryCache });
 
   // ---- link cards ----------------------------------------------------------
-  await expandPageCards(pages, { args, root, cacheDir: cfg.cacheDir, siteHost, network: fix });
+  const linkCache = args['link-cache'];
+  await expandPageCards(pages, {
+    siteHost,
+    cacheDir: typeof linkCache === 'string' ? path.resolve(root, linkCache) : path.resolve(root, cfg.cacheDir, CACHE_DIRS.links),
+    network: fix && boolArg(args['link-fetch'], true),
+    refresh: boolArg(args['refresh-links'], false),
+  });
 
   // ---- site assembly -------------------------------------------------------
   for (const p of pages) p.childPages = collectChildPages(p.node, pageByNode);
@@ -404,15 +397,15 @@ async function buildPass(plan: SitePlan, t0: number): Promise<void> {
   const styleHashes = [...inlineStyles].map(cspHash);
 
   const siteCtx: SiteCtx = {
-    site,
+    site: cfg,
     t,
     pages,
     sidebar,
     ancestorsOf,
     prevNext,
-    home: [...pages].sort(byRecency).slice(0, site.pageSize.home),
+    home: [...pages].sort(byRecency).slice(0, cfg.pageSize.home),
     counts: { published: pages.length },
-    authEnabled: plan.authEnabled ?? (includePrivate && privateItems.length > 0),
+    authEnabled: plan.authEnabled,
     authAction: includePrivate ? 'logout' : 'login',
     tagSlugs: buildTagSlugs(pages),
     themeInitSrc,

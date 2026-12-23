@@ -5,8 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
 import { parseFragment, serialize } from 'parse5';
-import { BITMAP_DATA_MIMES, boolArg, log, type CliArgs } from '../core/util.ts';
-import { CACHE_DIRS } from '../core/caches.ts';
+import { BITMAP_DATA_MIMES, log } from '../core/util.ts';
 import { walk, textOf, element, text, append, classesOf, getAttr, setAttr, type P5Any } from '../core/dom.ts';
 import type { Page } from '../core/types.ts';
 import { isOffsiteHref, markExternal } from './links.ts';
@@ -632,21 +631,10 @@ function cardChildren(meta: LinkCardMeta, fallbackTitle: string): P5Any[] {
 
 // ------------------------------------------------------- build-time stage
 
-/** Collect candidates, load metadata (cache/network per args), expand cards in place.
- *  An explicit --link-fetch wins over `network`. */
-export async function expandPageCards(
-  pages: Page[],
-  opts: { args: CliArgs; root: string; cacheDir: string; siteHost: string; network?: boolean },
-): Promise<void> {
+export async function expandPageCards(pages: Page[], opts: LoadOptions & { siteHost: string }): Promise<void> {
   const pageCards = pages.map((p) => ({ p, hrefs: collectLinkPreviewHrefs(p.html) })).filter((x) => x.hrefs.length > 0);
   if (!pageCards.length) return;
-  const cacheArg = opts.args['link-cache'];
-  const cacheDir = typeof cacheArg === 'string' && cacheArg ? path.resolve(opts.root, cacheArg) : path.resolve(opts.root, opts.cacheDir, CACHE_DIRS.links);
-  const { cards, notes } = await loadCards(pageCards.flatMap((x) => x.hrefs), {
-    cacheDir,
-    network: boolArg(opts.args['link-fetch'], opts.network ?? true),
-    refresh: opts.args['refresh-links'] === true || opts.args['refresh-links'] === 'true',
-  });
+  const { cards, notes } = await loadCards(pageCards.flatMap((x) => x.hrefs), opts);
   let expanded = 0;
   for (const { p, hrefs } of pageCards) {
     if (!hrefs.some((h) => cards.has(h))) continue;

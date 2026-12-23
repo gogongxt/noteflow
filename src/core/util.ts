@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { crc32 } from 'node:zlib';
 
 export class BuildError extends Error {
   constructor(message: string) {
@@ -19,6 +21,17 @@ export function fatal(err: unknown): never {
 
 export function runCli(main: () => Promise<void>): void {
   main().catch(fatal);
+}
+
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as net.AddressInfo;
+      probe.close(() => resolve(port));
+    });
+  });
 }
 
 interface Log {
@@ -147,10 +160,11 @@ export interface CliArgs {
 }
 
 /** Flags that consume the next argv element as their value. */
-const VALUE_FLAGS = new Set(['content', 'out', 'private-out', 'redirects-out', 'manifest', 'private-manifest', 'port', 'root', 'private-root', 'dir', 'date', 'link-cache', 'config', 'exists', 'host', 'password']);
+const VALUE_FLAGS = new Set([
+  'content', 'out', 'private-out', 'redirects-out', 'manifest', 'private-manifest',
+  'port', 'root', 'private-root', 'link-cache', 'config', 'host', 'password',
+]);
 
-/** A value is consumed only for a registered value flag, so `--check notes`
- *  never eats `notes`; `--no-X` maps to X=false; `--flag=value` always wins. */
 export function parseArgs(argv: string[]): CliArgs {
   const args: CliArgs = { _: [] };
   for (let i = 0; i < argv.length; i++) {
@@ -160,13 +174,21 @@ export function parseArgs(argv: string[]): CliArgs {
       continue;
     }
     const eq = a.indexOf('=');
-    if (eq > 0) {
-      args[a.slice(2, eq)] = a.slice(eq + 1);
-    } else if (a.startsWith('--no-')) {
-      args[a.slice(5)] = false;
+    const negated = a.startsWith('--no-');
+    const key = a.slice(negated ? 5 : 2, eq < 0 ? undefined : eq);
+    if (!key || key === '_' || (negated && eq >= 0)) throw new BuildError(`invalid flag: ${a}`);
+    const inline = eq < 0 ? undefined : a.slice(eq + 1);
+    if (VALUE_FLAGS.has(key)) {
+      const value = inline ?? argv[++i];
+      if (negated || !value?.trim() || (inline === undefined && value.startsWith('--'))) {
+        throw new BuildError(`--${key} needs a value`);
+      }
+      args[key] = value;
     } else {
-      const key = a.slice(2);
-      args[key] = VALUE_FLAGS.has(key) && i + 1 < argv.length ? argv[++i] : true;
+      if (inline !== undefined && (key === 'sync' || !['true', 'false'].includes(inline))) {
+        throw new BuildError(`invalid value for --${key}`);
+      }
+      args[key] = !negated && inline !== 'false';
     }
   }
   return args;
@@ -194,20 +216,8 @@ export function collator(): Intl.Collator {
   return new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 }
 
-const CRC_TABLE = (() => {
-  const t = new Uint32Array(256);
-  for (let i = 0; i < 256; i++) {
-    let c = i;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    t[i] = c >>> 0;
-  }
-  return t;
-})();
-
 export function crc32Hex(str: string): string {
-  let crc = 0xffffffff;
-  for (const b of Buffer.from(String(str), 'utf8')) crc = CRC_TABLE[(crc ^ b) & 0xff] ^ (crc >>> 8);
-  return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+  return crc32(str).toString(16).padStart(8, '0');
 }
 
 /** First 8 hex chars of sha256 — enough to rule out collisions for a site's asset set. */

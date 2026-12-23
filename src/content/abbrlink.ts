@@ -7,8 +7,6 @@ import { BuildError, crc32Hex, datePart, log } from '../core/util.ts';
 import type { Page, TreeNode } from '../core/types.ts';
 import { injectAbbrlink, parseNote } from './frontmatter.ts';
 
-export { crc32Hex };
-
 /** URL slug for a page; `title` and `date` are exactly what the source says. */
 export function computeAbbrlink(title: string, dateRaw: string | null): string {
   return crc32Hex(`${title}|${datePart(dateRaw) ?? ''}`);

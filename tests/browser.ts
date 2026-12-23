@@ -1,12 +1,11 @@
 // Shared by the browser tests: a site built and served under the preview's
 // CSP, a headless Chromium, and tabs that record what goes wrong.
 import assert from 'node:assert/strict';
-import net from 'node:net';
 import path from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { Browser, Page } from 'playwright-core';
 import { findChromiumExecutable } from '../src/render/mermaid.ts';
-import { tmpDir } from './helpers.ts';
+import { freePort, tmpDir } from './helpers.ts';
 
 export const REPO = path.resolve(import.meta.dirname, '..');
 export const CHROMIUM = process.env.MERMAID_CHROMIUM || findChromiumExecutable();
@@ -23,17 +22,6 @@ export function exited(p: ChildProcess): Promise<{ code: number | null; output: 
     p.stdout?.on('data', (d: Buffer) => (output += d));
     p.stderr?.on('data', (d: Buffer) => (output += d));
     p.on('close', (code) => resolve({ code, output }));
-  });
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer();
-    probe.once('error', reject);
-    probe.listen(0, () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => resolve(port));
-    });
   });
 }
 
@@ -67,13 +55,17 @@ export async function serveSite(content: string, config = 'site.config.mjs'): Pr
   const port = await freePort();
   const base = `http://localhost:${port}`;
   const preview = runNode(['src/cli/serve.ts', '--config', config, '--root', dist, '--port', String(port)]);
+  const result = exited(preview);
   for (let tries = 0; ; tries++) {
     try {
-      if ((await fetch(base)).ok) break;
+      if ((await fetch(base, { signal: AbortSignal.timeout(1000) })).ok) break;
     } catch {
       /* not listening yet */
     }
-    if (tries === 50) throw new Error(`the preview server did not come up:\n${await exited(preview)}`);
+    if (preview.exitCode !== null || preview.signalCode !== null || tries === 50) {
+      preview.kill();
+      throw new Error(`the preview server did not come up:\n${(await result).output}`);
+    }
     await new Promise((r) => setTimeout(r, 100));
   }
   return { base, dist, stop: () => preview.kill() };

@@ -1,9 +1,4 @@
-// `--help` for the CLI commands: one registry, printed by each command before
-// it reads config or starts work (maybeHelp), and by start.sh before dispatch
-// (`node src/cli/help.ts <command>`), so a help request never builds or serves.
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fatal, parseArgs, type CliArgs } from '../core/util.ts';
 
 interface HelpSpec {
   usage: string;
@@ -11,7 +6,7 @@ interface HelpSpec {
   sections: { title: string; rows: [flag: string, text: string][] }[];
 }
 
-const HELP: Record<string, HelpSpec> = {
+const HELP = {
   build: {
     usage: './start.sh build [--config <file>] [--content <dir>] [--out <dir>] [flags]',
     summary:
@@ -87,7 +82,9 @@ const HELP: Record<string, HelpSpec> = {
         rows: [
           ['--config <file>', 'named profile'],
           ['--content <dir>', 'content tree'],
-          ['<build flags>', 'every flag of ./start.sh build is forwarded to each rebuild'],
+          ['--port <n>', 'listen port (default: PORT, else 7060)'],
+          ['--host <addr>', 'interface to listen on (default: 127.0.0.1)'],
+          ['<build flags>', 'build and preview the same --out and --private-out directories'],
         ],
       },
     ],
@@ -102,20 +99,6 @@ const HELP: Record<string, HelpSpec> = {
         rows: [
           ['--config <file>', 'named profile'],
           ['--content <dir>', 'content tree (default: contentDir)'],
-        ],
-      },
-    ],
-  },
-  'config-print': {
-    usage: 'node src/cli/config-print.ts [--config <file>] <key> [key...] | --exists <key>',
-    summary: 'Print resolved config values for shell scripts: one per line, or an exit status with --exists.',
-    sections: [
-      {
-        title: 'Flags',
-        rows: [
-          ['--config <file>', 'named profile'],
-          ['--exists <key>', 'exit 0 when the key has a value, 1 when not'],
-          ['<key>...', 'config keys to print, one value per line'],
         ],
       },
     ],
@@ -151,16 +134,12 @@ const HELP: Record<string, HelpSpec> = {
       },
     ],
   },
-};
+} satisfies Record<string, HelpSpec>;
 
 const COL = 26;
 
-export function printHelp(command: string): never {
+function printHelp(command: keyof typeof HELP): never {
   const spec = HELP[command];
-  if (!spec) {
-    console.error(`unknown command: ${command} (see ./start.sh --help)`);
-    process.exit(1);
-  }
   const out = [`Usage: ${spec.usage}`, '', spec.summary];
   for (const { title, rows } of spec.sections) {
     out.push('', `${title}:`);
@@ -171,20 +150,11 @@ export function printHelp(command: string): never {
   process.exit(0);
 }
 
-/** `--help`/`-h` in argv: print this command's help and exit 0. */
-export function maybeHelp(command: string, argv: readonly string[] = process.argv.slice(2)): void {
+export function cliArgs(command: keyof typeof HELP, argv = process.argv.slice(2)): CliArgs {
   if (argv.includes('--help') || argv.includes('-h')) printHelp(command);
-}
-
-// Runnable as `node src/cli/help.ts <command>` (start.sh prints help this way
-// before dispatch, including for commands it starts itself).
-const real = (p: string): string => {
   try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
+    return parseArgs(argv);
+  } catch (err) {
+    fatal(err);
   }
-};
-if (process.argv[1] && real(process.argv[1]) === real(fileURLToPath(import.meta.url))) {
-  printHelp(process.argv[2] ?? '');
 }

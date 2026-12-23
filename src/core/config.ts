@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { argPath, BuildError, realPath, underPath, type CliArgs } from './util.ts';
+import { BuildError, realPath, underPath } from './util.ts';
 import { redirectShapeProblems } from '../site/redirect.ts';
 import { authShapeProblems, type AuthConfig } from './auth.ts';
 
@@ -426,8 +426,8 @@ export async function loadConfig(
   return merged as unknown as AppConfig;
 }
 
-/** Where a build or a clean reads from and writes to. */
 export interface SitePaths {
+  profile?: string;
   cfg: AppConfig;
   content: string;
   dist: string;
@@ -444,8 +444,7 @@ export function privateManifestOf(manifestFile: string): string {
   return /\.json$/i.test(manifestFile) ? manifestFile.replace(/\.json$/i, '.private.json') : manifestFile + '.private.json';
 }
 
-/** The public/private trees and manifests must never overlap. Shared by build
- *  and clean, before either writes or deletes anything. */
+/** The public/private trees and manifests must never overlap. */
 export function assertSeparateOutputs(paths: Pick<SitePaths, 'dist' | 'privateDist' | 'manifestFile' | 'privateManifestFile'>): void {
   const dist = realPath(paths.dist);
   const privateDist = realPath(paths.privateDist);
@@ -455,45 +454,6 @@ export function assertSeparateOutputs(paths: Pick<SitePaths, 'dist' | 'privateDi
   if (realPath(paths.manifestFile) === realPath(paths.privateManifestFile)) {
     throw new BuildError(`privateManifestFile (${paths.privateManifestFile}) must differ from manifestFile (${paths.manifestFile}): the private tree would overwrite the public manifest`);
   }
-}
-
-/** The config the command line selects, and the directories it names unless a
- *  flag overrides them. The build and clean resolve them here, not each on its
- *  own: what one writes is what the other removes. */
-export async function sitePaths(args: CliArgs, root: string = ROOT): Promise<SitePaths> {
-  const content = typeof args.content === 'string' ? argPath('--content', args.content, root) : undefined;
-  const cfg = await loadConfig(typeof args.config === 'string' ? argPath('--config', args.config, root) : undefined, content);
-  const at = (flag: string, value: unknown, configured: string): string =>
-    value !== undefined ? argPath(flag, String(value), root) : path.resolve(root, configured);
-  const dist = at('--out', args.out, cfg.outDir);
-  const manifestFile = at('--manifest', args.manifest, cfg.manifestFile);
-  // An internal pass (buildSite's private-enabled tree) resolves outDir as the
-  // private tree itself, so no second directory is derived or checked.
-  const privatePass = args['private-pass'] === true;
-  const privateDist = privatePass
-    ? dist
-    : args['private-out'] !== undefined
-      ? argPath('--private-out', String(args['private-out']), root)
-      : cfg.privateOutDir !== undefined
-        ? path.resolve(root, cfg.privateOutDir)
-        : dist + '-private';
-  const privateManifestFile = privatePass
-    ? manifestFile
-    : args['private-manifest'] !== undefined
-      ? argPath('--private-manifest', String(args['private-manifest']), root)
-      : cfg.privateManifestFile !== undefined
-        ? path.resolve(root, cfg.privateManifestFile)
-        : privateManifestOf(manifestFile);
-  return {
-    cfg,
-    content: content ?? path.resolve(root, cfg.contentDir),
-    dist,
-    cache: path.resolve(root, cfg.cacheDir),
-    themeDir: path.resolve(root, cfg.themeDir),
-    manifestFile,
-    privateDist,
-    privateManifestFile,
-  };
 }
 
 /** The site's own host:port, as the link policy compares against. `url` was

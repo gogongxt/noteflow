@@ -1,136 +1,100 @@
-// The preview server: dist/ with production's security headers and cache
-// policy (minus upgrade-insecure-requests — this is plain http). It listens
-// on loopback unless --host says otherwise. With --sync and a configured sync
-// block it is the serving daemon (src/serve/daemon.ts).
-import path from 'node:path';
-import { argPath, boolArg, BuildError, fatal, parseArgs, realPath } from '../core/util.ts';
-import { basePathOf, loadConfig, repoPath, SITE_CONFIG_FILE, LOCAL_CONFIG_FILE, ROOT as REPO_ROOT, type AppConfig } from '../core/config.ts';
 import fs from 'node:fs';
+import path from 'node:path';
+import { BuildError, fatal, realPath, runCli } from '../core/util.ts';
+import { basePathOf, repoPath, SITE_CONFIG_FILE, LOCAL_CONFIG_FILE, ROOT, type AppConfig } from '../core/config.ts';
 import { createStaticServer } from '../serve/static.ts';
 import { configFeed, hashFeed, redirectsFeed } from '../serve/live.ts';
 import { startSyncDaemon, type SyncDaemon } from '../serve/daemon.ts';
 import { Reload } from '../serve/reload.ts';
-import { AuthGate } from '../serve/auth.ts';
-import { maybeHelp } from './help.ts';
+import { authOf, AuthGate } from '../serve/auth.ts';
+import { cliArgs } from './help.ts';
+import { sitePaths } from './paths.ts';
+import { startWatch } from './watch.ts';
 
-maybeHelp('serve');
-const args = parseArgs(process.argv.slice(2));
-const CONFIG_ARG = args.config ? argPath('--config', String(args.config), REPO_ROOT) : undefined;
-const CONTENT_ARG = typeof args.content === 'string' ? argPath('--content', args.content, REPO_ROOT) : undefined;
-const loadPreviewConfig = async (): Promise<AppConfig> => {
-  const loaded = await loadConfig(CONFIG_ARG, CONTENT_ARG);
-  const flag = args['public-only'];
-  return flag === undefined ? loaded : { ...loaded, publicOnly: boolArg(flag, false) };
-};
-const cfg = await loadPreviewConfig().catch(fatal);
-const ROOT = args.root !== undefined ? argPath('--root', String(args.root), REPO_ROOT) : path.resolve(REPO_ROOT, cfg.outDir);
-// realPath, not realpathSync: in sync mode the dir may not exist until the first build.
-const REAL_ROOT = realPath(ROOT);
-// The private-enabled tree (public + private pages), served only behind the
-// admin login. An explicit --private-root wins; else privateOutDir from the
-// config, else `<root>-private`. The server checks per request that the tree
-// exists (a mirroring host builds it after boot).
-const PRIVATE_ROOT = args['private-root'] !== undefined
-  ? argPath('--private-root', String(args['private-root']), REPO_ROOT)
-  : undefined;
+runCli(async () => {
+  const watching = process.argv[2] === '--watch';
+  const argv = process.argv.slice(watching ? 3 : 2);
+  const args = cliArgs(watching ? 'watch' : 'serve', argv);
+  if (watching && args.sync) throw new BuildError('--sync is only available with serve');
+  if (watching && (args.root || args['private-root'])) throw new BuildError('watch uses --out and --private-out, not --root or --private-root');
+  if (args._.length > 1 || (args._.length && args.port !== undefined)) throw new BuildError('specify only one preview port');
+  const portArg = args.port ?? args._[0] ?? process.env.PORT ?? '7060';
+  const port = Number(portArg);
+  if (!/^\d+$/.test(String(portArg)) || port < 1 || port > 65535) throw new BuildError(`invalid port: ${portArg}`);
+  const host = typeof args.host === 'string' ? args.host : '127.0.0.1';
+  const everywhere = host === '0.0.0.0' || host === '::';
 
-const portArg = args.port ?? process.env.PORT;
-const PORT = Number(portArg || 7060);
-if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
-  console.error(`✗ invalid port: ${String(portArg)}`);
-  process.exit(1);
-}
-if (args.host !== undefined && typeof args.host !== 'string') {
-  fatal(new BuildError('--host needs an address, e.g. --host 0.0.0.0'));
-}
-const HOST = typeof args.host === 'string' ? args.host : '127.0.0.1';
-const EVERYWHERE = HOST === '0.0.0.0' || HOST === '::' || HOST === '[::]';
-
-const config = configFeed(
-  cfg,
-  // A sync clone can introduce a notes-root site.config.local.mjs that was
-  // not there at boot, so that file is probed too.
-  (now) =>
-    CONFIG_ARG
-      ? [CONFIG_ARG]
-      : [repoPath(SITE_CONFIG_FILE), path.join(CONTENT_ARG ?? path.resolve(REPO_ROOT, now.contentDir), LOCAL_CONFIG_FILE)],
-  loadPreviewConfig,
-);
-const hashes = hashFeed(() => [path.join(ROOT, 'build-info.json'), repoPath(config.current.manifestFile)]);
-const privateRoot = (now: AppConfig): string => PRIVATE_ROOT ?? path.resolve(REPO_ROOT, now.privateOutDir ?? ROOT + '-private');
-const privateHashes = hashFeed(() => [path.join(privateRoot(config.current), 'build-info.json')]);
-const redirects = redirectsFeed(() => path.join(ROOT, 'redirects.json'));
-const privateRedirects = redirectsFeed(() => path.join(privateRoot(config.current), 'redirects.json'));
-const gate = new AuthGate();
-
-// The config block travels with the notes repository, so it alone must not
-// turn every machine's preview into a resetting mirror: the daemon arms only
-// with an explicit --sync (docker's entrypoint passes it).
-let daemon: SyncDaemon | null = null;
-if (args.sync === true) {
-  if (!cfg.sync) {
-    console.error('✗ --sync: no sync configured (set NOTEFLOW_SYNC_REMOTE or sync in site.config.local.mjs)');
-    process.exit(1);
+  if (args.root) args.out = args.root;
+  if (args['private-root']) args['private-out'] = args['private-root'];
+  let paths = await sitePaths(args);
+  const { cfg, profile, content, dist, manifestFile } = paths;
+  if (watching && !fs.statSync(content, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new BuildError(`Content directory not found: ${content}`);
   }
-  // Paths stay pinned to the boot config regardless of later edits.
-  daemon = await startSyncDaemon({
-    sync: cfg.sync,
-    repoRoot: REPO_ROOT,
-    buildArgs: process.argv.slice(2),
-    outDir: ROOT,
-    manifestFile: path.resolve(REPO_ROOT, cfg.manifestFile),
-    contentDir: CONTENT_ARG ?? path.resolve(REPO_ROOT, cfg.contentDir),
-  });
-  if (!daemon.armed) process.exit(1);
-}
+  if (!watching && args.sync !== true && !fs.statSync(dist, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new BuildError(`${dist}/ does not exist; run ./start.sh build first`);
+  }
 
-const server = createStaticServer({
-  root: ROOT,
-  realRoot: REAL_ROOT,
-  config,
-  cspHashes: hashes,
-  redirects,
-  privateRoot: () => privateRoot(config.current),
-  privateRealRoot: () => realPath(privateRoot(config.current)),
-  privateCspHashes: privateHashes,
-  privateRedirects,
-  gate,
-  reload: args.dev === true ? new Reload(REAL_ROOT) : undefined,
-  // Only a running mirror with a secret set answers the webhook; otherwise the
-  // path is an ordinary 404/405 like any other.
-  webhook: daemon?.armed && cfg.sync?.webhookSecret ? { secret: cfg.sync.webhookSecret, trigger: daemon.trigger } : undefined,
+  // A sync clone can introduce a local config after boot.
+  const config = configFeed(
+    cfg,
+    (now) => profile ? [profile] : [repoPath(SITE_CONFIG_FILE), repoPath(now.contentDir, LOCAL_CONFIG_FILE)],
+    async () => {
+      paths = await sitePaths({ ...args, out: dist });
+      return paths.cfg;
+    },
+  );
+  const privateRoot = (): string => paths.privateDist;
+
+  // The sync block travels with the notes; only an explicit --sync may arm the mirror.
+  let daemon: SyncDaemon | undefined;
+  if (args.sync === true) {
+    if (!cfg.sync) throw new BuildError('--sync: no sync configured (set NOTEFLOW_SYNC_REMOTE or sync in site.config.local.mjs)');
+    daemon = await startSyncDaemon({
+      sync: cfg.sync, repoRoot: ROOT, buildArgs: argv, outDir: dist, manifestFile, contentDir: content,
+    });
+    if (!daemon.armed) process.exit(1);
+  }
+
+  const realRoot = realPath(dist);
+  const server = createStaticServer({
+    root: dist,
+    realRoot,
+    config,
+    cspHashes: hashFeed(() => [path.join(dist, 'build-info.json'), paths.manifestFile]),
+    redirects: redirectsFeed(() => path.join(dist, 'redirects.json')),
+    privateRoot,
+    privateRealRoot: () => realPath(privateRoot()),
+    privateCspHashes: hashFeed(() => [path.join(privateRoot(), 'build-info.json')]),
+    privateRedirects: redirectsFeed(() => path.join(privateRoot(), 'redirects.json')),
+    gate: new AuthGate(),
+    reload: watching || args.dev === true ? new Reload(realRoot) : undefined,
+    webhook: daemon && cfg.sync?.webhookSecret ? { secret: cfg.sync.webhookSecret, trigger: daemon.trigger } : undefined,
+  });
+  server.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') fatal(new BuildError(`Port ${port} is already in use. Stop the listener or choose another port with --port.`));
+    fatal(err);
+  });
+  server.listen(port, host, () => {
+    const address = everywhere ? 'localhost' : host.includes(':') ? `[${host}]` : host;
+    const base = basePathOf(cfg.url);
+    console.log(`Previewing ${path.relative(ROOT, dist)}/ at http://${address}:${port}${base}/`);
+    describeAccess(cfg, privateRoot(), base);
+    if (everywhere) console.log('  Reachable from every interface: on a public host, keep a TLS proxy in front.');
+    else if (daemon) console.log('  Loopback only — other machines need --host 0.0.0.0.');
+    if (watching) startWatch(config, [...argv, '--out', dist], profile);
+  });
 });
 
-server.listen(PORT, HOST, () => {
-  const base = basePathOf(config.current.url);
-  const host = EVERYWHERE ? 'localhost' : HOST.includes(':') ? `[${HOST}]` : HOST;
-  console.log(`Previewing ${path.relative(process.cwd(), ROOT) || 'dist'}/ at http://${host}:${PORT}${base ? base + '/' : '/'}  (CSP as production, minus upgrade-insecure-requests — this is http)`);
-  const authOn = !!(cfg.auth || process.env.NOTEFLOW_AUTH_PASSWORD_HASH);
-  const initialPrivateRoot = privateRoot(cfg);
+function describeAccess(cfg: AppConfig, dir: string, base: string): void {
   if (cfg.publicOnly) {
     console.log('  Public-only mode: private tree and admin login disabled');
-  } else if (fs.existsSync(path.join(initialPrivateRoot, 'build-info.json'))) {
-    console.log(
-      `  Private tree: ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/ — ` +
-        (authOn ? `served behind the login at ${base}/login` : 'NOT reachable (no auth configured: set auth.passwordHash in site.config.local.mjs or NOTEFLOW_AUTH_PASSWORD_HASH)'),
-    );
+  } else if (!fs.existsSync(path.join(dir, 'build-info.json'))) {
+    console.log(`  No private tree at ${path.relative(ROOT, dir)}/: public pages only`);
   } else {
-    console.log(`  No private tree at ${path.relative(process.cwd(), initialPrivateRoot) || initialPrivateRoot}/: public pages only`);
+    const access = authOf(cfg).auth
+      ? `served behind the login at ${base}/login`
+      : 'NOT reachable (no valid auth configured: set auth.passwordHash in site.config.local.mjs or NOTEFLOW_AUTH_PASSWORD_HASH)';
+    console.log(`  Private tree: ${path.relative(ROOT, dir)}/ — ${access}`);
   }
-  if (EVERYWHERE) console.log('  Reachable from every interface: on a public host, keep a TLS proxy in front.');
-  else if (args.sync === true) console.log('  Loopback only — other machines need --host 0.0.0.0.');
-});
-
-server.on('error', (err: NodeJS.ErrnoException) => {
-  if (err.code === 'EADDRINUSE') {
-    console.error(
-      `Port ${PORT} is already in use. A previous preview process may still be running:\n` +
-        `  · Use it directly: http://localhost:${PORT}/\n` +
-        `  · ./start.sh serve stops a stale preview of this project and retries\n` +
-        `  · Or pick another port: ./start.sh serve 7061\n` +
-        `  · Or kill the process: fuser -k ${PORT}/tcp`,
-    );
-    process.exit(1);
-  }
-  throw err;
-});
+}

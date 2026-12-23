@@ -19,7 +19,7 @@ function spawnBuild({ args, cwd, env }: BuildOpts): ChildProcess {
   return spawn(process.execPath, [path.join(cwd, 'src/cli/build.ts'), ...args], {
     cwd,
     stdio: 'inherit',
-    env: { ...process.env, PANDOC_BIN: process.env.PANDOC_BIN || 'pandoc', ...env },
+    env: { ...process.env, ...env },
   });
 }
 
