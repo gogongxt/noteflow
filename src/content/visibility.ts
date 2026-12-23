@@ -2,6 +2,7 @@
 // `public: false` to seal that directory and everything below it; a page with
 // no `public` publishes. `public: true` is allowed and redundant. A directory
 // without `index.md` is a bare grouping node: it has no page and does not switch.
+import { hash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BuildError, datePart, nfc, toPosix } from '../core/util.ts';
@@ -264,6 +265,7 @@ export function buildSidebar(root: TreeNode, pageByRelPath: Map<string, Page>): 
       title: own?.title ?? node.state.title,
       href: own ? own.href : null,
       private: !node.isPublic || undefined,
+      historyId: own?.private ? hash('sha256', own.href, 'hex').slice(0, 24) : undefined,
       children,
     };
   }

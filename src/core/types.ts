@@ -95,6 +95,8 @@ export interface SidebarItem {
   /** Sealed by `public: false` (own or inherited). Only the private-enabled
    *  tree builds such a page; the sidebar marks it with a lock. */
   private?: boolean;
+  /** Private links use an opaque key instead of persisting their URL in the browser. */
+  historyId?: string;
   children: SidebarItem[];
 }
 

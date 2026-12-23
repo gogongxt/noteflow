@@ -14,8 +14,9 @@ function sidebarItemHtml(ctx: SiteCtx, item: SidebarItem, page: Page | null): st
   const active = !!page && !!href && href === page.href;
   const children = item.children;
   const lock = item.private ? LOCK_ICON : '';
+  const historyId = item.historyId ? ` data-history-id="${esc(item.historyId)}"` : '';
   const label = href
-    ? `<a class="tree-link${item.private ? ' is-private' : ''}" href="${esc(href)}"${active ? ' aria-current="page"' : ''}>${lock}${esc(item.title)}</a>`
+    ? `<a class="tree-link${item.private ? ' is-private' : ''}" href="${esc(href)}"${historyId}${active ? ' aria-current="page"' : ''}>${lock}${esc(item.title)}</a>`
     : `<span class="tree-label${item.private ? ' is-private' : ''}">${lock}${esc(item.title)}</span>`;
 
   if (!children.length) return `<li class="tree-item">${label}</li>`;
@@ -53,6 +54,24 @@ export function countNotes(items: SidebarItem[]): number {
   return n;
 }
 
+function readingHistory({ t, site }: SiteCtx): string {
+  const title = esc(t.recentlyRead);
+  const clear = esc(t.clearReadingHistory);
+  return `<nav class="reading-history" data-base="${esc(siteUrl(site, '/'))}" aria-label="${title}" hidden>
+<div class="rh-head">
+<button class="rh-toggle" type="button" aria-expanded="true" aria-controls="reading-list">
+<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 4v5h5M3.5 9a9 9 0 1 1 0 6M12 7.5V12l3 2"/></svg>
+${title}<span class="rh-count" aria-hidden="true"></span>
+<svg class="rh-arrow" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+</button>
+<button class="rh-clear" type="button" aria-label="${clear}" title="${clear}" hidden>
+<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+</button>
+</div>
+<div id="reading-list"><ol></ol><p>${esc(t.noReadingHistory)}</p></div>
+</nav>\n`;
+}
+
 export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Page | null } = {}): string {
   const items: SidebarItem[] = Array.isArray(ctx.sidebar) ? ctx.sidebar : [];
   const tree = items.length
@@ -75,6 +94,7 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
     `<nav class="sidebar-nav" aria-label="${esc(ctx.t.noteDirectory)}">\n` +
     tree + '\n' +
     '</nav>\n' +
+    readingHistory(ctx) +
     `<nav class="sidebar-foot" aria-label="${esc(ctx.t.siteNav)}">\n` +
     // Phones hide the brand name and their mark opens the drawer: the home
     // link lives here (shown on phones only).

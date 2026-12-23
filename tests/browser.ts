@@ -85,8 +85,11 @@ export interface Tab {
 
 /** A fresh tab: light scheme, no motion, everything that goes wrong recorded. */
 export async function openTab(browser: Browser, viewport: { width: number; height: number } = { width: 1280, height: 800 }, opts: { hasTouch?: boolean; motion?: 'reduce' | 'no-preference' } = {}): Promise<Tab> {
-  const page = await browser.newPage({ viewport, hasTouch: !!opts.hasTouch });
-  await page.emulateMedia({ reducedMotion: opts.motion ?? 'reduce', colorScheme: 'light' });
+  return observeTab(await browser.newPage({ viewport, hasTouch: !!opts.hasTouch }), opts.motion);
+}
+
+export async function observeTab(page: Page, motion: 'reduce' | 'no-preference' = 'reduce'): Promise<Tab> {
+  await page.emulateMedia({ reducedMotion: motion, colorScheme: 'light' });
   await page.addInitScript(() => {
     const w = window as unknown as { swaps: number; violations: string[] };
     w.swaps = 0;

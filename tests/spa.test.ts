@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Browser, Page } from 'playwright-core';
-import { REPO, NO_CHROMIUM, launchBrowser, openTab, serveSite, settled, type ServedSite, untilSwapped, violations, historyGo } from './browser.ts';
+import { REPO, NO_CHROMIUM, launchBrowser, observeTab, openTab, serveSite, settled, type ServedSite, untilSwapped, violations, historyGo } from './browser.ts';
 import { cleanupTmpDirs, tmpDir, writeFile } from './helpers.ts';
 
 /** 4×300, grey. The markup below gives it no size, so the page grows by its height only once it has loaded. */
@@ -79,6 +79,62 @@ suite('the built site in a browser', { skip: NO_CHROMIUM }, () => {
   const scrollY = (page: Page): Promise<number> => page.evaluate(() => window.scrollY);
   const scrollTo = (page: Page, top: number): Promise<void> => page.evaluate((y) => window.scrollTo(0, y), top);
   const go = historyGo;
+
+  test('recently read follows article visits, survives reopening and stays independent of the directory', async (t) => {
+    const context = await browser.newContext();
+    t.after(() => context.close());
+    const { page, errors } = await observeTab(await context.newPage());
+    const panel = page.locator('.reading-history');
+    const links = panel.locator('a');
+    const titles = () => links.locator('span').allTextContents();
+    await page.goto(base + '/');
+    assert.equal(await links.count(), 0);
+    await page.goto(base + A + '#part-3');
+    await untilSwapped(page, () => page.locator(`.tree-link[href="${B}"]`).click());
+    assert.deepEqual(await titles(), ['Long B', 'Long A']);
+    await untilSwapped(page, () => links.last().click());
+    assert.deepEqual(await titles(), ['Long A', 'Long B']);
+    assert.equal(await links.first().getAttribute('aria-current'), 'page');
+    await untilSwapped(page, () => go(page, 'back'));
+    assert.deepEqual(await titles(), ['Long B', 'Long A']);
+    await page.fill('#tree-filter', 'no such note');
+    assert.ok(await links.last().isVisible());
+    await panel.locator('.rh-toggle').click();
+    assert.ok(await links.first().isHidden());
+
+    const other = await context.newPage();
+    await other.goto(base + '/archives');
+    const reopened = other.locator('.reading-history');
+    assert.equal(await reopened.locator('.rh-toggle').getAttribute('aria-expanded'), 'false');
+    await reopened.locator('.rh-toggle').click();
+    assert.deepEqual(await reopened.locator('a span').allTextContents(), ['Long B', 'Long A']);
+    await reopened.locator('li button').first().click();
+    await links.nth(1).waitFor({ state: 'detached' });
+    assert.deepEqual(await titles(), ['Long A']);
+    other.once('dialog', (dialog) => dialog.accept());
+    await reopened.locator('.rh-clear').click();
+    await links.first().waitFor({ state: 'detached' });
+    assert.ok(await reopened.locator('p').isVisible());
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('the mobile reading list ignores unrecognized destinations and closes the drawer on navigation', async () => {
+    const { page } = await open({ width: 390, height: 740 });
+    await page.goto(base + A);
+    await page.evaluate((href) => {
+      localStorage.setItem('noteflow:reading:/', JSON.stringify([null, ['https://example.org/', 1], ['/deleted', 2], [href, 3]]));
+    }, A);
+    await page.goto(base + B);
+    await page.locator('#menu-toggle').click();
+    const links = page.locator('.reading-history a');
+    assert.deepEqual(await links.locator('span').allTextContents(), ['Long B', 'Long A']);
+    await untilSwapped(page, () => links.last().click());
+    assert.equal(page.url(), base + A);
+    assert.equal(await page.locator('body.nav-open').count(), 0);
+    assert.deepEqual(await violations(page), []);
+    await page.close();
+  });
 
   test('soft navigation: every way back finds the page where the reader left it, and none loads it again', async () => {
     const { page, documents, errors } = await open();

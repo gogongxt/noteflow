@@ -158,6 +158,7 @@ export function initSidebarScroll(): void {
   };
 
   restore(stored());
+  onNavigate(revealCurrent);
   window.addEventListener("pagereveal", () => restore(stored() || NaN));
   window.addEventListener("load", () => restore(stored()));
 

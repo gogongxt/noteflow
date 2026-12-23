@@ -1,0 +1,120 @@
+import { onNavigate } from "./spa.js";
+import { readStore, writeStore } from "./store.js";
+import { fill, uiStrings } from "./strings.js";
+
+type Visit = [id: string, at: number];
+const LIMIT = 30;
+
+function visits(raw: string | null): Visit[] {
+  try {
+    const parsed = JSON.parse(raw || "[]");
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((v) => Array.isArray(v) && typeof v[0] === "string" &&
+      Number.isSafeInteger(v[1]) && v[1] > 0 && v[1] <= 8.64e15).slice(0, LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+export function initReadingHistory(): void {
+  const panel = document.querySelector<HTMLElement>("#sidebar .reading-history");
+  if (!panel) return;
+  const toggle = panel.querySelector<HTMLButtonElement>(".rh-toggle")!;
+  const count = panel.querySelector<HTMLElement>(".rh-count")!;
+  const clear = panel.querySelector<HTMLButtonElement>(".rh-clear")!;
+  const body = panel.querySelector<HTMLElement>("#reading-list")!;
+  const list = body.querySelector("ol")!;
+  const key = `noteflow:reading:${panel.dataset.base}`;
+  const folded = `${key}:folded`;
+  const t = uiStrings();
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const date = new Intl.DateTimeFormat(undefined, { month: "numeric", day: "numeric" });
+
+  // The current tree, never stored data, supplies every title and destination.
+  const notes = new Map<string, HTMLAnchorElement>();
+  const idOf = (link: HTMLAnchorElement) => link.classList.contains("is-private") ? link.dataset.historyId : link.getAttribute("href");
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("#sidebar .tree-link")) {
+    const id = idOf(link);
+    if (id) notes.set(id, link);
+  }
+  let entries = visits(readStore(localStorage, key));
+
+  const expand = (open: boolean): void => {
+    toggle.setAttribute("aria-expanded", String(open));
+    body.hidden = !open;
+    clear.hidden = !open || !list.childElementCount;
+  };
+
+  const save = (next: Visit[]): void => {
+    entries = next;
+    writeStore(localStorage, key, JSON.stringify(entries));
+    render();
+  };
+
+  const render = (): void => {
+    const today = new Date().toDateString();
+    const rows = document.createDocumentFragment();
+    for (const [id, at] of entries) {
+      const note = notes.get(id);
+      if (!note) continue;
+      const row = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = note.href;
+      if (note.hasAttribute("aria-current")) link.setAttribute("aria-current", "page");
+      const name = document.createElement("span");
+      name.textContent = link.title = note.textContent || "";
+      const lock = note.querySelector(".tree-lock");
+      if (lock) name.prepend(lock.cloneNode(true));
+      const time = document.createElement("time");
+      const when = new Date(at);
+      time.dateTime = when.toISOString();
+      time.textContent = (when.toDateString() === today ? clock : date).format(when);
+      link.append(name, time);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "×";
+      remove.title = fill(t.removeHistory, { q: link.title });
+      remove.setAttribute("aria-label", remove.title);
+      remove.addEventListener("click", () => {
+        const index = [...list.children].indexOf(row);
+        save(entries.filter(([other]) => other !== id));
+        (list.querySelectorAll("button")[Math.min(index, list.childElementCount - 1)] ?? toggle).focus();
+      });
+      row.append(link, remove);
+      rows.append(row);
+    }
+    list.replaceChildren(rows);
+    count.textContent = String(list.childElementCount);
+    clear.hidden = body.hidden || !list.childElementCount;
+  };
+
+  const record = (): void => {
+    // Navigation hooks run after the tree highlight changes but before pushState.
+    const current = document.querySelector<HTMLAnchorElement>('#sidebar .tree-link[aria-current="page"]');
+    const id = current && idOf(current);
+    if (!id) return render();
+    const latest: Visit = [id, Date.now()];
+    save([latest, ...entries.filter(([other]) => other !== id)].slice(0, LIMIT));
+    list.scrollTop = 0;
+  };
+
+  toggle.addEventListener("click", () => {
+    expand(!!body.hidden);
+    writeStore(localStorage, folded, String(body.hidden));
+  });
+  clear.addEventListener("click", () => {
+    if (!window.confirm(t.confirmClearReadingHistory)) return;
+    save([]);
+    toggle.focus();
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key !== key && event.key !== null) return;
+    entries = visits(event.newValue);
+    render();
+  });
+  expand(readStore(localStorage, folded) !== "true");
+  record();
+  panel.hidden = false;
+  onNavigate(record);
+}

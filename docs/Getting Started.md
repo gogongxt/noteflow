@@ -29,6 +29,12 @@ performs one build; `./start.sh check` is the strict CI gate and never modifies
 notes or caches. `./start.sh lint` reports missing descriptions, duplicate
 titles, orphan notes, and broken links. Every command answers `--help`.
 
+Open **Recently read** below the sidebar directory to revisit the last 30
+notes in this browser. Selecting a note moves it to the top. Remove a single
+entry with **×**, or use the trash button to clear the list. History stays on
+this device; only notes in the current directory tree appear, so private
+notes are hidden when signed out.
+
 The first normal build fills in missing `abbrlink` and `date` frontmatter;
 commit those changes with the notes to keep URLs stable. See
 [Configuration](https://gogongxt.github.io/noteflow/posts/5ec70f90) for all

@@ -739,6 +739,141 @@ body::before {
   user-select: none;
 }
 
+.reading-history {
+  flex: none;
+  margin-top: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 0.8125rem;
+}
+
+.rh-head,
+.reading-history button,
+.reading-history li,
+.reading-history a {
+  display: flex;
+  align-items: center;
+  border-radius: var(--radius-xs);
+}
+
+.reading-history button {
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.reading-history .rh-toggle {
+  flex: 1;
+  justify-content: flex-start;
+  gap: 0.45rem;
+  height: 2rem;
+  padding: 0 0.45rem;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.rh-head svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.rh-count {
+  padding: 0 0.375rem;
+  background: var(--bg-subtle);
+  border-radius: 1rem;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.rh-arrow {
+  margin-left: auto;
+  transition: rotate var(--dur) var(--ease);
+}
+
+.rh-toggle[aria-expanded="false"] .rh-arrow {
+  rotate: -90deg;
+}
+
+.reading-history ol {
+  max-height: min(28dvh, 10rem);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.reading-history p {
+  margin: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+}
+
+.reading-history ol:not(:empty) + p {
+  display: none;
+}
+
+.reading-history a {
+  flex: 1;
+  min-width: 0;
+  min-height: 2rem;
+  padding-left: 0.5rem;
+  gap: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.reading-history a span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.reading-history time {
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-history li:hover,
+.reading-history .rh-toggle:hover {
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+
+.reading-history li:has([aria-current]) {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.reading-history li button {
+  font-size: 1rem;
+}
+
+.reading-history button:not(.rh-toggle):hover {
+  color: var(--sem-red);
+  background: color-mix(in srgb, var(--sem-red) 9%, transparent);
+}
+
+@media (hover: hover) {
+  .reading-history li:not(:hover, :focus-within) button {
+    opacity: 0;
+  }
+}
+
+.reading-history + .sidebar-foot {
+  margin-top: 0.375rem;
+}
+
 .sidebar-foot {
   display: flex;
   align-items: center;
@@ -839,8 +974,7 @@ body::before {
   color: color-mix(in srgb, var(--fg-muted) 80%, var(--sem-orange));
 }
 
-.tree-link.is-private .tree-lock,
-.tree-label.is-private .tree-lock {
+.sidebar .tree-lock {
   display: inline-block;
   vertical-align: -0.1em;
   margin-right: 0.25em;

@@ -86,6 +86,8 @@ test('a default build writes both trees: the public one excludes private content
   const secret = read(o.priv, 'posts/3e812dcb/index.html');
   assert.match(secret, /Account secrets/);
   assert.match(secret, /class="post-private"/);
+  assert.match(secret, /class="tree-link is-private" href="\/posts\/3e812dcb" data-history-id="[a-f0-9]{24}"/);
+  assert.doesNotMatch(read(o.out, 'index.html'), /data-history-id/);
   assert.match(secret, /<form class="auth-form" method="post" action="\/logout">/, 'only sign-out is a POST form');
   const journal = read(o.priv, 'posts/c0ea536a/index.html');
   assert.match(journal, /Weekend journal/);

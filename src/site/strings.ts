@@ -68,6 +68,10 @@ const EN = {
   collapseSidebar: 'Collapse sidebar',
   resizeSidebar: 'Resize sidebar (drag or arrow keys)',
   noPublicNotes: 'No public notes yet',
+  recentlyRead: 'Recently read',
+  noReadingHistory: 'Notes you open will appear here.',
+  clearReadingHistory: 'Clear reading history',
+  confirmClearReadingHistory: 'Clear reading history for this site in this browser?',
 
   subpages: 'Subpages',
   editPage: 'Edit this page',
@@ -218,6 +222,10 @@ const ZH_CN: UiStrings = {
   collapseSidebar: '收起侧边栏',
   resizeSidebar: '调整侧边栏宽度（拖动或方向键）',
   noPublicNotes: '还没有公开的笔记',
+  recentlyRead: '最近阅读',
+  noReadingHistory: '读过的文章会显示在这里',
+  clearReadingHistory: '清空阅读记录',
+  confirmClearReadingHistory: '清空此浏览器中本站的阅读记录？',
 
   subpages: '子页面',
   editPage: '编辑此页面',

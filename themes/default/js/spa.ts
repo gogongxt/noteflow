@@ -317,7 +317,7 @@ function setCurrentInSidebar(root: Document): void {
   const sidebar = document.getElementById("sidebar");
   if (!sidebar) return;
 
-  const current = (root.getElementById("sidebar")?.querySelector('[aria-current="page"]') as HTMLElement | null) ?? null;
+  const current = root.querySelector<HTMLAnchorElement>('#sidebar .tree-link[aria-current="page"]');
   const target = current?.getAttribute("href") ?? null;
   for (const a of sidebar.querySelectorAll<HTMLElement>(".tree-link")) {
     if (a.getAttribute("href") === target && target) a.setAttribute("aria-current", "page");
@@ -333,15 +333,6 @@ function setCurrentInSidebar(root: Document): void {
     if (!key) continue;
     const local = sidebar.querySelector<HTMLDetailsElement>(`details[data-key="${CSS.escape(key)}"]`);
     if (local && !local.open) local.open = true;
-  }
-
-  const active = sidebar.querySelector<HTMLElement>('[aria-current="page"]');
-  const nav = sidebar.querySelector<HTMLElement>(".sidebar-nav");
-  if (!active || !nav) return;
-  const top = nav.scrollTop + active.getBoundingClientRect().top - nav.getBoundingClientRect().top;
-  const bottom = top + active.offsetHeight;
-  if (top < nav.scrollTop || bottom > nav.scrollTop + nav.clientHeight) {
-    nav.scrollTop = Math.max(0, top - nav.clientHeight / 3);
   }
 }
 
