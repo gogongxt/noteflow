@@ -98,7 +98,7 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
     await page.locator('.search-trigger').click();
     await page.waitForSelector('dialog.search-dialog[open]');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sr-input', 'opening the dialog focuses the input');
-    await page.waitForTimeout(400);
+    await page.locator('.sr-tag').first().waitFor();
     assert.deepEqual(fetched, ['search-index.json'], 'opening loads only the core index, not the prose');
 
     await page.fill('#sr-input', 'xenolith');
@@ -151,6 +151,114 @@ suite('ui smoke', { skip: NO_CHROMIUM }, () => {
     assert.deepEqual(documents, [SMOKE], 'the search itself and the navigation it made fetched no documents');
     assert.deepEqual(await violations(page), []);
     assert.deepEqual(errors, []);
+  });
+
+  test('search: typing while the index loads uses the latest query, even after reopening', async () => {
+    const { page, errors } = await smokeTab();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/search-index.json', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.keyboard.press('/');
+    await page.fill('#sr-input', 'obsolete');
+    await page.keyboard.press('Escape');
+    await page.locator('.search-trigger').click();
+    await page.fill('#sr-input', '#k8s');
+    release();
+    await page.locator('.sr-group-title').first().waitFor({ timeout: 3000 });
+    assert.deepEqual((await page.locator('.sr-group-title').allTextContents()).sort(), ['Docker', 'Docker networking']);
+    assert.deepEqual(errors, []);
+  });
+
+  test('search: filtering tags alone never requests prose', async () => {
+    const { page } = await smokeTab();
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(r.url()));
+    await page.locator('.search-trigger').click();
+    await page.locator('.sr-tag').first().waitFor();
+    await page.locator('#sr-input').pressSequentially('#k8s');
+    assert.equal(await page.locator('.sr-group-title').count(), 2);
+    await page.fill('#sr-input', 'tag:docker tag:k8s');
+    assert.ok(await page.locator('.sr-group-title').count());
+    assert.equal(requests.some((url) => url.endsWith('search-body.json')), false);
+  });
+
+  test('search: title scope skips prose, switches without retyping, and ignores already loaded bodies', async () => {
+    const { page, errors } = await smokeTab({ width: 390, height: 720 });
+    let bodies = 0;
+    page.on('request', (r) => { if (r.url().endsWith('search-body.json')) bodies++; });
+    await page.locator('.search-trigger').click();
+    const titles = page.getByRole('button', { name: 'Titles & headings' });
+    await titles.click();
+    assert.equal(await titles.getAttribute('aria-pressed'), 'true');
+    await page.fill('#sr-input', '#smoke alpha');
+    await page.locator('.sr-row.is-active').waitFor();
+    assert.equal(await page.locator('.sr-row.is-active').getAttribute('href'), `${SMOKE}#alpha-section`);
+    await page.fill('#sr-input', 'xenolith');
+    assert.equal(await page.locator('.sr-empty-title').textContent(), 'No matching notes');
+    assert.equal(bodies, 0);
+    await page.getByRole('button', { name: 'Full text' }).click();
+    await page.locator('.sr-row-snip').first().waitFor();
+    assert.equal(await page.locator('#sr-input').inputValue(), 'xenolith');
+    assert.equal(bodies, 1);
+    await titles.click();
+    assert.equal(await page.locator('.sr-empty-title').textContent(), 'No matching notes');
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('search: pending text is not a miss and arriving snippets preserve keyboard selection', async () => {
+    const { page } = await smokeTab();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/search-body.json', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    await page.locator('.search-trigger').click();
+    await page.fill('#sr-input', 'xenolith');
+    await page.getByText('Searching full text…').waitFor();
+    assert.equal(await page.locator('#sr-results').getAttribute('aria-busy'), 'true');
+    await page.fill('#sr-input', 'beta');
+    await page.keyboard.press('ArrowDown');
+    const selected = page.locator('.sr-row.is-active');
+    const href = await selected.getAttribute('href');
+    assert.equal(href, `${SMOKE}#beta-deeper`);
+    release();
+    await page.locator('#sr-results[aria-busy="false"] .sr-row-snip').first().waitFor();
+    assert.equal(await selected.getAttribute('href'), href);
+    assert.equal(await page.locator('.sr-row').first().getAttribute('href'), `${SMOKE}#beta-section`, 'unrelated lead prose must not displace the section');
+  });
+
+  test('search: retry recovers from index and prose failures and reloads mismatched layouts', async () => {
+    const { page, errors } = await smokeTab();
+    let indexes = 0;
+    let bodies = 0;
+    await page.route('**/search-index.json', (route) => ++indexes === 1 ? route.fulfill({ status: 503 }) : route.continue());
+    await page.route('**/search-body.json', (route) => {
+      if (++bodies === 1) return route.fulfill({ status: 503 });
+      if (bodies === 2) return route.fulfill({ json: { v: 3, layout: 'different' } });
+      return route.continue();
+    });
+    await page.locator('.search-trigger').click();
+    await page.fill('#sr-input', 'xenolith');
+    const retry = page.getByRole('button', { name: 'Retry' });
+    await retry.click();
+    await page.getByText('Full text unavailable').waitFor();
+    await page.fill('#sr-input', 'kitchen');
+    assert.equal(await page.locator('.sr-group-title').textContent(), 'Smoke kitchen sink');
+    await retry.click();
+    await retry.waitFor();
+    assert.equal(indexes, 2, 'a transient error only retries the failed part');
+    await retry.click();
+    await page.locator('.sr-row-snip').first().waitFor();
+    assert.equal(indexes, 3, 'a mismatched layout requires a fresh index');
+    assert.equal(bodies, 3);
+    assert.equal(await page.locator('#sr-input').inputValue(), 'kitchen');
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors.filter((error) => !/^Failed to load resource: .*503/.test(error)), []);
   });
 
   test('search: #tag lists the tagged notes, tag:name keeps the words inside one tag, and a miss shows the empty state', async () => {

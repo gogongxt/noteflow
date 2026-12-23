@@ -14,9 +14,9 @@ export interface SearchDoc {
   g: string[];
   d: string;
   x: string;
-  /** Pinyin of the page title (lead entry only; section docs inherit it). */
+  /** Pinyin of the page title (lead entry only). */
   y?: string;
-  /** First letters of title + heading ("td" -> 梯度). */
+  /** First letters of title or heading ("td" -> 梯度). */
   i?: string;
   /** Pinyin of the section heading, alternates in a second '|' stream. */
   s?: string;
@@ -29,44 +29,30 @@ export interface SearchDoc {
  *  page's own fields — `p` (directory titles) is the caller's to fill. */
 export type PageDocs = SearchDoc[];
 
-/** A page's metadata, stored once for its lead entry and every section. */
-export interface PageMeta {
-  u: string;
-  t: string;
-  f: string;
-  p: string[];
-  g: string[];
-  d: string;
-  y?: string;
-  /** Lead pinyin; only the page row carries one. */
-  i?: string;
-}
+type PageMeta = Pick<SearchDoc, 'u' | 't' | 'f' | 'p' | 'g' | 'd' | 'y'>;
 
-export interface DocMeta {
-  /** Index into `pages`. */
+interface DocMeta {
   p: number;
-  /** `u` with the page's address stripped: "" for the page row, "#id" else. */
+  /** Relative anchor, empty for the page row or an unanchored section. */
   u: string;
   h: string;
   i?: string;
   s?: string;
 }
 
-export interface SearchIndex {
-  v: 2;
+interface SearchLayout {
+  v: 3;
+  layout: string;
+}
+
+export interface SearchIndex extends SearchLayout {
   pages: PageMeta[];
   docs: DocMeta[];
 }
 
-/** The prose, fetched on the first keystroke only. */
-export interface SearchBody {
-  v: 2;
-  /** Page rows' lead text. */
-  lead: string[];
-  /** Section rows' bodies, keyed by doc index. */
-  text: Record<string, string>;
-  /** Body pinyin, keyed the same way. */
-  pinyin: Record<string, string>;
+export interface SearchBody extends SearchLayout {
+  text: string[];
+  pinyin: string[];
 }
 
 interface Section {
@@ -200,35 +186,26 @@ interface IndexOptions {
   memo?: <T>(key: string, valid: (x: unknown) => x is T, compute: () => T) => T;
 }
 
-/** Builds the two files the client reads: the core index (page metadata plus
- *  each document's title/heading/pinyin) and the body file (the prose). Splitting
- *  them keeps the file fetched when the search dialog opens small; the bodies
- *  come only once the reader types. */
 export function buildSearchIndex(pages: Page[], opts: IndexOptions = {}): { index: SearchIndex; body: SearchBody } {
-  const dirsOf = opts.dirsOf ?? (() => []);
-  const index: SearchIndex = { v: 2, pages: [], docs: [] };
-  const body: SearchBody = { v: 2, lead: [], text: {}, pinyin: {} };
+  const meta: PageMeta[] = [];
+  const docs: DocMeta[] = [];
+  const text: string[] = [];
+  const pinyin: string[] = [];
   for (const page of pages) {
     if (!page.href) continue;
-    // The directory titles are the one input that is not the page's own.
     const own = opts.memo ? opts.memo(keyOf(page), isDocs, () => docsOf(page)) : docsOf(page);
     if (!own.length) continue;
-    const pi = index.pages.push({
-      u: own[0].u, t: own[0].t, f: own[0].f, p: dirsOf(page), g: own[0].g, d: own[0].d, y: own[0].y, i: own[0].i,
-    }) - 1;
-    body.lead[pi] = own[0].x;
-    // The lead doc (own[0], h: '') lands at index.docs.length; its body pinyin
-    // rides the body file like every section's.
-    if (own[0].b) body.pinyin[index.docs.length] = own[0].b;
-    own.forEach((d, s) => {
-      index.docs.push({ p: pi, u: d.u.slice(own[0].u.length), h: d.h, i: d.i, s: d.s });
-      if (s > 0) {
-        body.text[index.docs.length - 1] = d.x;
-        if (d.b) body.pinyin[index.docs.length - 1] = d.b;
-      }
-    });
+    const { u, t, f, g, d, y } = own[0];
+    const p = meta.push({ u, t, f, p: opts.dirsOf?.(page) ?? [], g, d, y }) - 1;
+    for (const row of own) {
+      docs.push({ p, u: row.u.slice(u.length), h: row.h, i: row.i, s: row.s });
+      text.push(row.x);
+      pinyin.push(row.b ?? '');
+    }
   }
-  return { index, body };
+  // The files may be fetched across builds. A prose-only edit leaves the row layout intact.
+  const layout = crypto.hash('sha256', JSON.stringify([meta, docs]), 'hex');
+  return { index: { v: 3, layout, pages: meta, docs }, body: { v: 3, layout, text, pinyin } };
 }
 
 /** Everything a page's documents are computed from, hashed: the memo's key. */
@@ -249,7 +226,7 @@ function isDocs(x: unknown): x is PageDocs {
       (d) =>
         !!d &&
         typeof d === 'object' &&
-        ['u', 't', 'f', 'x', 'd'].every((k) => typeof (d as Record<string, unknown>)[k] === 'string') &&
+        ['u', 't', 'f', 'h', 'x', 'd'].every((k) => typeof (d as Record<string, unknown>)[k] === 'string') &&
         isStrings((d as Record<string, unknown>).p) &&
         isStrings((d as Record<string, unknown>).g),
     )

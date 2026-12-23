@@ -1,98 +1,21 @@
-import type { UiStrings } from "./strings.js";
-
-export interface SearchDoc {
-  u: string;
-  t: string;
-  f: string;
-  h: string;
-  p: string[];
-  g: string[];
-  d: string;
-  x: string;
-  /** Title pinyin, syllable-cased; section docs omit it (a page-level hit
-   *  names the page, not every section under it). */
-  y?: string;
-  /** Title/heading pinyin initials ("td" for 梯度). */
-  i?: string;
-  /** Section-heading pinyin. */
-  s?: string;
-  /** Body pinyin prefix (no alternates). */
-  b?: string;
-}
-
-/** The core index: each page's metadata once, and every document with only
- *  its page, anchor, heading and pinyin. The bodies live in a second file. */
-export interface SearchIndex {
-  v: number;
-  pages: { u: string; t: string; f: string; p: string[]; g: string[]; d: string; y?: string; i?: string }[];
-  docs: { p: number; u: string; h: string; i?: string; s?: string }[];
-}
-
-/** The second file, fetched on the first keystroke: the page rows' lead text
- *  by page index, and the section bodies by doc index. */
-export interface SearchBody {
-  v: number;
-  lead: string[];
-  text: Record<string, string>;
-  pinyin: Record<string, string>;
-}
-
-interface Prepared {
-  doc: SearchDoc;
-  idx: number;
-  page: string;
-  lt: string;
-  lf: string;
-  lh: string;
-  lg: string;
-  lp: string;
-  lx: string;
-  ct: string;
-  ch: string;
-  cx: string;
-  /** Pinyin streams keep their syllable capitals (see pyAt); the initials
-   *  field is already all capitals. */
-  ly: string[];
-  li: string;
-  ls: string[];
-  lb: string;
-}
+import type { SearchBody, SearchIndex } from "../../../src/render/search-index.js";
+import { attachBody, lower, parseQuery, prepareIndex, rankPages, type Prepared } from "./search-model.js";
+import { fill, uiStrings as t } from "./strings.js";
+import { readStore, writeStore } from "./store.js";
 
 interface Hit {
   start: number;
   end: number;
 }
 
-interface SearchGlobal {
-  __NOTEFLOW_SEARCH__?: { open: () => void };
-}
-
-const PAGE_LIMIT = 80;
+const ROW_LIMIT = 80;
 const SECTION_LIMIT = 8;
-const MAX_TEXT = 5000;
 const SNIPPET_WIDTH = 132;
 
 let prepared: Prepared[] | null = null;
-let loading: Promise<void> | null = null;
-let loadFailed = false;
-/** Whether the body file (the prose) is in; titles and headings alone match
- *  before that, and the dialog re-runs the query once it arrives. */
-let bodiesIn = false;
-let bodyLoading: Promise<void> | null = null;
-/** The parsed core index, kept so a body can be folded in once it arrives. */
-let core: SearchIndex | null = null;
-/** What the dialog currently shows, re-run when the bodies land. */
-let lastQuery = "";
-
-/** The UI text table, injected by the loader (initSearch); this module is
- *  also imported directly by tests, so it carries no sibling value import. */
-let UI: UiStrings | null = null;
-
-const fill = (template: string, vars: Record<string, string | number>): string =>
-  template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
-
-const t = (): UiStrings => UI as UiStrings;
-
+let layout = "";
+let loading: "idle" | "pending" | "failed" | "stale" | "complete" = "idle";
+let titlesOnly = false;
 let dialog: HTMLDialogElement | null = null;
 let input: HTMLInputElement | null = null;
 let listBox: HTMLElement | null = null;
@@ -104,61 +27,27 @@ let active = -1;
 let lastFocus: HTMLElement | null = null;
 let composingNow = false;
 
-const lower = (s: string): string => s.normalize("NFKC").toLowerCase();
-const normalizeText = (s: string): string => s.replace(/\s+/g, " ").trim();
-// "单用户 root 模式" (spaces around Latin) must match a query typed without them
-const compact = (s: string): string => s.replace(/\s+/g, "");
-const streams = (s: string | undefined): string[] => (s || "").split("|").filter(Boolean);
-
-export function prepare(doc: SearchDoc, idx: number): Prepared {
-  const x = normalizeText(doc.x).slice(0, MAX_TEXT);
-  const lt = lower(doc.t);
-  const lh = lower(doc.h);
-  const lx = lower(x);
-  return {
-    doc: { ...doc, x },
-    idx,
-    page: doc.u.split("#")[0] || doc.u,
-    lt,
-    lf: lower(doc.f || ""),
-    lh,
-    lg: lower(doc.g.join(" ")),
-    lp: lower(doc.p.join(" ")),
-    lx,
-    ct: compact(lt),
-    ch: compact(lh),
-    cx: compact(lx),
-    ly: streams(doc.y),
-    li: doc.i || "",
-    ls: streams(doc.s),
-    lb: doc.b || "",
-  };
-}
-
-const HISTORY_KEY = "search-history";
+const historyKey = () => `noteflow:search:${dataUrl("searchIndex")}`;
 const HISTORY_LIMIT = 8;
+const normalizeText = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 function readHistory(): string[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
-    return Array.isArray(raw) ? raw.filter((q) => typeof q === "string" && q.trim()) : [];
+    const raw = JSON.parse(readStore(localStorage, historyKey()) || "[]");
+    return Array.isArray(raw) ? raw.filter((q) => typeof q === "string" && q.trim()).slice(0, HISTORY_LIMIT) : [];
   } catch {
     return [];
   }
 }
 
 function writeHistory(list: string[]): void {
-  try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_LIMIT)));
-  } catch {
-    /* private mode etc. — history is best-effort */
-  }
+  writeStore(localStorage, historyKey(), JSON.stringify(list.slice(0, HISTORY_LIMIT)));
 }
 
 function recordHistory(query: string): void {
   const q = normalizeText(query);
   if (!q) return;
-  writeHistory([q, ...readHistory().filter((h) => h !== q)].slice(0, HISTORY_LIMIT));
+  writeHistory([q, ...readHistory().filter((h) => h !== q)]);
 }
 
 function dataUrl(name: "searchIndex" | "searchBody"): string {
@@ -166,302 +55,40 @@ function dataUrl(name: "searchIndex" | "searchBody"): string {
   return (name === "searchIndex" ? el?.dataset.searchIndex : el?.dataset.searchBody) || "";
 }
 
-/** Expand the core index into one document per entry, page fields filled in.
- *  `body` (when it has landed) adds the prose; before that every `x` is "". */
-export function expand(index: SearchIndex, body: SearchBody | null): SearchDoc[] {
-  return index.docs.map((d, i) => {
-    const page = index.pages[d.p];
-    return {
-      u: page.u + d.u,
-      t: page.t,
-      f: page.f,
-      p: page.p,
-      g: page.g,
-      d: page.d,
-      y: d.u ? undefined : page.y,
-      h: d.h,
-      i: d.i,
-      s: d.s,
-      x: d.u ? body?.text[i] ?? "" : body?.lead[d.p] ?? "",
-      b: body?.pinyin[i],
-    } as SearchDoc;
-  });
-}
-
-function prepareAll(index: SearchIndex, body: SearchBody | null): Prepared[] {
-  return expand(index, body).map((doc, i) => prepare(doc, i));
-}
-
-function ensureLoaded(): Promise<void> {
-  if (prepared) return Promise.resolve();
-  if (loading) return loading;
-  const url = dataUrl("searchIndex");
-  if (!url) {
-    loadFailed = true;
-    return Promise.resolve();
-  }
-  loading = fetch(url, { credentials: "same-origin" })
-    .then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json() as Promise<SearchIndex>;
-    })
-    .then((index) => {
-      core = index;
-      prepared = prepareAll(index, null);
-      loadFailed = false;
-    })
-    .catch(() => {
-      loadFailed = true;
-      prepared = null;
-      loading = null;
-      throw new Error("index load failed");
-    });
-  return loading.catch(() => undefined);
-}
-
-/** The prose file. When it lands, the dialog re-runs what it shows, ranked
- *  with the bodies now known. */
-function ensureBodies(): Promise<void> {
-  if (bodiesIn || !core) return Promise.resolve();
-  if (bodyLoading) return bodyLoading;
-  const url = dataUrl("searchBody");
-  if (!url) {
-    bodiesIn = true; // nothing to add; keep ranking on titles
-    return Promise.resolve();
-  }
-  bodyLoading = fetch(url, { credentials: "same-origin" })
-    .then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return res.json() as Promise<SearchBody>;
-    })
-    .then((body) => {
-      prepared = prepareAll(core!, body);
-      bodiesIn = true;
-      if (lastQuery) runSearch(lastQuery);
-    })
-    .catch(() => {
-      bodyLoading = null; // a later keystroke retries
-    });
-  return bodyLoading;
-}
-
-// Ranking is tiered, not additive: title > section heading/filename > tag >
-// body. The score only orders pages within a tier, and a doc's tier is only as
-// good as its weakest token's best field.
-const TIER_TITLE = 0;
-const TIER_NAME = 1;
-const TIER_TAG = 2;
-const TIER_BODY = 3;
-
-interface DocMatch {
-  tier: number;
-  score: number;
-  /** Matched on this doc's own fields (heading/body), not just page metadata. */
-  own: boolean;
-  /** Query tokens this doc's fields matched. */
-  terms: string[];
-}
-
-export interface PageHit {
-  tier: number;
-  score: number;
-  /** Index of the page's first matching doc; keeps ties in content order. */
-  order: number;
-  pageDoc: Prepared;
-  sections: { prep: Prepared; score: number; terms: string[] }[];
-  /** The distinct query tokens any doc of this page matched. */
-  terms: string[];
-}
-
-/** 0 = exact, 1 = contains, 2 = contains once whitespace is stripped, 3 = no match. */
-function grade(v: string, cv: string, tok: string): number {
-  if (v === tok) return 0;
-  if (v.includes(tok)) return 1;
-  if (cv.includes(tok)) return 2;
-  return 3;
-}
-
-/** A pinyin stream capitalises each syllable, so a lowercase token matches
- *  case-insensitively but counts only where it begins one: "tidu" hits 梯度
- *  (TiDu), "idu" does not. Returns the match offset, -1 for none. */
-function pyAt(stream: string, tok: string): number {
-  const lower = stream.toLowerCase();
-  for (let at = lower.indexOf(tok); at >= 0; at = lower.indexOf(tok, at + 1)) {
-    if (at === 0 || (stream[at] >= "A" && stream[at] <= "Z")) return at;
-  }
-  return -1;
-}
-
-/** Pinyin initials are one capital per syllable, so a run of consecutive
- *  capitals at a syllable start matches too ("td" -> 梯度). */
-function initialsAt(stream: string, tok: string): number {
-  return stream.toUpperCase().indexOf(tok.toUpperCase());
-}
-
-/** A Latin token's pinyin-side hit: its score, and the field it landed in so
- *  a body transliteration cannot outrank a real heading match. Null for none. */
-function pinyinHit(doc: Prepared, tok: string): { score: number; tier: number } | null {
-  if (!/^[a-z0-9]+$/.test(tok)) return null;
-  let hit: { score: number; tier: number } | null = null;
-  const take = (score: number, tier: number): void => {
-    if (!hit || score > hit.score) hit = { score, tier };
-  };
-  for (const y of doc.ly) {
-    if (y.toLowerCase() === tok) take(22, TIER_TITLE);
-    else if (pyAt(y, tok) >= 0) take(10, TIER_TITLE);
-  }
-  // Initials are one letter per syllable: two-char runs only ("td" -> 梯度).
-  if (doc.li && tok.length > 1 && initialsAt(doc.li, tok) >= 0) take(12, TIER_TITLE);
-  for (const h of doc.ls) if (pyAt(h, tok) >= 0) take(8, TIER_NAME);
-  if (doc.lb && pyAt(doc.lb, tok) >= 0) take(4, TIER_BODY);
-  return hit;
-}
-
-function matchDoc(doc: Prepared, tokens: string[], all: boolean): DocMatch | null {
-  let score = 0;
-  let tier = TIER_TITLE;
-  let own = false;
-  const terms: string[] = [];
-  for (const tok of tokens) {
-    let s = 0;
-    let tokTier = TIER_BODY;
-    const gt = grade(doc.lt, doc.ct, tok);
-    if (gt < 3) {
-      s += gt === 0 ? 26 : 11;
-      tokTier = TIER_TITLE;
-    }
-    const gh = grade(doc.lh, doc.ch, tok);
-    if (gh < 3) {
-      s += gh === 0 ? 34 : 16;
-      tokTier = Math.min(tokTier, TIER_NAME);
-      own = true;
-    }
-    const gf = grade(doc.lf, "", tok);
-    if (gf < 3) {
-      s += gf === 0 ? 20 : 9;
-      tokTier = Math.min(tokTier, TIER_NAME);
-    }
-    if (doc.lg.includes(tok)) {
-      s += 8;
-      tokTier = Math.min(tokTier, TIER_TAG);
-    }
-    if (doc.lp.includes(tok)) s += 5;
-    if (!s && doc.li && tok.length > 1 && initialsAt(doc.li, tok) >= 0) {
-      // Initials of a title or heading ("td" -> 梯度).
-      s += 12;
-      own = true;
-    }
-    const at = doc.lx.indexOf(tok);
-    if (at >= 0) {
-      let hits = 0;
-      let pos = at;
-      while (pos >= 0 && hits < 4) {
-        hits++;
-        pos = doc.lx.indexOf(tok, pos + tok.length);
-      }
-      s += 3 + (hits - 1) + (at < 60 ? 3 : at < 180 ? 1 : 0);
-      own = true;
-    } else if (doc.cx.includes(tok)) {
-      s += 3;
-      own = true;
-    }
-    if (!s) {
-      const py = pinyinHit(doc, tok);
-      if (py) {
-        s = py.score;
-        tokTier = py.tier;
-        own = py.tier <= TIER_NAME;
-      }
-    }
-    if (!s) {
-      if (all) return null;
-      continue;
-    }
-    terms.push(tok);
-    score += s;
-    tier = Math.max(tier, tokTier);
-  }
-  if (!terms.length) return null;
-  if (tokens.length > 1) {
-    const phrase = tokens.join(" ");
-    if (doc.lh.includes(phrase)) score += 12;
-    if (doc.lt.includes(phrase)) score += 8;
-  }
-  return { tier, score, own, terms };
-}
-
-// The map is fixed once the index loads; built once per `prepared` array.
-const pageDocMaps = new WeakMap<Prepared[], Map<string, Prepared>>();
-
-function pageDocMap(docs: Prepared[]): Map<string, Prepared> {
-  let m = pageDocMaps.get(docs);
-  if (!m) {
-    m = new Map();
-    for (const p of docs) if (!p.doc.h) m.set(p.page, p);
-    pageDocMaps.set(docs, m);
-  }
-  return m;
-}
-
-/** `all` requires every token in one doc (the normal search). The caller
- *  retries with `all: false` when that finds nothing: a doc may match any
- *  subset of the tokens, and pages sort by how many distinct tokens their docs
- *  matched first — "sg lang 调度" then finds every note holding any of them. */
-const TAG_FILTER = /^tag:(.+)$/i;
-
-/** `tag:x` tokens are filters rather than words: every hit must carry the tag.
- *  Tag mode (`#x`) is a filter with no words. */
-function splitQuery(tokens: string[], tagMode: boolean): { words: string[]; tags: string[] } {
-  if (tagMode) return { words: [], tags: tokens };
-  return {
-    words: tokens.filter((tok) => !TAG_FILTER.test(tok)),
-    tags: tokens.flatMap((tok) => TAG_FILTER.exec(tok)?.[1].toLowerCase() ?? []),
-  };
-}
-
-export function rankPages(docs: Prepared[], tokens: string[], tagMode: boolean, all = true): PageHit[] {
-  const pageDocs = pageDocMap(docs);
-  const { words, tags } = splitQuery(tokens, tagMode);
-  const pages = new Map<string, PageHit>();
-  const terms = new Map<string, Set<string>>();
-  for (const prep of docs) {
-    if (tags.some((tag) => !prep.doc.g.some((g) => lower(g) === tag))) continue;
-    const m: DocMatch | null = words.length
-      ? matchDoc(prep, words, all)
-      : { tier: TIER_TAG, score: 0, own: false, terms: tags };
-    if (!m) continue;
-    let ph = pages.get(prep.page);
-    if (!ph) {
-      ph = {
-        tier: m.tier,
-        score: m.score,
-        order: prep.idx,
-        pageDoc: pageDocs.get(prep.page) ?? prep,
-        sections: [],
-        terms: [],
-      };
-      pages.set(prep.page, ph);
-      terms.set(prep.page, new Set());
+async function load(): Promise<void> {
+  loading = "pending";
+  try {
+    const url = dataUrl(prepared ? "searchBody" : "searchIndex");
+    if (!url) throw new Error("Missing search URL");
+    const res = await fetch(url, { cache: "no-cache" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!prepared) {
+      const index: SearchIndex = await res.json();
+      prepared = prepareIndex(index);
+      layout = index.layout;
+      loading = "idle";
     } else {
-      ph.tier = Math.min(ph.tier, m.tier);
-      ph.score = Math.max(ph.score, m.score);
+      const body: SearchBody = await res.json();
+      loading = attachBody(prepared, layout, body) ? "complete" : "stale";
     }
-    for (const tok of m.terms) terms.get(prep.page)!.add(tok);
-    // Section rows need the section's own heading/body match; a title or tag
-    // hit belongs to the page, not to every section under it.
-    if (prep.doc.h && m.own) ph.sections.push({ prep, score: m.score, terms: m.terms });
+  } catch {
+    loading = "failed";
   }
-  for (const ph of pages.values()) {
-    ph.terms = [...terms.get(ph.pageDoc.page)!];
-    ph.sections.sort((a, b) => b.score - a.score || a.prep.idx - b.prep.idx);
-  }
-  return [...pages.values()].sort(
-    (a, b) =>
-      (all ? 0 : b.terms.length - a.terms.length) ||
-      a.tier - b.tier ||
-      b.score - a.score ||
-      a.order - b.order
-  );
+  runSearch(true);
+}
+
+function retryButton(): HTMLButtonElement {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "sr-retry";
+  btn.textContent = t().retry;
+  btn.addEventListener("click", () => {
+    if (loading === "stale") prepared = null;
+    loading = "idle";
+    input?.focus({ preventScroll: true });
+    runSearch();
+  });
+  return btn;
 }
 
 function findHits(text: string, tokens: string[]): Hit[] {
@@ -535,9 +162,8 @@ function appendHighlighted(parent: HTMLElement | DocumentFragment, text: string,
   if (cursor < text.length) parent.append(text.slice(cursor));
 }
 
-function snippet(text: string, tokens: string[]): DocumentFragment {
+function snippet(clean: string, tokens: string[]): DocumentFragment {
   const frag = document.createDocumentFragment();
-  const clean = normalizeText(text);
   if (!clean) return frag;
   const hay = lower(clean);
   let at = -1;
@@ -577,10 +203,6 @@ function topTags(docs: Prepared[], limit: number): [string, number][] {
     .slice(0, limit);
 }
 
-function pathOf(doc: SearchDoc): string {
-  return doc.p.filter(Boolean).join(" / ");
-}
-
 function setFooter(note: string, status: string): void {
   if (footerNote) footerNote.textContent = note;
   if (statusEl) statusEl.textContent = status;
@@ -612,31 +234,38 @@ function moveActive(delta: number): void {
   setActive(base + delta);
 }
 
-function resultRow(prep: Prepared, tokens: string[], isPageRow: boolean): HTMLAnchorElement {
+function option(prep: Prepared): HTMLAnchorElement {
   const a = document.createElement("a");
   a.className = "sr-row";
   a.href = prep.doc.u;
   a.id = `sr-opt-${rows.length}`;
   a.setAttribute("role", "option");
   a.setAttribute("aria-selected", "false");
-  // Group headers are presentation-only in the listbox; each option names itself.
   a.setAttribute("aria-label", prep.doc.h ? `${prep.doc.t} — ${prep.doc.h}` : prep.doc.t);
+  const index = rows.push(a) - 1;
+  a.addEventListener("pointermove", () => {
+    if (index !== active) setActive(index);
+  });
+  return a;
+}
 
+function resultRow(prep: Prepared, tokens: string[], snippets: boolean): HTMLAnchorElement {
+  const a = option(prep);
   const main = document.createElement("span");
   main.className = "sr-row-main";
-  // The group header already shows the title, so the page row carries only the
-  // lead snippet; the title stands in for a page with no lead text at all.
-  const headText = isPageRow ? (prep.doc.x ? "" : prep.doc.t) : prep.doc.h;
+  const headText = prep.doc.h;
   if (headText) {
     const head = document.createElement("span");
     head.className = "sr-row-head";
     appendHighlighted(head, headText, findHits(headText, tokens));
     main.append(head);
   }
-  const snip = document.createElement("span");
-  snip.className = "sr-row-snip";
-  snip.append(snippet(prep.doc.x, tokens));
-  main.append(snip);
+  if (snippets && prep.doc.x) {
+    const snip = document.createElement("span");
+    snip.className = "sr-row-snip";
+    snip.append(snippet(prep.doc.x, tokens));
+    main.append(snip);
+  }
   a.append(main);
 
   const go = document.createElement("span");
@@ -645,20 +274,15 @@ function resultRow(prep: Prepared, tokens: string[], isPageRow: boolean): HTMLAn
   go.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>';
   a.append(go);
 
-  a.addEventListener("pointermove", () => {
-    const i = rows.indexOf(a);
-    if (i >= 0 && i !== active) setActive(i);
-  });
-  rows.push(a);
   return a;
 }
 
 /** `partial`: the OR fallback's matched tokens for this page, or null when
  *  every token matched and no label is needed. */
-function groupHeader(prep: Prepared, tokens: string[], partial: string[] | null): HTMLElement {
-  const head = document.createElement("div");
-  head.className = "sr-group";
-  head.setAttribute("role", "presentation");
+function groupHeader(prep: Prepared, tokens: string[], partial: string[] | null, standalone: boolean): HTMLElement {
+  const head = standalone ? option(prep) : document.createElement("div");
+  head.classList.add("sr-group");
+  if (!standalone) head.setAttribute("role", "presentation");
 
   const icon = document.createElement("span");
   icon.className = "sr-group-icon";
@@ -669,15 +293,15 @@ function groupHeader(prep: Prepared, tokens: string[], partial: string[] | null)
   const text = document.createElement("span");
   text.className = "sr-group-text";
 
-  const title = document.createElement("a");
+  const title = document.createElement(standalone ? "span" : "a");
   title.className = "sr-group-title";
-  title.href = prep.page;
+  if (!standalone) title.setAttribute("href", prep.page);
   appendHighlighted(title, prep.doc.t, findHits(prep.doc.t, tokens));
   text.append(title);
 
-  const path = pathOf(prep.doc);
+  const path = prep.doc.p.join(" / ");
   const tags = prep.doc.g
-    .filter((g) => !path.split(" / ").includes(g))
+    .filter((g) => !prep.doc.p.includes(g))
     .map((g) => "#" + g)
     .join(" ");
   const meta = [path, prep.doc.d, tags].filter(Boolean).join(" · ");
@@ -714,32 +338,17 @@ function messageBox(title: string, note: string, retry: boolean): HTMLElement {
     p.textContent = note;
     box.append(p);
   }
-  if (retry) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn";
-    btn.textContent = t().retry;
-    btn.addEventListener("click", () => {
-      // loadFailed cleared, so ensureLoaded() fetches the index again.
-      loading = null;
-      loadFailed = false;
-      renderMessage(t().loadingIndex, "", false);
-      void ensureLoaded().then(() => {
-        if (!dialog?.open) return;
-        if (loadFailed) renderMessage(t().searchFailed, t().searchFailedNote, true);
-        else runSearch(input?.value || "");
-      });
-    });
-    box.append(btn);
-  }
+  if (retry) box.append(retryButton());
   return box;
 }
 
 function resetResults(): void {
   listBox?.replaceChildren();
+  if (listBox) listBox.scrollTop = 0;
   rows = [];
   active = -1;
   input?.removeAttribute("aria-activedescendant");
+  listBox?.setAttribute("aria-label", t().searchResults);
   listBox?.setAttribute("aria-busy", "false");
 }
 
@@ -757,6 +366,9 @@ function renderEmpty(): void {
   box.className = "sr-empty";
 
   if (history.length) {
+    const heading = document.createElement("p");
+    heading.className = "sr-empty-title";
+    heading.textContent = t().recentSearches;
     const ul = document.createElement("ul");
     ul.className = "sr-hist";
     ul.setAttribute("role", "presentation");
@@ -780,7 +392,8 @@ function renderEmpty(): void {
       run.addEventListener("click", () => {
         if (!input) return;
         input.value = q;
-        runSearch(q);
+        input.focus({ preventScroll: true });
+        runSearch();
       });
       rows.push(run);
 
@@ -799,7 +412,7 @@ function renderEmpty(): void {
       li.append(run, x);
       ul.append(li);
     }
-    box.append(ul);
+    box.append(heading, ul);
   }
 
   if (tags.length) {
@@ -821,7 +434,7 @@ function renderEmpty(): void {
         if (!input) return;
         input.value = "#" + tag;
         input.focus({ preventScroll: true });
-        runSearch(input.value);
+        runSearch();
       });
       cloud.append(btn);
     }
@@ -838,89 +451,78 @@ function renderMessage(title: string, note: string, retry: boolean): void {
   setFooter("", "");
 }
 
-function runSearch(raw: string): void {
-  if (!listBox) return;
-  const query = normalizeText(raw);
-  lastQuery = query;
+function runSearch(refresh = false): void {
+  if (!dialog?.open || !listBox || !input || composingNow) return;
   if (!prepared) {
-    if (loadFailed) renderMessage(t().searchFailed, t().searchFailedNote, true);
-    else renderMessage(t().loadingIndex, "", false);
+    if (loading === "idle") void load();
+    if (loading === "failed") renderMessage(t().searchFailed, t().searchFailedNote, true);
+    else {
+      renderMessage(t().loadingIndex, "", false);
+      listBox.setAttribute("aria-busy", "true");
+    }
     return;
   }
-  if (!query) {
-    renderEmpty();
-    return;
-  }
+  const raw = normalizeText(input.value);
+  const query = parseQuery(raw, titlesOnly);
+  const { words, tags } = query;
+  if (!words.length && !tags.length) return renderEmpty();
 
-  // The first real query asks for the prose; until it lands, titles and
-  // headings rank on their own.
-  void ensureBodies();
-
-  const tagMatch = /^#(\S+)$/.exec(query);
-  const tagMode = !!tagMatch;
-  const tokens = tagMode ? [lower(tagMatch[1])] : lower(query).split(/\s+/).filter(Boolean);
-  if (!tokens[0]) {
-    renderEmpty();
-    return;
-  }
-
-  let ranked = rankPages(prepared, tokens, tagMode);
+  const fullText = !titlesOnly && words.length > 0;
+  if (fullText && loading === "idle") void load();
+  const pending = fullText && loading === "pending";
+  const failed = fullText && (loading === "failed" || loading === "stale");
+  const notice = pending ? t().loadingBody : failed ? t().bodyFailed : "";
+  let ranked = rankPages(prepared, query);
   let partial = false;
-  if (!ranked.length && !tagMode && tokens.length > 1) {
-    ranked = rankPages(prepared, tokens, tagMode, false);
+  if (!ranked.length && words.length > 1) {
+    ranked = rankPages(prepared, query, false);
     partial = ranked.length > 0;
   }
-
-  resetResults();
-
-  // A filter is not a word to highlight; a tag-only query still marks its tag.
-  const marks = tagMode ? tokens : tokens.filter((tok) => !TAG_FILTER.test(tok));
   if (!ranked.length) {
-    renderMessage(t().noMatches, fill(t().noMatchesNote, { q: query }), false);
-    listBox.setAttribute("aria-label", fill(t().searchResultsCount, { n: 0 }));
-    setFooter("", fill(t().resultMany, { n: 0 }));
+    if (notice) {
+      renderMessage(notice, failed ? t().searchFailedNote : "", failed);
+      listBox.setAttribute("aria-busy", String(pending));
+    } else {
+      renderMessage(t().noMatches, fill(t().noMatchesNote, { q: raw }), false);
+      setFooter("", fill(t().resultMany, { n: 0 }));
+    }
     return;
   }
 
-  let shown = 0;
+  const selected = refresh ? rows[active]?.getAttribute("href") : null;
+  resetResults();
+  const marks = words.length ? words : tags;
+  const snippets = fullText && loading === "complete";
   let pagesShown = 0;
-  let truncated = false;
   for (const ph of ranked) {
-    const budget = PAGE_LIMIT - shown;
-    if (budget <= 0) {
-      truncated = true;
-      break;
-    }
-    const sections = ph.sections.slice(0, Math.min(SECTION_LIMIT, budget - 1));
-    if (sections.length < ph.sections.length) truncated = true;
-    // Skip the page row when it has no lead text and section rows exist; a
-    // group always keeps at least one row as its keyboard option.
-    const showPageRow = !!ph.pageDoc.doc.x || sections.length === 0;
-
+    const budget = ROW_LIMIT - rows.length;
+    if (budget <= 0) break;
+    const lead = snippets && ph.matchesPage && !!ph.pageDoc.doc.x;
+    const sections = ph.sections.slice(0, Math.min(SECTION_LIMIT, budget - Number(lead)));
     const group = document.createElement("div");
     group.className = "sr-result-group";
     group.setAttribute("role", "presentation");
-    group.append(groupHeader(ph.pageDoc, marks, partial ? ph.terms : null));
-    const opts = document.createElement("div");
-    opts.className = "sr-options";
-    if (showPageRow) opts.append(resultRow(ph.pageDoc, marks, true));
-    for (const s of sections) opts.append(resultRow(s.prep, marks, false));
-    group.append(opts);
+    group.append(groupHeader(ph.pageDoc, marks, partial ? ph.terms : null, !lead && !sections.length));
+    if (lead || sections.length) {
+      const opts = document.createElement("div");
+      opts.className = "sr-options";
+      if (lead) opts.append(resultRow(ph.pageDoc, marks, true));
+      for (const s of sections) opts.append(resultRow(s.prep, marks, snippets));
+      group.append(opts);
+    }
     listBox.append(group);
-    shown += (showPageRow ? 1 : 0) + sections.length;
-    pagesShown += 1;
+    pagesShown++;
   }
 
+  listBox.setAttribute("aria-busy", String(pending));
   listBox.setAttribute("aria-label", fill(t().searchResultsCount, { n: ranked.length }));
+  const truncated = pagesShown < ranked.length ? fill(t().showingFirst, { shown: pagesShown, total: ranked.length }) : "";
   setFooter(
-    truncated ? fill(t().showingFirst, { shown: pagesShown, total: ranked.length }) : "",
-    partial
-      ? fill(t().partialMatches, { n: ranked.length })
-      : ranked.length === 1
-        ? t().resultOne
-        : fill(t().resultMany, { n: ranked.length })
+    notice || truncated,
+    partial ? fill(t().partialMatches, { n: ranked.length }) : ranked.length === 1 ? t().resultOne : fill(t().resultMany, { n: ranked.length })
   );
-  if (rows.length) setActive(0);
+  if (failed) footerNote?.append(retryButton());
+  setActive(selected ? rows.findIndex((row) => row.getAttribute("href") === selected) : 0);
 }
 
 function svgIcon(paths: string[]): SVGSVGElement {
@@ -986,7 +588,24 @@ function buildDialog(): HTMLDialogElement {
   foot.append(note, status);
   foot.hidden = true;
 
-  d.append(bar, results, foot);
+  const scopes = document.createElement("div");
+  scopes.className = "sr-scopes";
+  scopes.setAttribute("role", "group");
+  scopes.setAttribute("aria-label", t().searchScope);
+  for (const titles of [false, true]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = titles ? t().searchTitles : t().searchAll;
+    button.setAttribute("aria-pressed", String(titles === titlesOnly));
+    button.addEventListener("click", () => {
+      titlesOnly = titles;
+      for (const item of scopes.children) item.setAttribute("aria-pressed", String(item === button));
+      field.focus({ preventScroll: true });
+      runSearch();
+    });
+    scopes.append(button);
+  }
+  d.append(bar, scopes, results, foot);
   document.body.append(d);
 
   input = field;
@@ -1002,11 +621,11 @@ function buildDialog(): HTMLDialogElement {
   });
   field.addEventListener("compositionend", () => {
     composingNow = false;
-    runSearch(field.value);
+    runSearch();
   });
 
   field.addEventListener("input", () => {
-    if (!composingNow) runSearch(field.value);
+    if (!composingNow) runSearch();
   });
 
   field.addEventListener("keydown", (e) => {
@@ -1056,7 +675,7 @@ function buildDialog(): HTMLDialogElement {
   return d;
 }
 
-function open(): void {
+export function openSearch(): void {
   if (!dialog) dialog = buildDialog();
   if (dialog.open) return;
   lastFocus = (document.activeElement as HTMLElement | null) ?? null;
@@ -1064,19 +683,7 @@ function open(): void {
   dialog.showModal();
   if (input) input.value = "";
   input?.focus({ preventScroll: true });
-  if (prepared) runSearch("");
-  else {
-    renderMessage(loadFailed ? t().searchFailed : t().loadingIndex, "", loadFailed);
-    void ensureLoaded().then(() => {
-      if (dialog?.open) runSearch("");
-    });
-  }
-}
-
-export function initSearch(strings: UiStrings): void {
-  const existing = (window as unknown as SearchGlobal).__NOTEFLOW_SEARCH__;
-  if (existing) return;
-  UI = strings;
-
-  (window as unknown as SearchGlobal).__NOTEFLOW_SEARCH__ = { open };
+  composingNow = false;
+  if (loading === "failed") loading = "idle";
+  runSearch();
 }

@@ -1,19 +1,12 @@
 // The header button and Ctrl/Cmd-K open the lazily loaded search dialog;
 // clicks are delegated because soft navigation replaces the header.
 import { onNavigate } from "./spa.js";
-import { uiStrings } from "./strings.js";
 
 export function initSearchEntry(): void {
   if (!document.querySelector("[data-search-open]")) return;
 
-  let loader: Promise<unknown> | null = null;
-  const load = (): Promise<unknown> => {
-    loader ??= import("./search.js").then((m) => m.initSearch(uiStrings()));
-    return loader;
-  };
-
-  const api = (): { open: () => void } | undefined =>
-    (window as unknown as { __NOTEFLOW_SEARCH__?: { open: () => void } }).__NOTEFLOW_SEARCH__;
+  const load = () => import("./search.js");
+  const open = () => void load().then((m) => m.openSearch());
 
   const isTyping = (t: EventTarget | null): boolean => {
     const el = t as HTMLElement | null;
@@ -27,8 +20,7 @@ export function initSearchEntry(): void {
     if (e.isComposing || e.keyCode === 229) return;
     if (!fromShortcut(e)) return;
     e.preventDefault();
-    if (api()) void api()!.open();
-    else void load().then(() => api()?.open());
+    open();
   });
 
   document.addEventListener(
@@ -37,8 +29,7 @@ export function initSearchEntry(): void {
       const trigger = (e.target as Element).closest?.("[data-search-open]");
       if (!trigger) return;
       e.preventDefault();
-      if (api()) void api()!.open();
-      else void load().then(() => api()?.open());
+      open();
     },
     true
   );

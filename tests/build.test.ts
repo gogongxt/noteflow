@@ -1,3 +1,4 @@
+import type { SearchIndex, SearchBody } from '../src/render/search-index.ts';
 import { test, suite, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -136,8 +137,8 @@ test('search index contains only public pages; private titles and paths never ap
   await shared;
   const rawIndex = fs.readFileSync(path.join(dist, 'search-index.json'), 'utf8');
   const rawBody = fs.readFileSync(path.join(dist, 'search-body.json'), 'utf8');
-  const index = JSON.parse(rawIndex) as { v: number; pages: { u: string }[]; docs: { p: number; u: string }[] };
-  assert.equal(index.v, 2);
+  const index = JSON.parse(rawIndex) as SearchIndex;
+  assert.equal(index.v, 3);
   assert.ok(index.docs.length > 0, 'index should not be empty');
   for (const secret of ['Account secrets', 'Weekend journal', 'Private attachment', 'Draft: unsettled ideas', 'Private notes']) {
     assert.ok(!rawIndex.includes(secret), `index leaks private content "${secret}"`);
@@ -149,19 +150,20 @@ test('search index contains only public pages; private titles and paths never ap
     assert.ok(fs.existsSync(file), `index points to a nonexistent page: ${page.u}`);
   }
   // Every document names its page by index; every body row names a real doc.
-  const body = JSON.parse(rawBody) as { lead: string[]; text: Record<string, string> };
+  const body = JSON.parse(rawBody) as SearchBody;
   for (const d of index.docs) {
     assert.ok(d.p >= 0 && d.p < index.pages.length, `doc page index out of range: ${d.p}`);
     assert.match(d.u, /^(?:#.*)?$/, `a doc anchor is "" or "#id", got ${d.u}`);
   }
-  assert.equal(body.lead.length, index.pages.length, 'one lead per page');
-  for (const k of Object.keys(body.text)) assert.ok(Number(k) < index.docs.length, `body row names a nonexistent doc: ${k}`);
+  assert.equal(body.layout, index.layout);
+  assert.equal(body.text.length, index.docs.length);
+  assert.equal(body.pinyin.length, index.docs.length);
 });
 
 test('search.js is self-hosted and browser-loadable (no TS types)', async () => {
   await shared;
   const js = fs.readFileSync(findAsset('search.js'), 'utf8');
-  assert.ok(js.includes('initSearch'), 'should export initSearch');
+  assert.ok(js.includes('openSearch'), 'should export openSearch');
   assert.ok(!/interface\s|type\s+\w+\s*=|\bexport type\b/.test(js), 'browser scripts must not contain type declarations');
   const html = fs.readFileSync(path.join(dist, 'index.html'), 'utf8');
   assert.ok(html.includes('data-search-open'), 'header should have a search entry');
@@ -1257,14 +1259,14 @@ test('a private title is a leak only where it names the page, not where a public
     fs.writeFileSync(home, orig);
   }
 
-  // The search index's prose fields (the body file's `lead`/`text`, the core's
+  // The search index's prose fields (the body file's `text`, the core's
   // pinyin) are covered by the path probes only; a page's title field is a leak.
   const si = path.join(out, 'search-index.json');
   const sb = path.join(out, 'search-body.json');
   const raw = fs.readFileSync(si, 'utf8');
   const rawBody = fs.readFileSync(sb, 'utf8');
   const index = JSON.parse(raw) as { pages: Record<string, unknown>[]; docs: Record<string, unknown>[] };
-  const body = JSON.parse(rawBody) as { lead: string[]; text: Record<string, string> };
+  const body = JSON.parse(rawBody) as SearchBody;
   const one = (patch: Record<string, unknown>, at: 'page' | 'doc' = 'page') => {
     const next = at === 'page' ? { ...index, pages: [{ ...index.pages[0], ...patch }, ...index.pages.slice(1)] } : { ...index, docs: [{ ...index.docs[0], ...patch }, ...index.docs.slice(1)] };
     fs.writeFileSync(si, JSON.stringify(next));
@@ -1276,7 +1278,7 @@ test('a private title is a leak only where it names the page, not where a public
       assert.equal(one({ [f]: 'Account secrets' }), false, `the pinyin field ${f} is transliterated prose, not a name`);
     }
     assert.equal(one({ i: 'Account secrets', s: 'Account secrets' }, 'doc'), false, 'a heading pinyin is not a name');
-    fs.writeFileSync(sb, JSON.stringify({ ...body, lead: ['Account secrets', ...body.lead.slice(1)] }));
+    fs.writeFileSync(sb, JSON.stringify({ ...body, text: ['Account secrets', ...body.text.slice(1)] }));
     assert.equal(probe(out).includes('search-body.json'), false, 'the lead prose is not a naming field');
   } finally {
     fs.writeFileSync(si, raw);

@@ -29,6 +29,11 @@ performs one build; `./start.sh check` is the strict CI gate and never modifies
 notes or caches. `./start.sh lint` reports missing descriptions, duplicate
 titles, orphan notes, and broken links. Every command answers `--help`.
 
+Press **Ctrl K** (Mac: **⌘ K**) or **/** to search. **Titles & headings**
+finds notes and sections without downloading the full text. Use `#docker`
+to list notes with that tag, or `#docker network` to search within them.
+Switch back to **Full text** to include the body without retyping your search.
+
 Open **Recently read** below the sidebar directory to revisit the last 30
 notes in this browser. Selecting a note moves it to the top. Remove a single
 entry with **×**, or use the trash button to clear the list. History stays on
