@@ -20,7 +20,9 @@ export function initDrawer(): void {
     document.body.classList.add("nav-open");
     toggle()?.setAttribute("aria-expanded", "true");
     if (backdrop) backdrop.hidden = false;
-    sidebar.querySelector<HTMLElement>("a, summary, button")?.focus({ preventScroll: true });
+    const home = sidebar.querySelector<HTMLElement>(".drawer-nav a");
+    const first = home?.getClientRects().length ? home : sidebar.querySelector<HTMLElement>("[data-tree-all]");
+    first?.focus({ preventScroll: true });
   };
 
   const close = (restore = true): void => {
@@ -43,7 +45,10 @@ export function initDrawer(): void {
   // tree.ts may prevent the click (a group title that only expanded); a next
   // task is the first point after every listener has run.
   sidebar.addEventListener("click", (e) => {
-    if (!mqDrawer.matches || !(e.target as Element).closest("a[href]")) return;
+    if (!mqDrawer.matches) return;
+    const link = (e.target as Element).closest("a[href]");
+    if (!link) return;
+    if (link.closest(".drawer-nav")) return close();
     setTimeout(() => {
       if (!e.defaultPrevented) close(false);
     });

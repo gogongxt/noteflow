@@ -1469,7 +1469,11 @@ test('the brand mark is the sidebar toggle and the name stays the home link', as
   // On touch a tap parks :hover, which would keep the glyph over the logo.
   assert.match(css, /@media \(hover: hover\)\s*\{\s*\.brand-toggle:hover/, 'the hover swap should be gated on a hovering pointer');
   // Phones hide the brand name and their mark opens the drawer.
-  assert.match(html, /<nav class="sidebar-foot"[^>]*>\s*<a class="foot-home" href="\/">Home<\/a>/, 'the sidebar foot should carry the home link phones lost with the brand link');
+  assert.match(html, /<nav class="drawer-nav"[^>]*><a href="\/" aria-current="page">.*Home<\/a>/);
+  assert.ok(!html.includes('sidebar-foot'));
+  assert.equal(html.match(/<a [^>]*href="\/feed\.xml"/g)?.length, 1, 'RSS has a single visible entry in the footer');
+  assert.ok(html.includes('<a class="foot-feed" href="/feed.xml">'));
+  assert.ok(html.includes('<link rel="alternate" type="application/rss+xml"'), 'feed autodiscovery remains available');
 });
 
 test('repoUrl turns into a header GitHub link that opens off-site', async () => {

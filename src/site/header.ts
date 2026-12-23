@@ -47,11 +47,24 @@ export function pageClass(kind: PageKind): string {
   return `page-${kind}`;
 }
 
-const navItems = (ctx: SiteCtx): { href: string; label: string; kinds: PageKind[] }[] => [
-  { href: siteUrl(ctx.site, '/archives'), label: ctx.t.archives, kinds: ['archives'] },
-  { href: siteUrl(ctx.site, '/tags'), label: ctx.t.tags, kinds: ['tags', 'tag'] },
-  { href: siteUrl(ctx.site, '/feed.xml'), label: ctx.t.rss, kinds: [] },
-];
+const navIcons = {
+  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z',
+  archives: 'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  tags: 'M3 4a1 1 0 0 1 1-1h8l9 9-9 9-9-9zM8 8h.01',
+};
+
+export function siteNav(ctx: SiteCtx, kind: PageKind, placement: 'top' | 'drawer'): string {
+  const current = kind === 'tag' ? 'tags' : kind;
+  const link = (name: keyof typeof navIcons): string => {
+    const href = siteUrl(ctx.site, name === 'home' ? '/' : `/${name}`);
+    const icon = placement === 'drawer'
+      ? `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="${navIcons[name]}"/></svg>`
+      : '';
+    return `<a href="${esc(href)}"${name === current ? ' aria-current="page"' : ''}>${icon}${esc(ctx.t[name])}</a>`;
+  };
+  return `<nav class="${placement}-nav" aria-label="${esc(ctx.t.siteNav)}">` +
+    (placement === 'drawer' ? link('home') : '') + link('archives') + link('tags') + '</nav>';
+}
 
 function searchTrigger(t: SiteCtx['t'], assets: SiteCtx['assets']): string {
   const indexAttr =
@@ -104,10 +117,6 @@ export function header(
   const brand = hasSidebar
     ? `<div class="brand">${brandToggle(ctx.t, ctx.assets.mark)}<a class="brand-name" href="${home}">${siteName}</a></div>`
     : `<a class="brand" href="${home}" aria-label="${esc(ctx.t.backHome)}">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
-  const nav = navItems(ctx).map((n) => {
-    const active = n.kinds.includes(kind) ? ' aria-current="page" class="is-active"' : '';
-    return `<li><a href="${n.href}"${active}>${n.label}</a></li>`;
-  }).join('');
   // data-region marks what soft navigation swaps; keeping the outer element
   // identity stable means the sticky header is never repainted.
   return (
@@ -116,7 +125,7 @@ export function header(
     '<div class="header-inner">\n' +
     brand + '\n' +
     (breadcrumbs ? `<div class="header-crumbs" data-region="crumbs">${breadcrumbs}</div>\n` : '') +
-    `<div class="header-actions">\n${searchTrigger(ctx.t, ctx.assets)}\n<nav class="top-nav" aria-label="${esc(ctx.t.siteNav)}"><ul>${nav}</ul></nav>\n${repoLink(ctx.t, ctx.site.repoUrl)}\n</div>\n` +
+    `<div class="header-actions">\n${searchTrigger(ctx.t, ctx.assets)}\n${siteNav(ctx, kind, 'top')}\n${repoLink(ctx.t, ctx.site.repoUrl)}\n</div>\n` +
     themeToggle(ctx.t) + '\n' +
     authButton(ctx) + '\n' +
     (hasToc ? tocToggle(ctx.t) + '\n' : '') +

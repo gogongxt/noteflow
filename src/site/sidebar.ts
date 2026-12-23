@@ -2,6 +2,7 @@ import { esc } from '../core/util.ts';
 import type { Page, SidebarItem } from '../core/types.ts';
 import type { SiteCtx } from './layout.ts';
 import { siteUrl } from './helpers.ts';
+import { siteNav, type PageKind } from './header.ts';
 
 // Groups ship closed; ui-boot.ts opens the current chain before paint.
 const LOCK_ICON =
@@ -74,7 +75,7 @@ ${title}<span class="rh-count" aria-hidden="true"></span>
 </nav>\n`;
 }
 
-export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Page | null } = {}): string {
+export function sidebar(ctx: SiteCtx, currentPage: Page | null, kind: PageKind): string {
   const items: SidebarItem[] = Array.isArray(ctx.sidebar) ? ctx.sidebar : [];
   const tree = items.length
     ? '<ul class="tree">\n' + items.map((i) => sidebarItemHtml(ctx, i, currentPage)).join('\n') + '\n</ul>'
@@ -82,6 +83,7 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
   const keys = esc(JSON.stringify(sidebarKeys(items)));
   return (
     '<aside id="sidebar" class="sidebar" data-tree-groups="' + keys + '">\n' +
+    siteNav(ctx, kind, 'drawer') + '\n' +
     '<div class="sidebar-filter">\n' +
     '<svg class="tf-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M10.8 4.6a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4Z"/><path d="M15.4 15.4 19.4 19.4"/></svg>\n' +
     `<input type="text" id="tree-filter" class="tree-filter" placeholder="${esc(ctx.t.filterNotes)}" autocomplete="off" spellcheck="false" aria-label="${esc(ctx.t.filterNotesAria)}">\n` +
@@ -97,10 +99,6 @@ export function sidebar(ctx: SiteCtx, { currentPage = null }: { currentPage?: Pa
     tree + '\n' +
     '</nav>\n' +
     readingHistory(ctx) +
-    `<nav class="sidebar-foot" aria-label="${esc(ctx.t.siteNav)}">\n` +
-    // Phones hide the brand name and their mark opens the drawer: the home
-    // link lives here (shown on phones only).
-    `<a class="foot-home" href="${esc(siteUrl(ctx.site, '/'))}">${esc(ctx.t.home)}</a><a href="${esc(siteUrl(ctx.site, '/archives'))}">${esc(ctx.t.archives)}</a><a href="${esc(siteUrl(ctx.site, '/tags'))}">${esc(ctx.t.tags)}</a><a href="${esc(siteUrl(ctx.site, '/feed.xml'))}">${esc(ctx.t.rss)}</a>\n</nav>\n` +
     `<div class="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="${esc(ctx.t.resizeSidebar)}" tabindex="0" data-sidebar-resizer></div>\n` +
     '</aside>'
   );

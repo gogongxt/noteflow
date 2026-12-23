@@ -1,5 +1,3 @@
-// The site footer: the generator credit, then the © line and author credit on
-// the left, the ICP filing number on the right. Every piece is config-driven.
 import { esc } from '../core/util.ts';
 import type { SiteCtx } from './layout.ts';
 import { siteUrl } from './helpers.ts';
@@ -51,6 +49,8 @@ function identity(ctx: SiteCtx): string {
     parts.push(`<span class="foot-by">${fill(esc(ctx.t.byAuthor), { author: by })}</span>`);
   }
 
+  const feedIcon = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="19" r="1"/><path d="M4 11a9 9 0 0 1 9 9M4 4a16 16 0 0 1 16 16"/></svg>';
+  parts.push(anchor(ctx, feedIcon + esc(ctx.t.rssFeed), '/feed.xml', 'foot-feed'));
   return `<div class="foot-identity">\n${parts.join('\n')}\n</div>\n`;
 }
 

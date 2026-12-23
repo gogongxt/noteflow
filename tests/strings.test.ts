@@ -109,7 +109,8 @@ test('lang builds: zh-CN shows the Chinese chrome, note text untouched; en stays
   // Chrome: header, sidebar, aggregates, the search trigger.
   for (const needle of [
     '<a class="skip-link" href="#main">跳到正文</a>',
-    '<a class="foot-home" href="/">首页</a>',
+    '</svg>首页</a>',
+    '</svg>RSS 订阅</a>',
     'class="search-trigger-label">搜索</span>',
     'placeholder="筛选笔记…"',
     '<h2 id="recent-heading">最近更新</h2>',

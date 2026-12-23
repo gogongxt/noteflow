@@ -31,8 +31,7 @@ export function renderHome(ctx: SiteCtx, theme: Theme): string {
     homeStats(ctx) + '\n' +
     `<nav class="hero-links" aria-label="${esc(ctx.t.siteSections)}">\n` +
     `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/archives'))}">${esc(ctx.t.browseArchives)}</a>` +
-    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/tags'))}">${esc(ctx.t.allTags)}</a>` +
-    `<a class="btn btn-primary" href="${esc(siteUrl(ctx.site, '/feed.xml'))}">${esc(ctx.t.rssFeed)}</a>\n</nav>\n` +
+    `<a class="btn" href="${esc(siteUrl(ctx.site, '/tags'))}">${esc(ctx.t.allTags)}</a>\n</nav>\n` +
     '</header>';
   const recent = home.length
     ? `<section class="recent" aria-labelledby="recent-heading">\n<div class="section-head">${recentHead}<a class="section-more" href="${esc(siteUrl(ctx.site, '/archives'))}">${esc(ctx.t.viewAll)}</a></div>\n<ul class="post-list">\n` +

@@ -119,6 +119,44 @@ suite('the built site in a browser', { skip: NO_CHROMIUM }, () => {
     assert.deepEqual(errors, []);
   });
 
+  test('site navigation moves from the header to the phone drawer and follows soft navigation', async () => {
+    const { page, documents, errors } = await openTab(browser, { width: 1280, height: 800 }, { hasTouch: true });
+    await page.goto(base + A);
+    const top = page.locator('.top-nav');
+    const drawer = page.locator('.drawer-nav');
+    const menu = page.locator('#menu-toggle');
+    const paths = (selector: string) => page.locator(selector).evaluateAll((links) => links.map((a) => a.getAttribute('href')));
+    assert.deepEqual(await paths('.top-nav a:visible'), ['/archives', '/tags']);
+    assert.ok(await drawer.isHidden());
+    assert.deepEqual(await paths('a[href="/feed.xml"]:visible'), ['/feed.xml']);
+    assert.equal(await page.locator('.site-footer .foot-feed').getAttribute('href'), '/feed.xml');
+    await page.setViewportSize({ width: 820, height: 900 });
+    await menu.tap();
+    assert.ok(await top.isVisible());
+    assert.ok(await drawer.isHidden(), 'tablets keep header links without duplicating them in the drawer');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 320, height: 640 });
+    assert.ok(await top.isHidden());
+    await menu.tap();
+    await drawer.waitFor({ timeout: 3000 });
+    assert.deepEqual(await paths('.drawer-nav a:visible'), ['/', '/archives', '/tags']);
+    assert.ok(await drawer.evaluate((nav) => nav.scrollWidth <= nav.clientWidth));
+    for (const path of ['/archives', '/tags', '/']) {
+      await untilSwapped(page, () => drawer.locator(`a[href="${path}"]`).tap());
+      assert.equal(new URL(page.url()).pathname, path);
+      assert.equal(await page.locator('body.nav-open').count(), 0);
+      await menu.tap();
+      await drawer.waitFor();
+      assert.deepEqual(await paths('.drawer-nav [aria-current="page"]'), [path]);
+    }
+    await drawer.locator('a[href="/"]').tap();
+    assert.equal(await page.locator('body.nav-open').count(), 0, 'tapping the current section also dismisses the drawer');
+    assert.deepEqual(documents, [A]);
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+    await page.close();
+  });
+
   test('the sidebar width splitter still works independently of the reading divider', async () => {
     const { page } = await open({ width: 1280, height: 800 });
     await page.goto(base + A);

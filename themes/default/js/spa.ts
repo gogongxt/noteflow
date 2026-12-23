@@ -317,6 +317,9 @@ function setCurrentInSidebar(root: Document): void {
   const sidebar = document.getElementById("sidebar");
   if (!sidebar) return;
 
+  const nav = root.querySelector("#sidebar .drawer-nav");
+  if (nav) sidebar.querySelector(".drawer-nav")?.replaceWith(document.importNode(nav, true));
+
   const current = root.querySelector<HTMLAnchorElement>('#sidebar .tree-link[aria-current="page"]');
   const target = current?.getAttribute("href") ?? null;
   for (const a of sidebar.querySelectorAll<HTMLElement>(".tree-link")) {

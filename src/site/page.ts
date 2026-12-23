@@ -244,7 +244,7 @@ export function pageShell(ctx: SiteCtx, theme: Theme, opts: ShellOpts): string {
     page_kind: opts.kind,
     shell_class: hasSidebar ? '' : ' no-sidebar',
     header: header(ctx, { kind: opts.kind, hasSidebar, hasToc: opts.hasToc, breadcrumbs }),
-    sidebar: sidebar(ctx, { currentPage: opts.page }),
+    sidebar: sidebar(ctx, opts.page, opts.kind),
     main: opts.main,
     footer: footer(ctx),
   });
