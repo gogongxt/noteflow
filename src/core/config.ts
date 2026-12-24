@@ -130,6 +130,8 @@ export interface AppConfig extends SiteConfig {
   outDir: string;
   /** Theme directory (layout, css, fonts, inline scripts). */
   themeDir: string;
+  /** Trusted public artwork for the site header and browser tab. */
+  siteIcon?: string;
   /** Build caches (mermaid prerender, link-card metadata, …). */
   cacheDir: string;
   /** Build manifest, written next to the output for serve/deploy. */
@@ -179,7 +181,7 @@ const CONFIG_KEYS = new Set<string>(
   Object.keys({
     url: true, siteName: true, lang: true, description: true, postPattern: true,
     pageSize: true, feedFullText: true, mermaid: true, giscus: true, repoUrl: true, edit: true, cspMeta: true,
-    footer: true, contentDir: true, outDir: true, themeDir: true, cacheDir: true,
+    footer: true, contentDir: true, outDir: true, themeDir: true, siteIcon: true, cacheDir: true,
     manifestFile: true, redirects: true, sync: true, auth: true,
     privateOutDir: true, privateManifestFile: true, publicOnly: true,
   } satisfies Record<keyof AppConfig, true>),
@@ -239,12 +241,15 @@ function checkFields(cfg: Record<string, unknown>, origin: string): void {
     if (cfg[k] !== undefined && !nonEmpty(cfg[k])) bad(origin, `${k} must be a non-empty string`);
   }
   // `~` is never expanded by node; a backslash is not a separator here.
-  for (const k of ['contentDir', 'outDir', 'themeDir', 'cacheDir', 'manifestFile', 'privateOutDir', 'privateManifestFile'] as const) {
+  for (const k of ['contentDir', 'outDir', 'themeDir', 'siteIcon', 'cacheDir', 'manifestFile', 'privateOutDir', 'privateManifestFile'] as const) {
     if (cfg[k] === undefined) continue;
     if (!nonEmpty(cfg[k])) bad(origin, `${k} must be a non-empty string`);
     const v = cfg[k] as string;
     if (v.startsWith('~')) bad(origin, `${k} must not start with ~ (node never expands it), got ${JSON.stringify(v)}`);
     if (v.includes('\\')) bad(origin, `${k} must use / separators, got ${JSON.stringify(v)}`);
+    if (k === 'siteIcon' && (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(v) || !/\.(svg|png)$/i.test(v))) {
+      bad(origin, 'siteIcon must be a local .svg or .png path');
+    }
   }
   if (cfg.description !== undefined && typeof cfg.description !== 'string') bad(origin, 'description must be a string');
   if (cfg.postPattern !== undefined && (typeof cfg.postPattern !== 'string' || !cfg.postPattern.includes('{abbrlink}'))) {

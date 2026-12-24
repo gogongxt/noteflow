@@ -2,6 +2,7 @@
 import { datePart, esc } from '../core/util.ts';
 import { editUrlOf } from '../core/config.ts';
 import { CSP_META_TAG } from '../core/csp.ts';
+import { mimeType } from '../core/mime.ts';
 import { fillLayout } from './layout.ts';
 import type { SiteCtx, Theme } from './layout.ts';
 import { sourceRelOf, type Page } from '../core/types.ts';
@@ -239,7 +240,10 @@ export function pageShell(ctx: SiteCtx, theme: Theme, opts: ShellOpts): string {
     diagrams_css: opts.diagrams && a.diagrams ? `<link rel="stylesheet" href="${esc(a.diagrams)}">\n` : '',
     style_css: esc(a.style),
     favicon: esc(a.favicon),
+    favicon_type: esc(mimeType(a.favicon)),
+    favicon_sizes: esc(a.faviconSizes),
     touch_icon: esc(a.touchIcon),
+    touch_icon_link: a.touchIcon ? `<link rel="apple-touch-icon" href="${esc(a.touchIcon)}">` : '',
     app_js: esc(a.app),
     page_kind: opts.kind,
     shell_class: hasSidebar ? '' : ' no-sidebar',

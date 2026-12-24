@@ -21,6 +21,28 @@ site is built. Unknown keys and invalid paths fail the build. `url` sets the
 absolute site URL; its pathname becomes the base path of every emitted link.
 The other keys are documented beside their defaults in `site.config.mjs`.
 
+# Site icon
+
+Set `siteIcon` to a square SVG or PNG to use your own artwork in the header
+and browser tab. Like `themeDir`, a relative path starts at the NoteFlow
+project root. For a profile in another repository, resolve the file next to
+that profile instead:
+
+```js
+import { fileURLToPath } from 'node:url';
+
+export default {
+  siteName: 'Project docs',
+  url: 'https://example.org/project',
+  siteIcon: fileURLToPath(new URL('./logo.svg', import.meta.url)),
+};
+```
+
+Choose a trusted local file suitable for public distribution. NoteFlow copies
+it unchanged to a content-hashed URL under the site's base path. A PNG also
+serves as the Apple touch icon. Omit `siteIcon` to keep the theme's icons.
+The **Powered by NoteFlow** credit keeps its own mark either way.
+
 # Private content and admin login
 
 Private pages are excluded from `dist/`. The build also creates `dist-private/`,

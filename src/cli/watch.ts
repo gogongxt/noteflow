@@ -207,8 +207,17 @@ export function startWatch(config: ConfigFeed, args: string[], profile = repoPat
     },
   });
   const profileDir = path.dirname(profile);
+  let watchedIcon: string | undefined;
   const sweep = async (initial = false): Promise<void> => {
-    const repaired = await watchAll(await config(), profile);
+    const cfg = await config();
+    const repaired = await watchAll(cfg, profile);
+    // The icon can live outside all watched trees, even beside the profile.
+    const icon = cfg.siteIcon && repoPath(cfg.siteIcon);
+    if (icon !== watchedIcon) {
+      if (watchedIcon) fs.unwatchFile(watchedIcon, scheduleRebuild);
+      if (icon) fs.watchFile(icon, { interval: DEBOUNCE_MS, persistent: false }, scheduleRebuild);
+      watchedIcon = icon;
+    }
     const watched = dirs.get(profileDir)?.profile;
     if (initial) void rebuild();
     else if (repaired || (watched && configTouched(profileDir, watched))) scheduleRebuild();

@@ -118,8 +118,9 @@ const PARSERS: [string, (b: Buffer) => Size | null][] = [
 
 /** The pixel size from an image's leading bytes, or null for a type it does
  *  not read (avif/ico) or bytes that are not the whole header. */
-export function sizeFromBytes(b: Buffer): Size | null {
-  for (const [, parse] of PARSERS) {
+export function sizeFromBytes(b: Buffer, format?: string): Size | null {
+  for (const [name, parse] of PARSERS) {
+    if (format && name !== format) continue;
     const s = parse(b);
     if (s && s.width > 0 && s.height > 0) return s;
   }

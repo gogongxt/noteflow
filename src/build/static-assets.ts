@@ -2,7 +2,8 @@
 // modules emit in dependency order; a missing import or cycle fails the build.
 import fs from 'node:fs';
 import path from 'node:path';
-import { hash8, hashedName, staticUrl } from '../core/util.ts';
+import { BuildError, hash8, hashedName, realPath, staticUrl, toPosix, underPath } from '../core/util.ts';
+import { sizeFromBytes } from '../render/image-size.ts';
 import type { AssetUrls } from '../core/types.ts';
 import { strings } from '../site/strings.ts';
 import { tableCss } from '../render/table-styles.ts';
@@ -27,8 +28,30 @@ export function rewriteModuleImports(source: string, names: Map<string, string>)
   return source.replace(JS_IMPORT, (_whole, lead: string, quote: string, file: string) => `${lead}${quote}./${names.get(file)}${quote}`);
 }
 
+export interface SiteIcon {
+  format: 'svg' | 'png';
+  bytes: Buffer;
+  sizes: string;
+}
+
+/** Static assets bypass the attachment pipeline, so check the resolved source
+ *  against the same private directories before copying anything. */
+export function readSiteIcon(file: string, contentRoot: string, inPrivateSubtree: (rel: string) => boolean): SiteIcon {
+  const source = realPath(file);
+  if (underPath(contentRoot, source) && inPrivateSubtree(toPosix(path.relative(contentRoot, source)))) {
+    throw new BuildError('siteIcon must not be inside a private directory');
+  }
+  if (!fs.statSync(source, { throwIfNoEntry: false })?.isFile()) throw new BuildError(`siteIcon file not found: ${file}`);
+  const format = path.extname(file).toLowerCase() === '.svg' ? 'svg' : 'png';
+  const bytes = fs.readFileSync(source);
+  const size = sizeFromBytes(bytes, format);
+  if (!size || size.width !== size.height) throw new BuildError(`siteIcon must be a square ${format.toUpperCase()} image: ${file}`);
+  return { format, bytes, sizes: format === 'svg' ? 'any' : `${size.width}x${size.height}` };
+}
+
 interface StaticInput {
   themeDir: string;
+  siteIcon?: SiteIcon;
   /** Diagram CSS text; empty when no page needs it. */
   diagramsCss: string;
   /** Strip TS types from a browser script. */
@@ -152,16 +175,15 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
   const cssBuf = themeCss(input.themeDir) + tableCss();
   const styleUrl = add(hashedName('style.css', hash8(cssBuf)), cssBuf);
 
-  // The icon set is one square raster artwork at three sizes: the header/footer
-  // mark, the tab icon and the touch icon.
   const iconDir = path.join(input.themeDir, 'img');
-  const icon = (name: string): string => {
-    const buf = fs.readFileSync(path.join(iconDir, name));
-    return add(`img/${hashedName(name, hash8(buf))}`, buf);
-  };
+  const icon = (name: string, buf: Buffer = fs.readFileSync(path.join(iconDir, name))): string =>
+    add(`img/${hashedName(name, hash8(buf))}`, buf);
   const markUrl = icon('mark.png');
-  const faviconUrl = icon('favicon.png');
-  const touchIconUrl = icon('apple-touch-icon.png');
+  const { siteIcon } = input;
+  const brand = siteIcon ? icon(`site-icon.${siteIcon.format}`, siteIcon.bytes) : markUrl;
+  const favicon = siteIcon ? brand : icon('favicon.png');
+  // Apple touch icons require a bitmap. Don't substitute the generator's logo.
+  const touchIcon = siteIcon?.format === 'svg' ? '' : siteIcon ? brand : icon('apple-touch-icon.png');
 
   let fontsUrl = '';
   const fontsDir = path.join(input.themeDir, 'fonts');
@@ -198,8 +220,10 @@ export function buildStaticAssets(input: StaticInput): StaticBundle {
       search: urls.get('search.js')!,
       media: urls.get('media.js')!,
       comments: urls.get('comments.js')!,
-      favicon: faviconUrl,
-      touchIcon: touchIconUrl,
+      brand,
+      favicon,
+      faviconSizes: siteIcon?.sizes ?? '112x112',
+      touchIcon,
       mark: markUrl,
       fonts: fontsUrl,
       diagrams: diagramsUrl,

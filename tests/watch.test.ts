@@ -15,6 +15,7 @@ import net from 'node:net';
 import http from 'node:http';
 import { cleanupTmpDirs, freePort, pandocServersOn, tmpDir } from './helpers.ts';
 import { PandocServer } from '../src/render/pandoc.ts';
+import { hash8 } from '../src/core/util.ts';
 
 const REPO = path.resolve(import.meta.dirname, '..');
 /** A debounce plus a CI-loaded build of two notes. */
@@ -80,7 +81,7 @@ interface Site {
   post: string;
   index: string;
   /** The site config naming `siteName`, as the watcher's builds read it. */
-  profileText(siteName: string): string;
+  profileText(siteName: string, siteIcon?: string): string;
 }
 
 /** Two notes (one with a highlighted code block, what a fresh pandoc server is
@@ -99,8 +100,10 @@ function site(): Site {
     notePath: path.join(content, 'note.md'),
     post: path.join(out, 'posts', 'a1b2c3d4', 'index.html'),
     index: path.join(out, 'index.html'),
-    profileText: (siteName: string): string =>
-      `export default { url: 'https://e.com', siteName: '${siteName}', outDir: ${JSON.stringify(path.join(dir, 'unused'))}, cacheDir: ${JSON.stringify(path.join(dir, 'cache'))}, manifestFile: ${JSON.stringify(path.join(dir, 'manifest.json'))} };\n`,
+    profileText: (siteName, siteIcon) => `export default ${JSON.stringify({
+      url: 'https://e.com', siteName, siteIcon, outDir: path.join(dir, 'unused'),
+      cacheDir: path.join(dir, 'cache'), manifestFile: path.join(dir, 'manifest.json'),
+    })};\n`,
   };
   fs.writeFileSync(s.profile, s.profileText('WatchAlpha'));
   fs.writeFileSync(s.notePath, note('NoteBase'));
@@ -186,8 +189,13 @@ function sharedPandoc(w: Watcher): { holder: number; server: number; port: numbe
 /** What each build said about the pandoc server it used. */
 const readyLines = (log: string): string[] => [...log.matchAll(/server ready \(:\d+(?:, the watcher's)?\)/g)].map((m) => m[0]);
 
-test('atomic save, in-place edit and config replacement each rebuild; one pandoc server serves every rebuild and goes with the watcher', async () => {
+test('atomic save, in-place edit, external icon and config replacement each rebuild; one pandoc server serves every rebuild and goes with the watcher', async () => {
   const s = site();
+  const icon = path.join(s.dir, 'logo.svg');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"/>';
+  fs.writeFileSync(icon, svg);
+  const updated = svg.replace('24 24', '48 48');
+  fs.writeFileSync(s.profile, s.profileText('WatchAlpha', icon));
   const w = await watch(s);
   try {
     await nextBuild(w.log, 0, s.index, 'WatchAlpha', INITIAL_MS);
@@ -201,6 +209,7 @@ test('atomic save, in-place edit and config replacement each rebuild; one pandoc
     if (LINUX) assert.ok(first, `no shared pandoc server under the watcher:\n${w.log()}`);
 
     const steps: [() => void, string, string, number][] = [
+      [() => atomicSave(icon, updated, 'logo.svg.tmp'), s.index, `site-icon.${hash8(updated)}.svg`, REBUILD_MS],
       [() => atomicSave(s.notePath, note('NoteA'), 'note.md.tmp'), s.post, 'NoteA', REBUILD_MS],
       [() => fs.writeFileSync(s.notePath, note('NoteB')), s.post, 'NoteB', REBUILD_MS],
       [() => atomicSave(s.profile, s.profileText('WatchBeta'), 'profile.mjs.tmp'), s.index, 'WatchBeta', REBUILD_MS],
@@ -218,7 +227,7 @@ test('atomic save, in-place edit and config replacement each rebuild; one pandoc
 
     // Every build borrowed the one server — none started another — and it went with the watcher.
     const ready = readyLines(w.log());
-    assert.ok(ready.length >= 5, `each of the five builds names its server:\n${w.log()}`);
+    assert.ok(ready.length >= steps.length + 1, `each build names its server:\n${w.log()}`);
     assert.ok(ready.every((line) => line === `server ready (:${first.port}, the watcher's)`), `a build did not use the watcher's server:\n${ready.join('\n')}`);
     assert.deepEqual(await gone([first.holder, first.server]), true, 'the server outlived its watcher');
   } finally {

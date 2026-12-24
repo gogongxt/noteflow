@@ -1545,7 +1545,8 @@ test('the theme CSS ships as one concatenated sheet in layer order (style-src al
   assert.throws(() => themeCss(brokenDir), /not listed in CSS_LAYERS/);
 });
 
-test('the icon set is square; the favicon is declared at its real size', () => {
+test('the icon set is square; the favicon is declared at its real size', async () => {
+  await sharedDocs;
   const sizeOf = (file: string): { width: number; height: number } => {
     const buf = fs.readFileSync(path.join(REPO, 'themes/default/img', file));
     assert.ok(buf.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), `${file} is not a PNG`);
@@ -1556,8 +1557,77 @@ test('the icon set is square; the favicon is declared at its real size', () => {
     assert.equal(width, height, `${file} must be square`);
   }
   const favicon = sizeOf('favicon.png');
-  const layout = fs.readFileSync(path.join(REPO, 'themes/default/layout.html'), 'utf8');
-  assert.ok(layout.includes(`sizes="${favicon.width}x${favicon.height}"`), 'layout.html must declare the favicon at its real size');
+  const html = readOut(docsDist, 'index.html');
+  assert.ok(html.includes(`type="image/png" sizes="${favicon.width}x${favicon.height}"`));
+  assert.match(html, /rel="apple-touch-icon" href="\/noteflow\/static\/img\/apple-touch-icon\.[a-f0-9]{8}\.png"/);
+});
+
+test('siteIcon brands the header and tab under a base path, independently of the generator credit', async () => {
+  const root = tmpDir('nf-icon-');
+  const out = tmpDir('nf-icon-out-');
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle r="10"/></svg>';
+  const icon = writeFile(root, 'my logo.svg', svg);
+  const profile = writeFile(root, 'site.mjs', `export default ${JSON.stringify({
+    url: 'https://example.org/project', siteName: 'Project', siteIcon: icon, publicOnly: true, cspMeta: true,
+  })};`);
+  const build = async (): Promise<string> => {
+    const result = await runBuild(['--config', profile], { out });
+    assert.equal(result.status, 0, result.stderr);
+    const name = path.basename(findAsset('site-icon.svg', out));
+    assert.match(name, /^site-icon\.[a-f0-9]{8}\.svg$/);
+    return `/project/static/img/${name}`;
+  };
+  const url = await build();
+  assert.equal(readOut(out, url.slice('/project/'.length)), svg);
+  for (const rel of ['index.html', 'posts/12341234/index.html', '404.html']) {
+    const html = readOut(out, rel);
+    const marks = [...html.matchAll(/<img class="logo-mark" src="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(marks[0], url);
+    assert.match(marks[1], /^\/project\/static\/img\/mark\.[a-f0-9]{8}\.png$/);
+    assert.ok(html.includes(`<link rel="icon" href="${url}" type="image/svg+xml" sizes="any">`));
+    assert.ok(!html.includes('apple-touch-icon') && !html.includes(icon));
+  }
+  fs.writeFileSync(icon, svg.replace('r="10"', 'r="8"'));
+  assert.notEqual(await build(), url);
+});
+
+test('a PNG siteIcon also brands the home link without a sidebar and the touch icon', async () => {
+  const root = tmpDir('nf-icon-png-');
+  const out = tmpDir('nf-icon-out-');
+  const profile = writeFile(root, 'site.mjs', `export default ${JSON.stringify({
+    url: 'https://example.org', siteName: 'Project', siteIcon: writeFile(root, 'logo.png', PNG), publicOnly: true,
+  })};`);
+  const result = await runBuild(['--config', profile], { content: tmpDir('nf-empty-'), out });
+  assert.equal(result.status, 0, result.stderr);
+  const html = readOut(out, 'index.html');
+  const url = `/static/img/${path.basename(findAsset('site-icon.png', out))}`;
+  assert.ok(html.includes(`<a class="brand" href="/" aria-label="Back to home"><img class="logo-mark" src="${url}"`));
+  assert.ok(html.includes(`<link rel="icon" href="${url}" type="image/png" sizes="1x1">`));
+  assert.ok(html.includes(`<link rel="apple-touch-icon" href="${url}">`));
+});
+
+test('siteIcon rejects a missing or mismatched image and cannot publish a private attachment through a symlink', async () => {
+  const root = tmpDir('nf-icon-source-');
+  const tree = tmpDir('nf-icon-content-');
+  const out = tmpDir('nf-icon-out-');
+  writeFile(tree, 'private/index.md', '---\ntitle: Sealed\npublic: false\n---\n');
+  const privateFile = writeFile(tree, 'private/logo.png', PNG);
+  const icon = path.join(root, 'icon.png');
+  const profile = writeFile(root, 'site.mjs', `export default ${JSON.stringify({
+    url: 'https://example.org', siteName: 'Project', siteIcon: icon, publicOnly: true,
+  })};`);
+  const rejected = async (message: RegExp): Promise<void> => {
+    const result = await runBuild(['--config', profile, '--check'], { content: tree, out });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, message);
+    assert.deepEqual(fs.readdirSync(out), []);
+  };
+  await rejected(/siteIcon file not found/);
+  fs.symlinkSync(privateFile, icon);
+  await rejected(/siteIcon.*private directory/);
+  fs.unlinkSync(icon);
+  fs.writeFileSync(icon, '<svg viewBox="0 0 10 10"/>');
+  await rejected(/siteIcon must be a square PNG/);
 });
 
 test('components: the docs Components section renders each built-in piece', async () => {

@@ -1785,6 +1785,10 @@ test('config validation: absolute path fields load as-is; ~ and backslashes are 
     ["contentDir: '~/.cache/notes',", /contentDir must not start with ~/],
     ["themeDir: 'themes\\\\default',", /themeDir must use \/ separators/],
     ["outDir: '',", /outDir must be a non-empty string/],
+    ["siteIcon: '',", /siteIcon must be a non-empty string/],
+    ["siteIcon: 'https://example.org/logo.svg',", /siteIcon must be a local/],
+    ["siteIcon: '//example.org/logo.png',", /siteIcon must be a local/],
+    ["siteIcon: 'settings.json',", /siteIcon must be a local/],
   ];
   for (const [src, re] of bad) {
     await assert.rejects(loadConfig(write(`bad-${Math.random()}.mjs`, src)), re, src);

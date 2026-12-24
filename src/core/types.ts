@@ -120,10 +120,13 @@ export interface AssetUrls {
   media: string;
   /** Lazy-loaded in pages that render comments. */
   comments: string;
+  /** The site's header image, defaulting to the theme mark. */
+  brand: string;
   favicon: string;
-  /** The square touch icon for home-screen bookmarks. */
+  faviconSizes: string;
+  /** Empty when the site supplies only a vector icon. */
   touchIcon: string;
-  /** The theme mark, used by the header brand and the footer credit. */
+  /** The generator mark in the footer credit. */
   mark: string;
   /** Empty when the theme ships no fonts. */
   fonts: string;

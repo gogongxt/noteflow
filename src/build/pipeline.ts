@@ -26,7 +26,7 @@ import { buildSearchIndex } from '../render/search-index.ts';
 import { loadTheme, postHref, readingOrder, renderAll, renderFeed, renderSitemap, renderRobots, buildTagSlugs, byRecency, indexBacklinks, type SiteCtx, type PrevNext } from '../site/index.ts';
 import { strings } from '../site/strings.ts';
 import { redirectsJson, renderRedirectPage, resolveRedirects } from '../site/redirect.ts';
-import { buildStaticAssets } from './static-assets.ts';
+import { buildStaticAssets, readSiteIcon, type SiteIcon } from './static-assets.ts';
 import { readInlineScript, stripTypes } from './frontend.ts';
 import { cspHash, hashContent, writeAtomic, writeDiff, writeMissing } from './outputs.ts';
 import { prepareMermaid, type DiagramCache, type MermaidState } from '../render/mermaid.ts';
@@ -48,6 +48,7 @@ export interface SitePlan {
   includePrivate: boolean;
   authEnabled: boolean;
   themeDir: string;
+  siteIcon?: SiteIcon;
   /** A build writes abbrlinks back and fills the render cache; --check and lint do not. */
   fix: boolean;
   allowPrivateAssets: boolean;
@@ -142,6 +143,7 @@ export function prepareBuild({ args, root, paths, lint = false, includePrivate =
   };
   return {
     args, root, cfg, dist, manifestFile, themeDir, includePrivate, fix, allowPrivateAssets, noMermaid, mermaidBin,
+    siteIcon: cfg.siteIcon ? readSiteIcon(path.resolve(root, cfg.siteIcon), realRoot, inPrivateSubtree) : undefined,
     authEnabled: !cfg.publicOnly && privateItems.length > 0,
     siteHost, basePath, buildTime, t, realRoot, pages, privateItems, treeRoot, pageByNode, pageByRel,
     assigned, urlMap, byAbbrlink, privateRel, isPrivatePage, inPrivateSubtree,
@@ -396,6 +398,13 @@ async function buildPass(plan: SitePlan, t0: number, memoryCache: DiagramCache |
   const scriptHashes = [themeInitSrc, uiBootSrc, ...inlineScripts].map(cspHash);
   const styleHashes = [...inlineStyles].map(cspHash);
 
+  const staticBundle = buildStaticAssets({
+    themeDir,
+    siteIcon: plan.siteIcon,
+    diagramsCss: mermaid.cssText,
+    strip: stripTypes,
+    basePath,
+  });
   const siteCtx: SiteCtx = {
     site: cfg,
     t,
@@ -410,8 +419,11 @@ async function buildPass(plan: SitePlan, t0: number, memoryCache: DiagramCache |
     tagSlugs: buildTagSlugs(pages),
     themeInitSrc,
     uiBootSrc,
-    // Replaced with content-hashed URLs before rendering.
-    assets: { style: '', app: '', spa: '', search: '', media: '', comments: '', favicon: '', touchIcon: '', mark: '', fonts: '', diagrams: '', searchIndex: '', searchBody: '' },
+    assets: {
+      ...staticBundle.urls,
+      searchIndex: siteUrlOf(cfg.url, '/search-index.json'),
+      searchBody: siteUrlOf(cfg.url, '/search-body.json'),
+    },
     builtAt: buildTime,
   };
 
@@ -420,17 +432,6 @@ async function buildPass(plan: SitePlan, t0: number, memoryCache: DiagramCache |
     dirsOf: (p) => (ancestorsOf.get(p.relPath) ?? []).map((a) => a.title),
     memo: derived.of('page'),
   });
-  const staticBundle = buildStaticAssets({
-    themeDir,
-    diagramsCss: mermaid.cssText,
-    strip: stripTypes,
-    basePath,
-  });
-  siteCtx.assets = {
-    ...staticBundle.urls,
-    searchIndex: siteUrlOf(cfg.url, '/search-index.json'),
-    searchBody: siteUrlOf(cfg.url, '/search-body.json'),
-  };
 
   // Content-hashed assets enter the map before the pages: writeDiff then
   // emits them first, so a request landing mid-rebuild never sees a page

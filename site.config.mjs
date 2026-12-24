@@ -31,6 +31,9 @@ export default {
   // See docs/Configuration.md; the dark mode is derived from the same choice.
   // mermaid: { theme: 'neo' },
 
+  // Optional: a trusted, square SVG or PNG for the header and browser tab.
+  // siteIcon: 'notes/icon.svg',
+
   // Optional: a header GitHub icon linking to your repository. Remove to hide.
   // repoUrl: 'https://github.com/you/your-notes',
 

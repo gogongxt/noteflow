@@ -115,8 +115,8 @@ export function header(
   const siteName = esc(ctx.site.siteName);
   const home = esc(siteUrl(ctx.site, '/'));
   const brand = hasSidebar
-    ? `<div class="brand">${brandToggle(ctx.t, ctx.assets.mark)}<a class="brand-name" href="${home}">${siteName}</a></div>`
-    : `<a class="brand" href="${home}" aria-label="${esc(ctx.t.backHome)}">${logoMark(ctx.assets.mark)}<span class="brand-name">${siteName}</span></a>`;
+    ? `<div class="brand">${brandToggle(ctx.t, ctx.assets.brand)}<a class="brand-name" href="${home}">${siteName}</a></div>`
+    : `<a class="brand" href="${home}" aria-label="${esc(ctx.t.backHome)}">${logoMark(ctx.assets.brand)}<span class="brand-name">${siteName}</span></a>`;
   // data-region marks what soft navigation swaps; keeping the outer element
   // identity stable means the sticky header is never repainted.
   return (
