@@ -17,7 +17,7 @@ declare const __NOTEFLOW_SPA_CONFIG__: SpaConfig;
 const __SPA__ = __NOTEFLOW_SPA_CONFIG__;
 const CONFIG: SpaConfig = __SPA__;
 
-export type NavigateHook = (root: Document) => void;
+export type NavigateHook = (root: Document, source?: HTMLAnchorElement) => void;
 
 const hooks: NavigateHook[] = [];
 
@@ -504,7 +504,7 @@ function setHeadMeta(root: Document): void {
   document.head.appendChild(frag);
 }
 
-async function navigate(url: URL, opts: { pop?: boolean } = {}): Promise<void> {
+async function navigate(url: URL, opts: { pop?: boolean; source?: HTMLAnchorElement }): Promise<void> {
   const href = url.pathname + url.search;
   if (pendingUrl === href) return;
   cancelNavigation();
@@ -548,7 +548,7 @@ async function navigate(url: URL, opts: { pop?: boolean } = {}): Promise<void> {
     // Hooks reshape the layout (table wrappers, tab panels): run before measuring.
     for (const hook of hooks) {
       try {
-        hook(root);
+        hook(root, opts.source);
       } catch (err) {
         console.error("[soft-nav] hook failed", err);
       }
@@ -614,7 +614,7 @@ export function initSoftNav(): void {
       return;
     }
     e.preventDefault();
-    void navigate(url);
+    void navigate(url, { source: a });
   });
 
   window.addEventListener("popstate", () => {

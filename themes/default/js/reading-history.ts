@@ -41,21 +41,24 @@ export function initReadingHistory(): void {
   }
   let entries = visits(readStore(localStorage, key));
 
-  const expand = (open: boolean, persist = true): void => {
-    toggle.setAttribute("aria-expanded", String(open));
-    body.hidden = !open;
-    clear.hidden = !open || !list.childElementCount;
-    if (persist) writeStore(localStorage, folded, String(!open));
-  };
-
   const save = (next: Visit[]): void => {
     entries = next;
     writeStore(localStorage, key, JSON.stringify(entries));
-    render();
+  };
+
+  const syncControls = (): void => {
+    toggle.setAttribute("aria-expanded", String(!body.hidden));
+    count.textContent = String(list.childElementCount);
+    clear.hidden = body.hidden || !list.childElementCount;
+  };
+
+  const setTime = (time: HTMLTimeElement, at: number): void => {
+    const when = new Date(at);
+    time.dateTime = when.toISOString();
+    time.textContent = (when.toDateString() === new Date().toDateString() ? clock : date).format(when);
   };
 
   const render = (): void => {
-    const today = new Date().toDateString();
     const rows = document.createDocumentFragment();
     for (const [id, at] of entries) {
       const note = notes.get(id);
@@ -69,9 +72,7 @@ export function initReadingHistory(): void {
       const lock = note.querySelector(".tree-lock");
       if (lock) name.prepend(lock.cloneNode(true));
       const time = document.createElement("time");
-      const when = new Date(at);
-      time.dateTime = when.toISOString();
-      time.textContent = (when.toDateString() === today ? clock : date).format(when);
+      setTime(time, at);
       link.append(name, time);
 
       const remove = document.createElement("button");
@@ -80,32 +81,52 @@ export function initReadingHistory(): void {
       remove.title = fill(t.removeHistory, { q: link.title });
       remove.setAttribute("aria-label", remove.title);
       remove.addEventListener("click", () => {
-        const index = [...list.children].indexOf(row);
+        const next = row.nextElementSibling ?? row.previousElementSibling;
         save(entries.filter(([other]) => other !== id));
-        (list.querySelectorAll("button")[Math.min(index, list.childElementCount - 1)] ?? toggle).focus();
+        row.remove();
+        syncControls();
+        (next?.querySelector("button") ?? toggle).focus();
       });
       row.append(link, remove);
       rows.append(row);
     }
     list.replaceChildren(rows);
-    count.textContent = String(list.childElementCount);
-    clear.hidden = body.hidden || !list.childElementCount;
+    syncControls();
   };
 
-  const record = (): void => {
+  const showLatest = (): void => {
+    render();
+    body.scrollTop = 0;
+  };
+
+  const expand = (open: boolean): void => {
+    body.hidden = !open;
+    writeStore(localStorage, folded, String(!open));
+    if (open) showLatest();
+    else syncControls();
+  };
+
+  const record = (source?: HTMLAnchorElement): void => {
     // Navigation hooks run after the tree highlight changes but before pushState.
     const current = document.querySelector<HTMLAnchorElement>('#sidebar .tree-link[aria-current="page"]');
     const id = current && idOf(current);
     if (!id) return render();
     const latest: Visit = [id, Date.now()];
     save([latest, ...entries.filter(([other]) => other !== id)].slice(0, LIMIT));
-    body.scrollTop = 0;
+
+    // Keep the visible rows in place while picking from them. Only storage needs
+    // the new order until the list reopens or a visit starts elsewhere.
+    if (!source || !list.contains(source) || source.href !== current.href) return showLatest();
+    list.querySelector("a[aria-current]")?.removeAttribute("aria-current");
+    source.setAttribute("aria-current", "page");
+    setTime(source.querySelector("time")!, latest[1]);
   };
 
   toggle.addEventListener("click", () => expand(!!body.hidden));
   clear.addEventListener("click", () => {
     if (!window.confirm(t.confirmClearReadingHistory)) return;
     save([]);
+    render();
     toggle.focus();
   });
   window.addEventListener("storage", (event) => {
@@ -113,9 +134,9 @@ export function initReadingHistory(): void {
     entries = visits(event.newValue);
     render();
   });
-  expand(readStore(localStorage, folded) !== "true", false);
+  body.hidden = readStore(localStorage, folded) === "true";
   record();
   initReadingResize(handle, body, `${key}:height`, expand);
   panel.hidden = false;
-  onNavigate(record);
+  onNavigate((_, source) => record(source));
 }

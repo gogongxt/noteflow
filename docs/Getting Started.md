@@ -39,10 +39,13 @@ notes in this browser. Drag the divider down to the bottom to collapse the
 list. Drag it up to open it again, or click **Recently read** to restore its
 previous height. Use ↑ and ↓ to resize or double-click the divider to return
 to automatic sizing.
-Selecting a note moves it to the top. Remove a single
-entry with **×**, or use the trash button to clear the list. History stays on
-this device; only notes in the current directory tree appear, so private
-notes are hidden when signed out.
+
+Selecting a note highlights it and updates its time without moving the rows
+or scrolling the list. Collapse and reopen the list, or open a note from
+elsewhere, to see the most recent visits first. Remove a single entry with
+**×**, or use the trash button to clear the list. History stays on this
+device; only notes in the current directory tree appear, so private notes
+are hidden when signed out.
 
 The first normal build fills in missing `abbrlink` and `date` frontmatter;
 commit those changes with the notes to keep URLs stable. See

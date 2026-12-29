@@ -93,8 +93,8 @@ suite('the built site in a browser', { skip: NO_CHROMIUM }, () => {
     await untilSwapped(page, () => page.locator(`.tree-link[href="${B}"]`).click());
     assert.deepEqual(await titles(), ['Long B', 'Long A']);
     await untilSwapped(page, () => links.last().click());
-    assert.deepEqual(await titles(), ['Long A', 'Long B']);
-    assert.equal(await links.first().getAttribute('aria-current'), 'page');
+    assert.deepEqual(await titles(), ['Long B', 'Long A']);
+    assert.equal(await links.last().getAttribute('aria-current'), 'page');
     await untilSwapped(page, () => go(page, 'back'));
     assert.deepEqual(await titles(), ['Long B', 'Long A']);
     await page.fill('#tree-filter', 'no such note');
@@ -115,6 +115,55 @@ suite('the built site in a browser', { skip: NO_CHROMIUM }, () => {
     await reopened.locator('.rh-clear').click();
     await links.first().waitFor({ state: 'detached' });
     assert.ok(await reopened.locator('p').isVisible());
+    assert.deepEqual(await violations(page), []);
+    assert.deepEqual(errors, []);
+  });
+
+  test('recently read keeps rows under the pointer while recording visits in newest-first order', async (t) => {
+    const { page, errors } = await open();
+    t.after(() => page.close());
+    await page.goto(base + '/');
+    await page.evaluate((ids) => {
+      localStorage.setItem('noteflow:reading:/', JSON.stringify(ids.map((id, i) => [id, ids.length - i])));
+      localStorage.setItem('noteflow:reading:/:height', '64');
+    }, [B, C, D]);
+    await page.goto(base + A);
+    const list = page.locator('#reading-list');
+    const links = list.locator('a');
+    const order = () => links.evaluateAll((rows) => rows.map((a) => (a as HTMLAnchorElement).pathname));
+    const current = () => list.locator('a[aria-current="page"]').evaluate((a) => (a as HTMLAnchorElement).pathname);
+    const scroll = () => list.evaluate((el) => el.scrollTop);
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    const before = await scroll();
+    assert.ok(before > 0);
+    const last = links.last();
+    const time = await last.locator('time').getAttribute('datetime');
+    await untilSwapped(page, () => last.click());
+    assert.equal(await current(), D);
+    assert.deepEqual(await order(), [A, B, C, D]);
+    assert.equal(await scroll(), before);
+    assert.notEqual(await last.locator('time').getAttribute('datetime'), time);
+
+    await untilSwapped(page, () => links.nth(2).press('Enter'));
+    assert.equal(await current(), C);
+    assert.deepEqual(await order(), [A, B, C, D]);
+    assert.equal(await scroll(), before);
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('noteflow:reading:/')!) as [string, number][]);
+    assert.deepEqual(saved.map(([id]) => id), [C, D, A, B]);
+
+    const lastRemove = list.locator('li button').last();
+    await lastRemove.click();
+    assert.deepEqual(await order(), [A, B, C]);
+    assert.equal(await page.locator('.rh-count').textContent(), '3');
+    assert.ok(await lastRemove.evaluate((el) => el === document.activeElement));
+    const toggle = page.locator('.rh-toggle');
+    await toggle.click();
+    await toggle.click();
+    assert.deepEqual(await order(), [C, A, B]);
+    assert.equal(await scroll(), 0);
+    await untilSwapped(page, () => links.nth(1).click());
+    await untilSwapped(page, () => page.locator(`.tree-link[href="${B}"]`).click());
+    assert.deepEqual(await order(), [B, A, C]);
     assert.deepEqual(await violations(page), []);
     assert.deepEqual(errors, []);
   });
